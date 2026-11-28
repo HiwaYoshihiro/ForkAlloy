@@ -63,6 +63,6 @@
             android:name=".activity.AppPatchSettingsActivity"
             android:exported="false"
             android:parentActivityName=".activity.SettingsActivity"
-            android:theme="@style/SettingsTheme" />
+            android:theme="@style/GlasmioSettingsTheme" />
     </application>
 </manifest>

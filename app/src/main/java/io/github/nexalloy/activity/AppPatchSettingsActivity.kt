@@ -2,177 +2,285 @@
 
 package io.github.nexalloy.activity
 
-import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
 import android.os.Vibrator
-import android.preference.CheckBoxPreference
-import android.preference.Preference
-import android.preference.PreferenceFragment
+import android.os.VibratorManager
 import android.provider.Settings
-import android.view.MenuItem
-import android.view.View
-import android.widget.Button
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.libxposed.service.XposedService
-import io.github.nexalloy.R
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
+import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.appPatchConfigurations
+import java.util.Locale
 
-class AppPatchSettingsActivity : Activity() {
+/**
+ * Per-app patch selection, on Glasmio.
+ *
+ * The previous screen was a PreferenceFragment that rebuilt its whole PreferenceScreen on
+ * every service callback. This keeps the same data contract — patch name is the preference
+ * key, the default comes from `Patch.use`, writes go straight to the remote store for the
+ * target package — but holds the values in a snapshot map so a toggle repaints one cell
+ * instead of the entire list.
+ */
+class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
     companion object {
         const val ARGUMENT_APP_NAME = "app_name_key"
     }
 
+    private var info by mutableStateOf<AppPatchInfo?>(null)
+    private var remotePrefs by mutableStateOf<SharedPreferences?>(null)
+    private var isInstalled by mutableStateOf(false)
+    private val states = mutableStateMapOf<String, Boolean>()
+
+    private val vibrator: Vibrator?
+        get() = (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_app_patch_settings)
-
-        actionBar?.setDisplayHomeAsUpEnabled(true)
+        enableEdgeToEdge()
 
         val appName = intent.getStringExtra(ARGUMENT_APP_NAME)
-        actionBar?.title = appName
+        info = appPatchConfigurations.find { it.appName == appName }
+        isInstalled = info?.let {
+            runCatching { packageManager.getPackageInfo(it.packageName, 0) }.isSuccess
+        } ?: false
 
-        if (savedInstanceState != null) return
-        val fragment = AppPatchSettingsFragment().apply {
-            arguments = Bundle().apply {
-                putString(ARGUMENT_APP_NAME, appName)
-            }
-        }
-        fragmentManager.beginTransaction()
-            .replace(R.id.app_patch_settings_container, fragment)
-            .commit()
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == android.R.id.home) {
-            onBackPressed()
-            return true
-        }
-        return super.onOptionsItemSelected(item)
-    }
-
-    @Suppress("OVERRIDE_DEPRECATION")
-    class AppPatchSettingsFragment : PreferenceFragment(), SettingApplication.ServiceStateListener {
-
-        @Deprecated("Deprecated in Java")
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-        }
-
-        private var mService: XposedService? = null
-
-        override fun onStart() {
-            super.onStart()
-            SettingApplication.addServiceStateListener(this, true)
-        }
-
-        override fun onStop() {
-            SettingApplication.removeServiceStateListener(this)
-            super.onStop()
-        }
-
-        override fun onServiceStateChanged(service: XposedService?) {
-            mService = service
-            if (service == null) {
-                activity.actionBar?.title = "Binder is null"
-                return
-            }
-
-            activity.runOnUiThread {
-                // Retrieve appName from the Activity's Intent extras
-                val appName = arguments?.getString(ARGUMENT_APP_NAME)
-                val appPatchInfo = appPatchConfigurations.find { it.appName == appName }
-                if (appPatchInfo == null) throw Exception("AppPatchInfo not found, app_name: $appName")
-                val defaultPatchStates = appPatchInfo.patches.associate { it.name to it.use }
-
-                val screen = preferenceManager.createPreferenceScreen(context)
-
-                val remotePrefs = service.getRemotePreferences(appPatchInfo.packageName)
-
-                object : Preference(context) {
-                    @Deprecated("Deprecated in Java")
-                    override fun onBindView(view: View) {
-                        super.onBindView(view)
-                        view.findViewById<Button>(R.id.button_default).setOnClickListener {
-                            restoreDefaultPreferences(remotePrefs, defaultPatchStates)
-                        }
-                        view.findViewById<Button>(R.id.button_none).setOnClickListener {
-                            setAllPreferences(remotePrefs, false)
-                        }
-                        val isInstalled = runCatching {
-                            context.packageManager.getPackageInfo(appPatchInfo.packageName, 0)
-                        }.isSuccess
-
-                        view.findViewById<Button>(R.id.button_app_info).apply {
-                            if (!isInstalled) visibility = View.GONE
-                            setOnClickListener {
-                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                    .setData(Uri.parse("package:${appPatchInfo.packageName}"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(intent)
-                            }
-                        }
-                    }
-                }.apply {
-                    layoutResource = R.layout.preference_header_buttons
-                    screen.addPreference(this)
-                }
-
-                for (patchInfo in appPatchInfo.patches.sortedBy { it.name }) {
-                    if (patchInfo.name == "") continue
-                    if (patchInfo.name.startsWith("<")) continue
-                    CheckBoxPreference(context).apply {
-                        key = patchInfo.name // Pref Key
-                        title = patchInfo.name
-                        summary = patchInfo.description
-                        isChecked = remotePrefs.getBoolean(patchInfo.name, patchInfo.use)
-
-                        setOnPreferenceChangeListener { _, newValue ->
-                            val enabled = newValue as Boolean
-                            remotePrefs.edit().putBoolean(key, enabled).apply()
-
-                            val vibrator =
-                                context.getSystemService(VIBRATOR_SERVICE) as Vibrator?
-                            if (vibrator?.hasVibrator() ?: false) {
-                                vibrator.vibrate(50)
-                            }
-                            true
-                        }
-                        screen.addPreference(this)
+        setContent {
+            GlasmioTheme {
+                val colors = LocalGlassColors.current
+                val backdrop = rememberLayerBackdrop()
+                GlasmioBackdropProvider(backdrop) {
+                    Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
+                        PatchScreen(
+                            appName = info?.appName ?: (appName ?: "Unknown"),
+                            packageName = info?.packageName ?: "",
+                            patches = visiblePatches(),
+                            states = states,
+                            isInstalled = isInstalled,
+                            onBack = { finish() },
+                            onToggle = ::setPatch,
+                            onDefaults = ::restoreDefaults,
+                            onNone = { setAll(false) },
+                            onAppInfo = ::openAppInfo,
+                        )
                     }
                 }
+            }
+        }
+    }
 
-                preferenceScreen = screen
+    override fun onStart() {
+        super.onStart()
+        SettingApplication.addServiceStateListener(this, true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        SettingApplication.removeServiceStateListener(this)
+    }
+
+    override fun onServiceStateChanged(service: XposedService?) {
+        if (service == null) return
+        val target = info ?: return
+        runOnUiThread {
+            runCatching {
+                val prefs = service.getRemotePreferences(target.packageName)
+                service.apiVersion
+                remotePrefs = prefs
+                states.clear()
+                visiblePatches().forEach { patch ->
+                    states[patch.name] = prefs.getBoolean(patch.name, patch.use)
+                }
+            }
+        }
+    }
+
+    /** Hidden patches are internal plumbing; the old screen skipped them too. */
+    private fun visiblePatches() = info?.patches
+        ?.filterNot { it.name.isBlank() || it.name.startsWith("<") }
+        ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+        .orEmpty()
+
+    private fun setPatch(name: String, enabled: Boolean) {
+        states[name] = enabled
+        remotePrefs?.edit()?.putBoolean(name, enabled)?.apply()
+        if (vibrator?.hasVibrator() == true) vibrator?.vibrate(50)
+    }
+
+    private fun setAll(enabled: Boolean) {
+        val prefs = remotePrefs ?: return
+        val editor = prefs.edit()
+        visiblePatches().forEach { patch ->
+            states[patch.name] = enabled
+            editor.putBoolean(patch.name, enabled)
+        }
+        editor.apply()
+        if (vibrator?.hasVibrator() == true) vibrator?.vibrate(50)
+    }
+
+    private fun restoreDefaults() {
+        val prefs = remotePrefs ?: return
+        val editor = prefs.edit()
+        visiblePatches().forEach { patch ->
+            states[patch.name] = patch.use
+            editor.putBoolean(patch.name, patch.use)
+        }
+        editor.apply()
+        if (vibrator?.hasVibrator() == true) vibrator?.vibrate(50)
+    }
+
+    private fun openAppInfo() {
+        val target = info ?: return
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:${target.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+@Composable
+private fun PatchScreen(
+    appName: String,
+    packageName: String,
+    patches: List<io.github.nexalloy.Patch>,
+    states: Map<String, Boolean>,
+    isInstalled: Boolean,
+    onBack: () -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onDefaults: () -> Unit,
+    onNone: () -> Unit,
+    onAppInfo: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val enabled = patches.count { states[it.name] ?: it.use }
+
+    GlasmioListPage(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 32.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlasmioButton(onClick = onBack, size = GlasmioButtonSize.Small) {
+                    Text("Back", fontSize = 13.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = if (patches.isEmpty()) "" else "$enabled / ${patches.size}",
+                    color = colors.tertiaryContent,
+                    fontSize = 13.sp,
+                )
             }
         }
 
-        fun setAllPreferences(prefs: SharedPreferences, enable: Boolean) {
-            if (!isAdded) return
-            val editor = prefs.edit()
-            for (i in 0 until preferenceScreen.preferenceCount) {
-                val preference = preferenceScreen.getPreference(i)
-                if (preference is CheckBoxPreference) {
-                    preference.isChecked = enable
-                    editor.putBoolean(preference.key, enable)
-                }
+        item {
+            Column(Modifier.padding(top = 16.dp, bottom = 16.dp)) {
+                Text(appName, color = colors.content, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (isInstalled) packageName else "$packageName — not installed",
+                    color = colors.secondaryContent,
+                    fontSize = 13.sp,
+                )
             }
-            editor.apply()
         }
 
-        fun restoreDefaultPreferences(prefs: SharedPreferences,defaultPatchStates: Map<String, Boolean>) {
-            if (!isAdded) return
-            val editor = prefs.edit()
-            for (i in 0 until preferenceScreen.preferenceCount) {
-                val preference = preferenceScreen.getPreference(i)
-                if (preference is CheckBoxPreference) {
-                    preference.isChecked =
-                        defaultPatchStates[preference.key] ?: preference.isChecked
-                    editor.putBoolean(preference.key, preference.isChecked)
+        if (patches.isEmpty()) {
+            item {
+                GlasmioGroupedList {
+                    GlasmioSwitchPreference(
+                        title = { Text("Waiting for LSPosed") },
+                        description = "Open the module once in LSPosed, then come back.",
+                        checked = false,
+                        onCheckedChange = {},
+                        isEnabled = false,
+                    )
                 }
             }
-            editor.apply()
+        } else {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlasmioButton(onClick = onDefaults, size = GlasmioButtonSize.Small) {
+                    Text("Default", fontSize = 13.sp)
+                }
+                GlasmioButton(onClick = onNone, size = GlasmioButtonSize.Small) {
+                    Text("None", fontSize = 13.sp)
+                }
+                if (isInstalled) {
+                    GlasmioButton(onClick = onAppInfo, size = GlasmioButtonSize.Small) {
+                        Text("App info", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        item {
+            GlasmioGroupedList {
+                patches.forEachIndexed { index, patch ->
+                    val checked = states[patch.name] ?: patch.use
+                    GlasmioSwitchPreference(
+                        title = { Text(patch.name) },
+                        description = patch.description,
+                        checked = checked,
+                        onCheckedChange = { onToggle(patch.name, it) },
+                        showTopSeparator = index > 0,
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(Modifier.padding(top = 24.dp)) {
+                Text(
+                    text = "Force stop the app to apply changes",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.tertiaryContent,
+                    fontSize = 12.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
         }
     }
 }
