@@ -199,6 +199,7 @@ class PatchExecutor(
     private val appliedPatches = mutableSetOf<Patch>()
     private val failedPatches = mutableListOf<Patch>()
     private val hookMisses = mutableSetOf<String>()
+    private val hookFailures = mutableMapOf<String, String>()
 
     override fun recordHookMiss(label: String) {
         hookMisses.add(label)
@@ -353,6 +354,11 @@ class PatchExecutor(
                 add("applied: ${applied.size} / ${patches.size}")
                 applied.forEach { add("  ok      ${it.name}") }
                 failedPatches.forEach { add("  FAILED  ${it.name}") }
+                if (hookFailures.isNotEmpty()) {
+                    add("")
+                    add("why each patch aborted:")
+                    hookFailures.toSortedMap().forEach { (name, why) -> add("  $name -> $why") }
+                }
                 add("")
                 add("hook misses on this build:")
                 val missed = hookMisses.toList().sorted()
@@ -389,6 +395,9 @@ class PatchExecutor(
         patches.forEach { hook ->
             if (appliedPatches.contains(hook)) return@forEach
             runCatching { (hook.run(this)) }.onFailure { err ->
+                // Keep the message: it is the only trace of why a patch body aborted on a
+                // device where logcat is unusable.
+                hookFailures[hook.name] = "${err.javaClass.simpleName}: ${err.message}"
                 throw DependedHookFailedException(hook.name, err)
             }.onSuccess {
                 appliedPatches.add(hook)
