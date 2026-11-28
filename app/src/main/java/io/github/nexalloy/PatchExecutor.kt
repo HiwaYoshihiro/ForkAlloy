@@ -61,12 +61,37 @@ class Patch(
 abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
     abstract val classLoader: ClassLoader
 
+    /**
+     * Hook application is tolerant; single-value reads are strict.
+     *
+     * A patch usually hooks several independent sites. Host apps rename and repackage things
+     * every release, so on any given build a few fingerprints stop resolving. Before this,
+     * the first miss threw and `executePatches` marked the whole patch failed — so a patch
+     * with 26 working hooks and 2 broken ones hooked nothing at all.
+     *
+     * Rules:
+     *  - `hookMethod` and `dexMethodList` log the miss and carry on.
+     *  - `.method`, `.dexMethod`, `.clazz`, `.field` still throw, because a patch that reads
+     *    a resolved member cannot do its work without it and should fail loudly.
+     *
+     * Misses still show up: a fingerprint that never resolved is absent from the DexKit cache
+     * in the target app's shared_prefs, which is how the runtime audit counts them.
+     */
     fun DexMethod.hookMethod(callback: XC_MethodHook) {
-        toMember().hookMethod(callback)
+        runCatching { toMember().hookMethod(callback) }.onFailure { logHookMiss(this@IHook, this, it) }
     }
 
     fun DexMethod.hookMethod(block: HookDsl<IHookCallback>.() -> Unit) {
-        toMember().hookMethod(block)
+        runCatching { toMember().hookMethod(block) }.onFailure { logHookMiss(this@IHook, this, it) }
+    }
+
+    internal fun logHookMiss(scope: Any, method: DexMethod, err: Throwable) {
+        runCatching {
+            app.morphe.extension.shared.Logger.printInfo {
+                "hook skipped ${method.className}->${method.name}: " +
+                    "${err.javaClass.simpleName}: ${err.message}"
+            }
+        }
     }
 
     fun DexClass.toClass() = getInstance(classLoader)
@@ -350,10 +375,18 @@ class PatchExecutor(
         get() = runCatching { this.member }.getOrNull()
 
     fun KProperty0<FindMethodFunc>.hookMethod(block: HookDsl<IHookCallback>.() -> Unit) {
-        dexMethod.hookMethod(block)
+        runCatching { dexMethod }.onFailure { logResolveMiss(this, it) }
+            .onSuccess { runCatching { it.hookMethod(block) }.onFailure { e -> logHookMiss(this@PatchExecutor, it, e) } }
     }
     fun KProperty0<FindMethodFunc>.hookMethod(callback: XC_MethodHook) {
-        dexMethod.hookMethod(callback)
+        runCatching { dexMethod }.onFailure { logResolveMiss(this, it) }
+            .onSuccess { runCatching { it.hookMethod(callback) }.onFailure { e -> logHookMiss(this@PatchExecutor, it, e) } }
+    }
+
+    private fun logResolveMiss(prop: kotlin.reflect.KProperty0<*>, err: Throwable) {
+        Logger.printInfo {
+            "fingerprint skipped ${prop.name}: ${err.javaClass.simpleName}: ${err.message}"
+        }
     }
 
     /**
@@ -379,8 +412,17 @@ class PatchExecutor(
             }
             .isSuccess
 
+    /**
+     * A list fingerprint that fails to resolve yields an empty list instead of throwing.
+     *
+     * Every current caller walks the result with `forEach { it.hookMethod { } }`, so an empty
+     * list simply means those hooks do not land — the rest of the patch still runs. Reading a
+     * single member still throws, so patches that cannot work without it fail loudly.
+     */
     val KProperty0<FindMethodListFunc>.dexMethodList
-        get() = getDexMethods(this.name, this.get())
+        get() = runCatching { getDexMethods(this.name, this.get()) }
+            .onFailure { logResolveMiss(this, it) }
+            .getOrDefault(emptyList())
 
     val KProperty0<FindFieldFunc>.dexField
         get() = getDexField(this.name, this.get())
@@ -410,11 +452,15 @@ class PatchExecutor(
         get() = this::class.simpleName ?: error("Anonymous Fingerprint has no cache key")
 
     fun Fingerprint.hookMethod(block: HookDsl<IHookCallback>.() -> Unit) {
-        getDexMethod(cacheKey) { this@hookMethod.run() }.hookMethod(block)
+        runCatching { getDexMethod(cacheKey) { this@hookMethod.run() } }
+            .onFailure { Logger.printInfo { "fingerprint skipped $cacheKey: ${it.javaClass.simpleName}: ${it.message}" } }
+            .onSuccess { dm -> runCatching { dm.hookMethod(block) }.onFailure { logHookMiss(this@PatchExecutor, dm, it) } }
     }
 
     fun Fingerprint.hookMethod(callback: XC_MethodHook) {
-        getDexMethod(cacheKey) { this@hookMethod.run() }.hookMethod(callback)
+        runCatching { getDexMethod(cacheKey) { this@hookMethod.run() } }
+            .onFailure { Logger.printInfo { "fingerprint skipped $cacheKey: ${it.javaClass.simpleName}: ${it.message}" } }
+            .onSuccess { dm -> runCatching { dm.hookMethod(callback) }.onFailure { logHookMiss(this@PatchExecutor, dm, it) } }
     }
 
     val Fingerprint.dexMethod get() = getDexMethod(cacheKey) { this@dexMethod.run() }
