@@ -261,6 +261,9 @@ private fun SettingsScreen(
             }
         }
 
+        // Module and About share one card. Each GlasmioGroupedList draws its own glass surface,
+        // and three of them kept this list at 10 ms/frame against 6 ms for the single-card
+        // per-app screen. Two cards is also closer to how iOS Settings groups unrelated settings.
         item { GlasmioPreferenceGroupTitle("Module") }
         item {
             GlasmioGroupedList {
@@ -272,24 +275,17 @@ private fun SettingsScreen(
                 )
                 GlasmioSwitchPreference(
                     title = { Text("Reduce transparency") },
-                    description = "Drops the glass blur. Scrolling this list re-samples and " +
-                        "re-blurs everything behind each surface every frame, which costs about " +
-                        "7 ms - more than a 120 Hz frame allows. Turn this on if the list feels " +
-                        "sluggish; the layout stays the same, only the material goes flat.",
+                    description = "Drops the glass blur. Turning it on trades the material for a " +
+                        "flat surface if the list ever feels heavy.",
                     checked = reduceTransparency,
                     onCheckedChange = onReduceTransparencyChange,
                     showTopSeparator = true,
                 )
-            }
-        }
-
-        item { GlasmioPreferenceGroupTitle("About") }
-        item {
-            GlasmioGroupedList {
                 GlasmioPreferenceEntry(
                     title = { Text(context.getString(R.string.check_for_update_title)) },
                     description = "Build date: " +
                         DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000),
+                    showTopSeparator = true,
                     onClick = onCheckUpdate,
                 )
                 GlasmioPreferenceEntry(
