@@ -124,8 +124,15 @@ val reelsBannerRenderMethodsFingerprint = findMethodListDirect {
 }
 
 val profileReelsAsyncAdsQueryFingerprint = findMethodDirect {
+    // 588 moved the query name into the builder that A05 calls, so the marker and the
+    // (session, int, int, boolean) entry point are no longer in the same method. Find the owner
+    // by the marker, then take that class's void entry point.
+    val owner = findMethod { matcher { usingStrings("ProfileReelsAsyncAdsQuery") } }
+        .firstOrNull()?.declaredClassName
+        ?: error("ProfileReelsAsyncAdsQuery is gone from this build")
     findMethod {
         matcher {
+            declaredClass(owner)
             returnType = "void"
             paramTypes(
                 "com.facebook.auth.usersession.FbUserSession",
@@ -133,7 +140,6 @@ val profileReelsAsyncAdsQueryFingerprint = findMethodDirect {
                 "java.lang.Integer",
                 "boolean"
             )
-            usingStrings("ProfileReelsAsyncAdsQuery")
         }
     }.first { !it.isConstructor }
 }

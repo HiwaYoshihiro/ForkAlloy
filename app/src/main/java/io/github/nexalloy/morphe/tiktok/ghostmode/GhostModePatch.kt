@@ -37,36 +37,41 @@ val GhostMode = patch(
     }
     Logger.printDebug { "$TAG reporters=$reporters" }
 
-    run {
-        val paths = reporters.filterNot { it.suspend }.map { it.path }.toSet()
-        check(paths.isNotEmpty()) { "no report path resolved" }
-        ReportRequestBlocker.install(classLoader, paths)
-    }
+    // 47.9.3 renamed or dropped several of the surfaces this patch knows by name. Each one now
+    // lands on its own, so a build that only keeps some of them still gets those.
+    val installed = ArrayList<String>()
 
-    run {
-        val names = reporters.filter { it.suspend }.map { it.name }.toSet()
-        check(names.isNotEmpty()) { "no suspend reporter on this build" }
-        val methods = REPORTER_WRAPPERS.mapNotNull { it.findClassOrNull(classLoader) }
-            .flatMap { wrapper -> wrapper.declaredMethods.filter { it.name in names && it.returnType == Any::class.java } }
-        check(methods.isNotEmpty()) { "no wrapper declares ${names.joinToString()}" }
-        methods.forEach { method ->
-            method.hookMethod {
-                before { param -> param.throwable = CancellationException("ForkAlloy ghost mode") }
+    if (layer("tiktok-ghost:report-paths") {
+            val paths = reporters.filterNot { it.suspend }.map { it.path }.toSet()
+            check(paths.isNotEmpty()) { "no report path resolved" }
+            ReportRequestBlocker.install(classLoader, paths)
+        }) installed += "watch reports"
+
+    if (layer("tiktok-ghost:suspend-reporters") {
+            val names = reporters.filter { it.suspend }.map { it.name }.toSet()
+            check(names.isNotEmpty()) { "no suspend reporter on this build" }
+            val methods = REPORTER_WRAPPERS.mapNotNull { it.findClassOrNull(classLoader) }
+                .flatMap { wrapper -> wrapper.declaredMethods.filter { it.name in names && it.returnType == Any::class.java } }
+            check(methods.isNotEmpty()) { "no wrapper declares ${names.joinToString()}" }
+            methods.forEach { method ->
+                method.hookMethod {
+                    before { param -> param.throwable = CancellationException("ForkAlloy ghost mode") }
+                }
             }
-        }
-    }
+        }) installed += "story views"
 
-    run {
-        val sender = TYPING_STATUS_SENDER_CLASS.findClassOrNull(classLoader) ?: error("$TYPING_STATUS_SENDER_CLASS not found")
-        val methods = sender.declaredMethods.filter {
-            !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                it.parameterTypes.contentEquals(arrayOf<Class<*>>(String::class.java))
-        }
-        check(methods.isNotEmpty()) { "TypingStatusSenderTimer has no (String)V method" }
-        methods.forEach { it.hookMethod(XC_MethodReplacement.DO_NOTHING) }
-    }
+    if (layer("tiktok-ghost:typing") {
+            val sender = TYPING_STATUS_SENDER_CLASS.findClassOrNull(classLoader)
+                ?: error("$TYPING_STATUS_SENDER_CLASS not found")
+            val methods = sender.declaredMethods.filter {
+                !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf<Class<*>>(String::class.java))
+            }
+            check(methods.isNotEmpty()) { "TypingStatusSenderTimer has no (String)V method" }
+            methods.forEach { it.hookMethod(XC_MethodReplacement.DO_NOTHING) }
+        }) installed += "typing indicator"
 
-    run {
+    layer("tiktok-ghost:story-plays") {
         val aweme = AWEME_CLASS.findClassOrNull(classLoader) ?: error("$AWEME_CLASS not found")
         val senders = ::awemeStatsSenderFingerprints.dexMethodList.realMatches()
         check(senders.size == 1) { "expected one play report sender, found ${senders.size}" }
@@ -76,11 +81,13 @@ val GhostMode = patch(
                 if (isStory(item)) param.result = null
             }
         }
+        installed += "story plays"
     }
 
     var statsDispatchHooked = false
 
-    run {
+    // Watch-history surfaces: each one on its own, same as above.
+    layer("tiktok-ghost:followed-views") {
         val aweme = AWEME_CLASS.findClassOrNull(classLoader) ?: error("$AWEME_CLASS not found")
         FollowedViews.init(aweme)
         val senders = ::awemeStatsSenderFingerprints.dexMethodList.realMatches()
@@ -91,9 +98,10 @@ val GhostMode = patch(
                 if (FollowedViews.isFollowedAuthor(item)) param.result = null
             }
         }
+        installed += "watched videos"
     }
 
-    run {
+    layer("tiktok-ghost:stats-dispatch") {
         val byName = AWEME_STATS_API_CLASS.findClassOrNull(classLoader)?.declaredMethods?.filter {
             Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 1 &&
                 !List::class.java.isAssignableFrom(it.parameterTypes[0]) &&
@@ -114,9 +122,10 @@ val GhostMode = patch(
             }
         }
         statsDispatchHooked = true
+        installed += "stats requests"
     }
 
-    run {
+    layer("tiktok-ghost:followed-views-endpoint") {
         val service = AWEME_STATS_SERVICE_CLASS.findClassOrNull(classLoader)
         fun pathOf(method: String): String? {
             val declared = service?.declaredMethods?.firstOrNull { it.name == method }
@@ -126,8 +135,11 @@ val GhostMode = patch(
         val fastStats = pathOf(FAST_STATS_REPORT_METHOD) ?: error("fast stats path not resolved")
         val stats = if (statsDispatchHooked) null else pathOf(STATS_REPORT_METHOD)
         FollowedViewRequestBlocker.install(classLoader, fastStats, stats)
+        installed += "watch history"
     }
 
+    check(installed.isNotEmpty()) { "Ghost mode: nothing on this build could be anchored" }
+    Logger.printInfo { "$TAG installed: ${installed.joinToString()}" }
 }
 
 private data class Reporter(val name: String, val path: String, val suspend: Boolean)

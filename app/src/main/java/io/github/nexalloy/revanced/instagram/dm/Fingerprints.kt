@@ -169,29 +169,55 @@ internal val messageEphemeralLifetimeField = findFieldDirect { messageField("mes
 
 internal val messageExpirationTimestampField = findFieldDirect { messageField("message_expiration_timestamp_ms") }
 
-private fun DexKitBridge.voiceClassName(): String = once("voiceClassName") {
-    messageField("voice_media").typeName
+private const val AUDIO_INFO = "com.instagram.api.schemas.AudioInfoIntf"
+
+/**
+ * Instagram 457 stopped handing out a ready-made "playable" for a voice message. The voice model
+ * carries the audio as a plain Media field now, and the recording's address is the `audio_src`
+ * entry of that media's audio info. Both hops are found by type and by the JSON key the serializer
+ * writes, so neither depends on an obfuscated name.
+ */
+internal val voiceMediaField = findFieldDirect {
+    val media = "com.instagram.feed.media.Media"
+    val candidates = messageField("voice_media").type.fields.filter { it.typeName == media }
+    candidates.singleOrNull() ?: candidates.first()
 }
 
-internal val voiceLocalPathMethod = findMethodDirect {
+internal val voiceAudioInfoMethod = findMethodDirect {
     findMethod {
         matcher {
-            declaredClass(voiceClassName())
+            declaredClass("com.instagram.feed.media.Media")
             paramCount = 0
-            returnType = STRING
+            returnType = AUDIO_INFO
         }
-    }.single()
+    }.single { !it.isStaticMethod() }
 }
 
-internal val voicePlayableMethod = findMethodDirect {
-    val voice = voiceClassName()
-    val localPath = voiceLocalPathMethod(this)
-    findMethod {
-        matcher {
-            paramTypes(voice)
-            addInvoke(localPath.descriptor)
-        }
-    }.single { it.className != voice && it.returnTypeName != "void" && it.isStaticMethod() }
+internal val voiceAudioSrcMethod = findMethodDirect {
+    findMethod { matcher { usingEqStrings("audio_src") } }
+        .flatMap { method -> runCatching { method.instructions }.getOrNull().orEmpty().mapNotNull { it.methodRef } }
+        .filter { it.declaredClassName == AUDIO_INFO && it.returnTypeName == STRING && it.paramCount == 0 }
+        .distinctBy { it.descriptor }
+        .single()
+}
+
+/**
+ * Holds the three reflection members [VoiceAudio.url] needs. A patch fills them from its own scope
+ * (only a patch can turn a direct-find property into a java.lang.reflect member), then anything in
+ * this package can ask for a voice message's address.
+ */
+internal object VoiceAudio {
+    @Volatile var mediaField: java.lang.reflect.Field? = null
+    @Volatile var infoMethod: java.lang.reflect.Method? = null
+    @Volatile var srcMethod: java.lang.reflect.Method? = null
+
+    /** The address of a voice message's recording, or null when this build stores it elsewhere. */
+    fun url(voice: Any?): String? {
+        if (voice == null) return null
+        val media = runCatching { mediaField?.get(voice) }.getOrNull() ?: return null
+        val info = runCatching { infoMethod?.invoke(media) }.getOrNull() ?: return null
+        return runCatching { srcMethod?.invoke(info) as? String }.getOrNull()
+    }
 }
 
 private fun MethodData.isStaticMethod() = java.lang.reflect.Modifier.isStatic(modifiers)
@@ -349,15 +375,16 @@ internal val presenceLastActiveField = findFieldDirect {
     presenceTextMethod().instructions.first { it.opcode == OP_IGET_WIDE }.fieldRef!!
 }
 
-internal val presenceActiveCheckMethod = findMethodDirect {
+/**
+ * Instagram 457 inlined the "is this person active right now" test: instead of calling a static
+ * helper it reads a boolean straight off the presence item, and the 8h/7d window constants are
+ * gone from this method. The boolean is the one read alongside the last-active timestamp.
+ */
+internal val presenceActiveField = findFieldDirect {
     val item = presenceLastActiveField().declaredClassName
-    presenceTextMethod().instructions.mapNotNull { it.methodRef }.first {
-        it.isStaticMethod() && it.returnTypeName == "boolean" && it.paramTypeNames == listOf(item, "long")
-    }
-}
-
-internal val presenceActiveWindowField = findFieldDirect {
-    presenceTextMethod().instructions.first { it.opcode == OP_SGET_WIDE }.fieldRef!!
+    presenceTextMethod().instructions
+        .first { it.opcode == OP_IGET_BOOLEAN && it.fieldRef?.declaredClassName == item }
+        .fieldRef!!
 }
 
 private const val OP_IGET_BOOLEAN = 0x55
