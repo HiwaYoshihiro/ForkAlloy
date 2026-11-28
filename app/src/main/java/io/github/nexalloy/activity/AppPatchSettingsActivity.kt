@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.libxposed.service.XposedService
-import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -82,21 +81,31 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         } ?: false
 
         setContent {
-            GlasmioTheme {
+            ForkAlloyGlassTheme {
                 val backdrop = rememberLayerBackdrop()
+                // Filtering and sorting 27 patches on every recomposition kept the whole screen
+                // from being skipped. The list only depends on which app this is.
+                val patches = remember(info) { visiblePatches() }
+                val title = remember(info) { info?.appName ?: (appName ?: "Unknown") }
+                val pkg = remember(info) { info?.packageName ?: "" }
+                val onBack = remember { { finish() } }
+                val onToggle = remember { { name: String, on: Boolean -> setPatch(name, on) } }
+                val onDefaults = remember { { restoreDefaults() } }
+                val onNone = remember { { setAll(false) } }
+                val onAppInfo = remember { { openAppInfo() } }
                 GlasmioBackdropProvider(backdrop) {
                     GlassBackdrop {
                         PatchScreen(
-                            appName = info?.appName ?: (appName ?: "Unknown"),
-                            packageName = info?.packageName ?: "",
-                            patches = visiblePatches(),
+                            appName = title,
+                            packageName = pkg,
+                            patches = patches,
                             states = states,
                             isInstalled = isInstalled,
-                            onBack = { finish() },
-                            onToggle = ::setPatch,
-                            onDefaults = ::restoreDefaults,
-                            onNone = { setAll(false) },
-                            onAppInfo = ::openAppInfo,
+                            onBack = onBack,
+                            onToggle = onToggle,
+                            onDefaults = onDefaults,
+                            onNone = onNone,
+                            onAppInfo = onAppInfo,
                         )
                     }
                 }

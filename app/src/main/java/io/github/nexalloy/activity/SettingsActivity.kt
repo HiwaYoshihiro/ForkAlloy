@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
-import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -66,32 +65,57 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 
     private var service by mutableStateOf<XposedService?>(null)
 
+    /**
+     * `getComponentEnabledSetting` is an IPC round trip to system_server. Reading it from inside
+     * the composition meant one binder call per recomposition, on the frame's UI thread — the
+     * single biggest cost in this screen. Cached here and refreshed on start instead.
+     */
+    private var iconHidden by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Utils.setContext(this)
         setContent {
-            GlasmioTheme {
+            ForkAlloyGlassTheme {
                 // Grouped cells and switches sample the backdrop behind them; without a host
                 // they throw IllegalStateException at measure time.
                 val backdrop = rememberLayerBackdrop()
+                // Everything below is hoisted so the screen's parameters stay equal across
+                // recompositions and Compose can skip the whole body.
+                val versionLabel = remember {
+                    "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})"
+                }
+                val onHideIcon = remember {
+                    { hidden: Boolean ->
+                        setIconHidden(hidden)
+                        iconHidden = hidden
+                    }
+                }
+                val onOpenApp = remember { { info: AppPatchInfo -> openApp(info) } }
+                val onCheckUpdate = remember {
+                    {
+                        UpdateChecker().apply {
+                            setActivity(this@SettingsActivity)
+                            checkUpdate(silent = false)
+                        }
+                    }
+                }
+                val onOpenUrl = remember {
+                    { url: String ->
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                }
                 GlasmioBackdropProvider(backdrop) {
                     GlassBackdrop {
                         SettingsScreen(
                             service = service,
-                            versionLabel = "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})",
-                            isIconHidden = isIconHidden(),
-                            onHideIconChange = ::setIconHidden,
-                            onOpenApp = ::openApp,
-                            onCheckUpdate = {
-                                UpdateChecker().apply {
-                                    setActivity(this@SettingsActivity)
-                                    checkUpdate(silent = false)
-                                }
-                            },
-                            onOpenUrl = { url ->
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            },
+                            versionLabel = versionLabel,
+                            isIconHidden = iconHidden,
+                            onHideIconChange = onHideIcon,
+                            onOpenApp = onOpenApp,
+                            onCheckUpdate = onCheckUpdate,
+                            onOpenUrl = onOpenUrl,
                         )
                     }
                 }
@@ -105,6 +129,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 
     override fun onStart() {
         super.onStart()
+        iconHidden = isIconHidden()
         SettingApplication.addServiceStateListener(this, true)
     }
 
@@ -130,8 +155,6 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
             PackageManager.DONT_KILL_APP,
         )
-        // Recreate so the switch reflects the value we actually persisted.
-        recreate()
     }
 
     private fun openApp(info: AppPatchInfo) {

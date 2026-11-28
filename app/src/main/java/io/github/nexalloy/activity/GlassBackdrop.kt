@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -21,14 +22,17 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
 @Composable
 internal fun GlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     val colors = LocalGlassColors.current
-    val base = colors.groupedBackground
-    val tint = colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.09f)
-    val top = over(tint, base)
+    // A new Brush is a new object every recomposition, which also re-allocates the shader on
+    // first draw. The gradient only depends on the two colours, so pin it to those.
+    val brush = remember(colors.groupedBackground, colors.accent, colors.isDark) {
+        val base = colors.groupedBackground
+        val tint = colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.09f)
+        val top = over(tint, base)
+        Brush.verticalGradient(0f to top, 0.55f to top, 1f to base)
+    }
 
     Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(0f to top, 0.55f to top, 1f to base)),
+        Modifier.fillMaxSize().background(brush),
         content = content,
     )
 }
