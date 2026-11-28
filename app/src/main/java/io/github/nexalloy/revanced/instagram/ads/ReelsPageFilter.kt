@@ -75,6 +75,14 @@ private fun filter(items: List<*>): List<*>? {
 }
 
 internal val ReelsPageFilterHook = patch(name = "<ReelsPageFilterHook>") {
+    // Anchored on the Compose source-information string "ClipsItemsNetworkCallback_onSuccess",
+    // which Instagram 457 no longer emits anywhere. Nothing in this patch can run until the
+    // Reels callback is located structurally, and the two ad patches that depend on it fail with
+    // this message rather than a bare fingerprint-not-found.
+    check(runCatching { ::reelsPageCallbackFingerprint.method }.isSuccess) {
+        "Reels ad filtering needs the Reels page callback, which this Instagram build no longer " +
+            "identifies by name. Disable this patch until it is re-anchored."
+    }
     val callback = ::reelsPageCallbackFingerprint.method
     val sources = ::reelsPageSourceMethodsFingerprint.dexMethodList.map { it.toMethod() }
     check(sources.isNotEmpty()) { "no Reels page source found" }

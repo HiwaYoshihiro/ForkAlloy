@@ -17,6 +17,13 @@ val ShowReelTime = patch(
     description = "Adds the date and time a reel was posted under the author's name, like Oct 2, 3:45 PM.",
 ) {
     dependsOn(MediaDownloadCore)
+    // Both anchors were Compose source-information strings that Instagram 457 dropped. Without
+    // them there is no caption column to extend, so say so plainly instead of throwing a raw
+    // fingerprint error at the user.
+    check(runCatching { ::reelTitleRenderFingerprint.method to ::reelSubtitleTextClassFingerprint.clazz }.isSuccess) {
+        "Reel captions are no longer identified by name in this Instagram build, so the exact " +
+            "time cannot be added. Use \"Show a post's exact time\" for the feed instead."
+    }
     val render = ::reelTitleRenderFingerprint.method
     val title = render.declaringClass
     val textClass = ::reelSubtitleTextClassFingerprint.clazz

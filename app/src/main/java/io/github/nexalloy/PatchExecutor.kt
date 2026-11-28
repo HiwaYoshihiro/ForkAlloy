@@ -352,10 +352,32 @@ class PatchExecutor(
     fun KProperty0<FindMethodFunc>.hookMethod(block: HookDsl<IHookCallback>.() -> Unit) {
         dexMethod.hookMethod(block)
     }
-
     fun KProperty0<FindMethodFunc>.hookMethod(callback: XC_MethodHook) {
         dexMethod.hookMethod(callback)
     }
+
+    /**
+     * Applies a layer that is allowed to be missing, and returns whether it landed.
+     *
+     * A patch usually hooks several independent sites. When the host app renames something,
+     * one fingerprint stops resolving while the others keep working — but `executePatches`
+     * catches failures at patch granularity, so without this the first dead fingerprint
+     * aborts every layer after it and the whole patch reports as failed.
+     *
+     * Use this for any layer whose loss degrades the feature instead of disabling it: an ad
+     * fetcher that stops running still stops ads, even if the label-hider above it is gone.
+     *
+     * The failure is logged at info level, not swallowed — it shows up in LSPosed logs and in
+     * the per-patch status, it just does not take the rest of the patch down with it.
+     */
+    fun layer(label: String, block: () -> Unit): Boolean =
+        runCatching(block)
+            .onFailure { err ->
+                Logger.printInfo {
+                    "[$label] layer unavailable: ${err.javaClass.simpleName}: ${err.message}"
+                }
+            }
+            .isSuccess
 
     val KProperty0<FindMethodListFunc>.dexMethodList
         get() = getDexMethods(this.name, this.get())

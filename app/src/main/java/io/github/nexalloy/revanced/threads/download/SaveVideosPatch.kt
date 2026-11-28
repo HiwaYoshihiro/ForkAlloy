@@ -57,16 +57,23 @@ val SaveVideos = patch(
     val scope = ThreadLocal<Scope?>()
     val icons = Collections.synchronizedMap(WeakHashMap<Any, Int>())
 
-    ::postMenuRowsFingerprint.hookMethod {
-        before { scope.set(Scope(it.thisObject, true)) }
-        after { scope.remove() }
+    // Threads 457 dropped the Compose source-information strings these three were anchored on,
+    // so none of them resolve right now. The video-viewer path below is anchored differently and
+    // still works, so the patch stays useful: save from the viewer, not from the post menu.
+    val postMenu = layer("save:post-menu") {
+        ::postMenuRowsFingerprint.hookMethod {
+            before { scope.set(Scope(it.thisObject, true)) }
+            after { scope.remove() }
+        }
     }
-    ::mediaMenuRowsFingerprint.hookMethod {
-        before { scope.set(Scope(it.thisObject, false)) }
-        after { scope.remove() }
+    val mediaMenu = layer("save:media-menu") {
+        ::mediaMenuRowsFingerprint.hookMethod {
+            before { scope.set(Scope(it.thisObject, false)) }
+            after { scope.remove() }
+        }
     }
-    listOf(::menuRowIconFingerprint, ::mediaMenuIconFingerprint).forEach { icon ->
-        icon.hookMethod {
+    val rowIcon = layer("save:row-icon") {
+        ::menuRowIconFingerprint.hookMethod {
             after { param ->
                 if (scope.get() == null) return@after
                 val result = param.result ?: return@after
@@ -74,6 +81,19 @@ val SaveVideos = patch(
             }
         }
     }
+    val mediaMenuIcon = layer("save:media-menu-icon") {
+        ::mediaMenuIconFingerprint.hookMethod {
+            after { param ->
+                if (scope.get() == null) return@after
+                val result = param.result ?: return@after
+                (param.args[1] as? Int)?.let { icons[result] = it }
+            }
+        }
+    }
+
+    // A menu path needs both its scope hook and its icon mapper; the viewer path needs neither.
+    val postPath = postMenu && rowIcon
+    val mediaPath = mediaMenu && mediaMenuIcon
 
     fun clickOf(action: () -> Unit): Any = Proxy.newProxyInstance(classLoader, arrayOf(function0)) { proxy, method, args ->
         when (method.name) {
@@ -96,7 +116,7 @@ val SaveVideos = patch(
     val mediaCache = classLoader.loadClass("com.instagram.feed.media.MediaCache")
     val cacheGet = mediaCache.getMethod("get", String::class.java)
     val stateClass = classLoader.loadClass("androidx.compose.runtime.MutableState")
-    runCatching {
+    val viewer = layer("save:video-viewer") {
         ::mediaViewerTopBarInitFingerprint.hookMethod {
             before { param ->
                 if (param.args[9] == true) return@before
@@ -128,7 +148,13 @@ val SaveVideos = patch(
                 }.onFailure { Logger.printException({ "Threads: couldn't add the video menu" }, it) }
             }
         }
-    }.onFailure { Logger.printInfo { "Threads: video viewer menu not found: $it" } }
+    }
+
+    // One of the three entry points has to land, or the patch has nothing to do.
+    check(postPath || mediaPath || viewer) {
+        "Save videos: no usable Threads entry point on this build " +
+            "(post=$postPath media=$mediaPath viewer=$viewer)"
+    }
 
     ::menuRowFingerprint.hookMethod {
         after { param ->

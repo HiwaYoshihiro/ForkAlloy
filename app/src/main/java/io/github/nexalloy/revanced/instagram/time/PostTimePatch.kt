@@ -25,7 +25,9 @@ val ShowPostTime = patch(
     }
 
     scope(::feedFooterBuilderFingerprint.method)
-    scope(::commentHeaderFingerprint.method)
+    // Comment timestamps go through a Compose header whose source-information string Instagram
+    // dropped in 457. Losing it costs comment times only; the feed footer above still works.
+    layer("time:comment-header") { scope(::commentHeaderFingerprint.method) }
     ::commentRowTimeReadersFingerprint.dexMethodList.map { it.toMethod() }.forEach { reader ->
         scope(reader) { self -> self == null || holds(self, rowClass) }
     }
