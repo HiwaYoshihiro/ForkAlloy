@@ -9,9 +9,17 @@ private const val SHOW_ONLINE_SETTING = "PRIVACY_SETTINGS_SHOW_ONLINE_STATUS_"
 private const val ONLINE_FRIENDS_SETTING = "SETTING_SHOW_ONLINE_FRIEND_WITH_STATUS"
 private const val MAIN_TAB_VIEW = "com.zing.zalo.ui.maintab.MainTabView"
 
-val seenAckSocketFingerprint = fingerprint {
-    strings("ackMsgList", "seen", "data")
-    returns("V")
+val seenAckSocketFingerprint = findMethodDirect {
+    findMethod {
+        matcher {
+            usingStrings("seen", "data")
+            returnType = "void"
+            paramCount = 5
+        }
+    }.single { m ->
+        m.paramTypeNames.firstOrNull() == "java.util.List" &&
+            m.paramTypeNames.getOrNull(1) == "boolean"
+    }
 }
 
 val seenAckRepositoryFingerprint = fingerprint {
@@ -19,10 +27,15 @@ val seenAckRepositoryFingerprint = fingerprint {
     returns("V")
 }
 
-val typingSocketFingerprint = fingerprint {
-    classMatcher { usingStrings("ackMsgList", "seen", "data") }
-    parameters("Ljava/lang/String;", "I", "Z", "Z")
-    returns("V")
+val typingSocketFingerprint = findMethodDirect {
+    val ackSender = seenAckSocketFingerprint()
+    findMethod {
+        matcher {
+            declaredClass(ackSender.className)
+            paramTypes("java.lang.String", "int", "boolean", "boolean")
+            returnType = "void"
+        }
+    }.single()
 }
 
 val typingRepositoryFingerprint = fingerprint {

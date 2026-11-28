@@ -8,9 +8,17 @@ import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Modifier
 
-val feedAdsBindFingerprint = fingerprint {
-    strings("zinstantMediaType")
-    returns("V")
+private const val ZINSTANT_ADS_CLASS =
+    "com.zing.zalo.social.presentation.timeline.components.ads.FeedItemZInstantAds"
+
+val feedAdsBindFingerprint = findMethodDirect {
+    findMethod {
+        matcher {
+            declaredClass(ZINSTANT_ADS_CLASS)
+            returnType = "void"
+            paramCount = 4
+        }
+    }.single()
 }
 
 val feedAdsLayoutHeightFingerprint = fingerprint {
