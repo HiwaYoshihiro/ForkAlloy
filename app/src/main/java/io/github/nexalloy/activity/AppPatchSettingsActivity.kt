@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.libxposed.service.XposedService
+import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -66,6 +67,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
     private var info by mutableStateOf<AppPatchInfo?>(null)
     private var remotePrefs by mutableStateOf<SharedPreferences?>(null)
     private var isInstalled by mutableStateOf(false)
+    private var reduceTransparency by mutableStateOf(false)
     private val states = mutableStateMapOf<String, Boolean>()
 
     private val vibrator: Vibrator?
@@ -82,7 +84,11 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         } ?: false
 
         setContent {
-            ForkAlloyGlassTheme {
+            ForkAlloyGlassTheme(
+                appearance = remember(reduceTransparency) {
+                    GlassAppearance(reduceTransparency = reduceTransparency)
+                },
+            ) {
                 val backdrop = rememberLayerBackdrop()
                 // Filtering and sorting 27 patches on every recomposition kept the whole screen
                 // from being skipped. The list only depends on which app this is.
@@ -116,6 +122,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
 
     override fun onStart() {
         super.onStart()
+        reduceTransparency = GlassPrefs.reduceTransparency(this)
         SettingApplication.addServiceStateListener(this, true)
     }
 

@@ -41,6 +41,7 @@ import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
@@ -73,12 +74,24 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
      */
     private var iconHidden by mutableStateOf(false)
 
+    /**
+     * Glass costs about 7 ms of UI thread per scrolling frame: every surface re-samples and
+     * re-blurs the backdrop. On a 120 Hz panel the budget is 8.3 ms, so the list cannot hold the
+     * top refresh rate. This switch is the escape hatch - Glasmio's GlassAppearance drops the
+     * backdrop entirely and the surfaces become flat, for roughly the cost of a normal list.
+     */
+    private var reduceTransparency by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Utils.setContext(this)
         setContent {
-            ForkAlloyGlassTheme {
+            ForkAlloyGlassTheme(
+                appearance = remember(reduceTransparency) {
+                    GlassAppearance(reduceTransparency = reduceTransparency)
+                },
+            ) {
                 // Grouped cells and switches sample the backdrop behind them; without a host
                 // they throw IllegalStateException at measure time.
                 val backdrop = rememberLayerBackdrop()
@@ -86,6 +99,12 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 // recompositions and Compose can skip the whole body.
                 val versionLabel = remember {
                     "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})"
+                }
+                val onReduceTransparency = remember {
+                    { v: Boolean ->
+                        reduceTransparency = v
+                        GlassPrefs.setReduceTransparency(this, v)
+                    }
                 }
                 val onHideIcon = remember {
                     { hidden: Boolean ->
@@ -115,6 +134,8 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                             versionLabel = versionLabel,
                             isIconHidden = iconHidden,
                             onHideIconChange = onHideIcon,
+                            reduceTransparency = reduceTransparency,
+                            onReduceTransparencyChange = onReduceTransparency,
                             onOpenApp = onOpenApp,
                             onCheckUpdate = onCheckUpdate,
                             onOpenUrl = onOpenUrl,
@@ -132,6 +153,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
     override fun onStart() {
         super.onStart()
         iconHidden = isIconHidden()
+        reduceTransparency = GlassPrefs.reduceTransparency(this)
         SettingApplication.addServiceStateListener(this, true)
     }
 
@@ -178,6 +200,8 @@ private fun SettingsScreen(
     versionLabel: String,
     isIconHidden: Boolean,
     onHideIconChange: (Boolean) -> Unit,
+    reduceTransparency: Boolean,
+    onReduceTransparencyChange: (Boolean) -> Unit,
     onOpenApp: (AppPatchInfo) -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -240,6 +264,16 @@ private fun SettingsScreen(
                     description = context.getString(R.string.hide_icon_summary),
                     checked = isIconHidden,
                     onCheckedChange = onHideIconChange,
+                )
+                GlasmioSwitchPreference(
+                    title = { Text("Reduce transparency") },
+                    description = "Drops the glass blur. Scrolling this list re-samples and " +
+                        "re-blurs everything behind each surface every frame, which costs about " +
+                        "7 ms - more than a 120 Hz frame allows. Turn this on if the list feels " +
+                        "sluggish; the layout stays the same, only the material goes flat.",
+                    checked = reduceTransparency,
+                    onCheckedChange = onReduceTransparencyChange,
+                    showTopSeparator = true,
                 )
             }
         }
