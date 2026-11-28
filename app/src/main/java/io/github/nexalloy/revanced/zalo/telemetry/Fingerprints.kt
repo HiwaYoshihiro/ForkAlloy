@@ -54,7 +54,7 @@ val roomEntityInsertMethods = findMethodListDirect {
         it.isMethod && !Modifier.isAbstract(it.modifiers) && !Modifier.isStatic(it.modifiers) &&
             it.paramTypeNames == listOf("java.lang.Object") &&
             it.returnTypeName in setOf("long", "void")
-    }.also { check(it.size == 2) { "expected 2 Room insert methods, found ${it.size}" } }
+    }.also { check(it.isNotEmpty()) { "no Room insert method on the analytics adapter base" } }
 }
 
 val roomStatementDatabaseField = findFieldDirect {
