@@ -245,11 +245,16 @@ private fun SettingsScreen(
                         isEnabled = false,
                     )
                     appPatchConfigurations.forEachIndexed { index, info ->
+                        // Pinned to the app, so scrolling does not hand Glasmio new lambdas and
+                        // force every visible row to recompose.
+                        val name = remember(info) { info.appName }
+                        val title: @Composable () -> Unit = remember(name) { { Text(name) } }
+                        val click = remember(info) { { onOpenApp(info) } }
                         GlasmioPreferenceEntry(
-                            title = { Text(info.appName) },
+                            title = title,
                             description = info.packageName,
                             showTopSeparator = index > 0,
-                            onClick = { onOpenApp(info) },
+                            onClick = click,
                         )
                     }
                 }

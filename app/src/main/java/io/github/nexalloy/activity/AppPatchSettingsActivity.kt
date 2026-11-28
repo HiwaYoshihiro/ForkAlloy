@@ -275,33 +275,50 @@ private fun PatchScreen(
         item {
             GlasmioGroupedList {
                 patches.forEachIndexed { index, patch ->
-                    // Rows are built by hand rather than with GlasmioSwitchPreference so the
-                    // description can be clamped. Several patch descriptions run to four lines,
-                    // and text layout plus the extra pixels were the dominant cost here: this
-                    // screen measured 15 ms/frame against 10 ms for the shorter list and 5 ms
-                    // for the system Settings list. Two lines keeps the gist and halves the row.
+                    // Every slot GlasmioPreferenceEntry takes is a composable lambda. Building them
+                    // inline meant new instances on every composition, so no row could ever be
+                    // skipped and each scroll frame recomposed all visible rows - that, not the
+                    // glass, is where the frame time went. Pinning them to the values they close
+                    // over lets Compose skip the rows that did not change.
                     val checked = states[patch.name] ?: patch.use
-                    GlasmioPreferenceEntry(
-                        title = { Text(patch.name) },
-                        showTopSeparator = index > 0,
-                        content = patch.description.takeIf { it.isNotBlank() }?.let { text ->
-                            {
+                    val description = patch.description.takeIf { it.isNotBlank() }
+
+                    val titleText = remember(patch.name) { patch.name }
+                    val title: @Composable () -> Unit = remember(titleText) {
+                        { Text(titleText) }
+                    }
+                    val secondary = colors.secondaryContent
+                    val body: (@Composable () -> Unit)? = remember(description, secondary) {
+                        description?.let { text ->
+                            @Composable {
                                 Text(
                                     text = text,
-                                    color = colors.secondaryContent,
+                                    color = secondary,
                                     fontSize = 13.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        },
-                        trailingContent = {
+                        }
+                    }
+                    val toggle: @Composable () -> Unit = remember(patch.name, checked) {
+                        {
                             GlasmioSwitch(
                                 checked = checked,
                                 onCheckedChange = { onToggle(patch.name, it) },
                             )
-                        },
-                        onClick = { onToggle(patch.name, !checked) },
+                        }
+                    }
+                    val click = remember(patch.name, checked) {
+                        { onToggle(patch.name, !checked) }
+                    }
+
+                    GlasmioPreferenceEntry(
+                        title = title,
+                        showTopSeparator = index > 0,
+                        content = body,
+                        trailingContent = toggle,
+                        onClick = click,
                     )
                 }
             }
