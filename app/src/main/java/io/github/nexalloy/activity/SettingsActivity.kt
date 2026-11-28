@@ -89,7 +89,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 }
                 val onHideIcon = remember {
                     { hidden: Boolean ->
-                        setIconHidden(hidden)
+                        applyIconHidden(hidden)
                         iconHidden = hidden
                     }
                 }
@@ -150,7 +150,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
         packageManager.getComponentEnabledSetting(aliasName()) ==
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED
 
-    private fun setIconHidden(hidden: Boolean) {
+    private fun applyIconHidden(hidden: Boolean) {
         packageManager.setComponentEnabledSetting(
             aliasName(),
             if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
