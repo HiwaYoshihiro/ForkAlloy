@@ -118,27 +118,33 @@ val HideFacebookAds = patch(
 
     storyPoolAddMethods.forEach { method -> hookStoryPoolAdd(method, feedItemInspector) }
 
-    hookSponsoredPoolAdd(::sponsoredPoolAddMethodFingerprint.method)
-    hookSponsoredStoryNext(::sponsoredStoryNextMethodFingerprint.method)
-    hookSponsoredStoryListMethods(::sponsoredStoryManagerClassFingerprint.clazz)
+    // These six moved shape in 588. Each is optional: losing one drops a sub-rule, and the
+    // rest of the patch still hooks. Reading them strictly used to abort the whole patch.
+    layer("fb:sponsored-pool-add") { hookSponsoredPoolAdd(::sponsoredPoolAddMethodFingerprint.method) }
+    layer("fb:sponsored-story-next") { hookSponsoredStoryNext(::sponsoredStoryNextMethodFingerprint.method) }
+    layer("fb:sponsored-story-list") { hookSponsoredStoryListMethods(::sponsoredStoryManagerClassFingerprint.clazz) }
 
-    val poolClass = ::sponsoredPoolClassFingerprint.clazz
-    hookSponsoredPoolListMethods(poolClass)
-    hookSponsoredPoolResultMethods(poolClass)
+    ::sponsoredPoolClassFingerprint.clazzOrNull?.let { poolClass ->
+        layer("fb:sponsored-pool-list") { hookSponsoredPoolListMethods(poolClass) }
+        layer("fb:sponsored-pool-result") { hookSponsoredPoolResultMethods(poolClass) }
+    }
 
     ::sponsoredStoryVendorMethodsFingerprint.dexMethodList.forEach { dm -> hookNullAdResult(dm.toMethod()) }
 
     val storyAdBucketSources = ::storyAdBucketSourcesFingerprint.dexMethodList.map { it.toMethod() }
     storyAdBucketSources.forEach { hookStoryAdBucketPassThrough(it) }
 
-    val insertionTrigger = ::storyAdsInsertionTriggerMethodFingerprint.method
-    val providerClasses = ::storyAdsInDiscMethodsFingerprint.dexMethodList
-        .map { classLoader.loadClass(it.className) }
-        .distinct()
-        .ifEmpty { listOf(::storyAdsInDiscClassFingerprint.clazz) }
-    providerClasses.forEachIndexed { index, providerClass ->
-        val hooks = resolveStoryAdProviderHooks(providerClass, index == 0, insertionTrigger)
-        hookStoryAdProvider(if (storyAdBucketSources.isEmpty()) hooks else hooks.copy(mergeMethod = null))
+    ::storyAdsInsertionTriggerMethodFingerprint.methodOrNull?.let { insertionTrigger ->
+        val providerClasses = ::storyAdsInDiscMethodsFingerprint.dexMethodList
+            .map { classLoader.loadClass(it.className) }
+            .distinct()
+            .ifEmpty { listOfNotNull(::storyAdsInDiscClassFingerprint.clazzOrNull) }
+        providerClasses.forEachIndexed { index, providerClass ->
+            layer("fb:story-ad-provider-$index") {
+                val hooks = resolveStoryAdProviderHooks(providerClass, index == 0, insertionTrigger)
+                hookStoryAdProvider(if (storyAdBucketSources.isEmpty()) hooks else hooks.copy(mergeMethod = null))
+            }
+        }
     }
 
     val gameBridge = runCatching {
@@ -206,7 +212,7 @@ val HideFacebookAds = patch(
         before { param -> param.result = null }
     }
 
-    hookNewsfeedSponsoredFilter(::newsfeedProcessNewStoriesRunFingerprint.method, classLoader)
+    layer("fb:newsfeed-sponsored-filter") { hookNewsfeedSponsoredFilter(::newsfeedProcessNewStoriesRunFingerprint.method, classLoader) }
 
     fun classesOf(list: List<org.luckypray.dexkit.wrap.DexMethod>) =
         list.map { classLoader.loadClass(it.className) }.distinct()

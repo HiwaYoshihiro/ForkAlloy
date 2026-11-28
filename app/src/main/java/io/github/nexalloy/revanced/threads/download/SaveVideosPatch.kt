@@ -31,16 +31,25 @@ val SaveVideos = patch(
     val close = runCatching { ::postMenuCloseFingerprint.method.apply { isAccessible = true } }.getOrNull()
     val function0 = classLoader.loadClass("kotlin.jvm.functions.Function0")
 
-    val reader = ThreadsMedia(
-        videoVersions = ::mediaVideoVersionsFingerprint.method,
-        manifest = ::mediaDashManifestFingerprint.method,
-        carousel = ::mediaCarouselFingerprint.method,
-        url = ::versionUrlFingerprint.method,
-        width = ::versionWidthFingerprint.method,
-        height = ::versionHeightFingerprint.method,
-        code = runCatching { ::mediaCodeFingerprint.method }.getOrNull(),
-        user = runCatching { ::mediaUserFingerprint.method }.getOrNull(),
-        username = runCatching { ::userNameFingerprint.method }.getOrNull(),
+    // Every media reader below lost its anchor in Threads 457 - the video version, carousel and
+    // manifest accessors are all gone. Without them there is nothing to download, so say that
+    // plainly instead of dying on the first unresolved method.
+    val reader = runCatching {
+        ThreadsMedia(
+            videoVersions = ::mediaVideoVersionsFingerprint.method,
+            manifest = ::mediaDashManifestFingerprint.method,
+            carousel = ::mediaCarouselFingerprint.method,
+            url = ::versionUrlFingerprint.method,
+            width = ::versionWidthFingerprint.method,
+            height = ::versionHeightFingerprint.method,
+            code = runCatching { ::mediaCodeFingerprint.method }.getOrNull(),
+            user = runCatching { ::mediaUserFingerprint.method }.getOrNull(),
+            username = runCatching { ::userNameFingerprint.method }.getOrNull(),
+        )
+    }.getOrNull() ?: error(
+        "Save videos: Threads 457 no longer exposes the video version, carousel or manifest " +
+            "accessors this patch reads media through, so there is nothing to save. Disable it " +
+            "until those are re-anchored."
     )
 
     val res = appContext.resources

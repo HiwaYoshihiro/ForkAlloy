@@ -85,7 +85,10 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         runCatching { toMember().hookMethod(block) }.onFailure { logHookMiss(this@IHook, this, it) }
     }
 
+    protected open fun recordHookMiss(label: String) {}
+
     internal fun logHookMiss(scope: Any, method: DexMethod, err: Throwable) {
+        recordHookMiss("${method.className}->${method.name} (${err.javaClass.simpleName})")
         runCatching {
             app.morphe.extension.shared.Logger.printInfo {
                 "hook skipped ${method.className}->${method.name}: " +
@@ -195,6 +198,11 @@ class PatchExecutor(
     private lateinit var patches: Array<Patch>
     private val appliedPatches = mutableSetOf<Patch>()
     private val failedPatches = mutableListOf<Patch>()
+    private val hookMisses = mutableSetOf<String>()
+
+    override fun recordHookMiss(label: String) {
+        hookMisses.add(label)
+    }
 
     // cache
     private val moduleRel = BuildConfig.COMMIT_HASH
@@ -320,11 +328,40 @@ class PatchExecutor(
 
     private fun finalizePatching() {
         cache.saveCache()
+        writeDiagnostics()
         val success = failedPatches.isEmpty()
         if (!success) {
             XposedBridge.log("${lpparam.applicationInfo.packageName} version: ${getAppVersion()}")
             Utils.showToastLong("Error while apply following patches:\n${failedPatches.joinToString { it.name }}")
         }
+    }
+
+    /**
+     * Drops a plain-text report in the target app's own files directory so the module can be
+     * audited without logcat. Several ROMs ship a user build where the log buffers are
+     * unreadable and LSPosed's module log stays empty unless verbose logging is enabled.
+     *
+     * Path: /data/data/<target>/files/forkalloy-report.txt
+     */
+    private fun writeDiagnostics() {
+        runCatching {
+            val applied = patches.filter { it !in failedPatches }
+            val lines = buildList {
+                add("ForkAlloy ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})")
+                add("target : ${lpparam.applicationInfo.packageName} ${getAppVersion()}")
+                add("")
+                add("applied: ${applied.size} / ${patches.size}")
+                applied.forEach { add("  ok      ${it.name}") }
+                failedPatches.forEach { add("  FAILED  ${it.name}") }
+                add("")
+                add("hook misses on this build:")
+                val missed = hookMisses.toList().sorted()
+                if (missed.isEmpty()) add("  none") else missed.forEach { add("  - $it") }
+            }
+            val dir = appContext.filesDir
+            dir.mkdirs()
+            java.io.File(dir, "forkalloy-report.txt").writeText(lines.joinToString("\n") + "\n")
+        }.onFailure { XposedBridge.log(it) }
     }
 
     private fun logDebugInfo() {
@@ -374,6 +411,17 @@ class PatchExecutor(
     val KProperty0<FindMethodFunc>.memberOrNull
         get() = runCatching { this.member }.getOrNull()
 
+    /**
+     * Same tolerance as [hookMethod], for call sites that need to *look at* the target before
+     * deciding what to do with it. Prefer these over [method] / [clazz] wherever the patch can
+     * carry on without the member; keep the strict properties where it cannot.
+     */
+    val KProperty0<FindMethodFunc>.methodOrNull: Method?
+        get() = runCatching { method }.onFailure { logResolveMiss(this, it) }.getOrNull()
+
+    val KProperty0<FindClassFunc>.clazzOrNull: Class<*>?
+        get() = runCatching { clazz }.onFailure { logResolveMiss(this, it) }.getOrNull()
+
     fun KProperty0<FindMethodFunc>.hookMethod(block: HookDsl<IHookCallback>.() -> Unit) {
         runCatching { dexMethod }.onFailure { logResolveMiss(this, it) }
             .onSuccess { runCatching { it.hookMethod(block) }.onFailure { e -> logHookMiss(this@PatchExecutor, it, e) } }
@@ -384,6 +432,7 @@ class PatchExecutor(
     }
 
     private fun logResolveMiss(prop: kotlin.reflect.KProperty0<*>, err: Throwable) {
+        hookMisses.add("${prop.name} (${err.javaClass.simpleName})")
         Logger.printInfo {
             "fingerprint skipped ${prop.name}: ${err.javaClass.simpleName}: ${err.message}"
         }
