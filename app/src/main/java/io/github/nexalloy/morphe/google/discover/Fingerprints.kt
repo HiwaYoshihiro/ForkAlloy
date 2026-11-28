@@ -6,10 +6,12 @@ import java.util.Locale
 val streamRenderableListFingerprint = findMethodDirect {
     val streamClasses = findClass {
         matcher {
+            // These are fragments of a data-class toString(). AGSA 17.78 prepends ", " to
+            // the later fields, so an exact match on "contentSlices=" no longer hits.
             usingStrings(
                 "WithContent(sessionRepresentation=",
-                "contentSlices=",
-                "elementsRenderableData=",
+                ", contentSlices=",
+                ", elementsRenderableData=",
             )
         }
     }
