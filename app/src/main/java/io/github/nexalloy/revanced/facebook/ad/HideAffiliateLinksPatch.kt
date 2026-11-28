@@ -10,14 +10,24 @@ val HideAffiliateLinks = patch(
     description = "Removes the shopping cards that affiliate links add to reels, feed posts and comments, " +
         "plus Shop now cards on reels. The \"Commission eligible\" label stays.",
 ) {
-    ::affiliateReelCardCheckFingerprint.method.hookMethod { after { param -> if (param.result == true) param.result = false } }
-    ::affiliateFooterIdFingerprint.method.hookMethod { after { param -> param.result = null } }
-    ::affiliateCommentCardFingerprint.method.hookMethod { after { param -> param.result = null } }
-    ::affiliateCtaFilterFingerprint.method.hookMethod {
-        after { param ->
-            val shown = (param.result ?: param.args[0]) as? List<*> ?: return@after
-            val kept = shown.filterNot { it is Enum<*> && it.name in SHOP_CTAS }
-            if (kept.size != shown.size) param.result = kept
+    // Four independent surfaces. In 588 the comment card and the CTA filter lost their anchors,
+    // so these are applied one at a time and the two that still resolve keep working.
+    layer("fb:affiliate-reel-card") {
+        ::affiliateReelCardCheckFingerprint.hookMethod { after { param -> if (param.result == true) param.result = false } }
+    }
+    layer("fb:affiliate-footer-id") {
+        ::affiliateFooterIdFingerprint.hookMethod { after { param -> param.result = null } }
+    }
+    layer("fb:affiliate-comment-card") {
+        ::affiliateCommentCardFingerprint.hookMethod { after { param -> param.result = null } }
+    }
+    layer("fb:affiliate-cta-filter") {
+        ::affiliateCtaFilterFingerprint.hookMethod {
+            after { param ->
+                val shown = (param.result ?: param.args[0]) as? List<*> ?: return@after
+                val kept = shown.filterNot { it is Enum<*> && it.name in SHOP_CTAS }
+                if (kept.size != shown.size) param.result = kept
+            }
         }
     }
 }
