@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
@@ -71,23 +73,28 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
         setContent {
             GlasmioTheme {
                 val colors = LocalGlassColors.current
-                Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
-                    SettingsScreen(
-                        service = service,
-                        versionLabel = "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})",
-                        isIconHidden = isIconHidden(),
-                        onHideIconChange = ::setIconHidden,
-                        onOpenApp = ::openApp,
-                        onCheckUpdate = {
-                            UpdateChecker().apply {
-                                setActivity(this@SettingsActivity)
-                                checkUpdate(silent = false)
-                            }
-                        },
-                        onOpenUrl = { url ->
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        },
-                    )
+                // Grouped cells and switches sample the backdrop behind them; without a host
+                // they throw IllegalStateException at measure time.
+                val backdrop = rememberLayerBackdrop()
+                GlasmioBackdropProvider(backdrop) {
+                    Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
+                        SettingsScreen(
+                            service = service,
+                            versionLabel = "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})",
+                            isIconHidden = isIconHidden(),
+                            onHideIconChange = ::setIconHidden,
+                            onOpenApp = ::openApp,
+                            onCheckUpdate = {
+                                UpdateChecker().apply {
+                                    setActivity(this@SettingsActivity)
+                                    checkUpdate(silent = false)
+                                }
+                            },
+                            onOpenUrl = { url ->
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            },
+                        )
+                    }
                 }
             }
         }
