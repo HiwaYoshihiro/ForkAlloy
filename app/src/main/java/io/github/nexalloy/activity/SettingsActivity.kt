@@ -247,12 +247,21 @@ private fun SettingsScreen(
                     appPatchConfigurations.forEachIndexed { index, info ->
                         // Pinned to the app, so scrolling does not hand Glasmio new lambdas and
                         // force every visible row to recompose.
+                        // Glasmio's `description` parameter renders through its sheet-text
+                        // vibrancy path, which is noticeably more expensive than a plain Text.
+                        // The per-app screen uses a plain Text in `content` and measured 6 ms;
+                        // this list, using `description`, sat at 10 ms with fewer rows.
                         val name = remember(info) { info.appName }
+                        val pkg = remember(info) { info.packageName }
+                        val secondary = colors.secondaryContent
                         val title: @Composable () -> Unit = remember(name) { { Text(name) } }
+                        val body: @Composable () -> Unit = remember(pkg, secondary) {
+                            { Text(pkg, color = secondary, fontSize = 13.sp, maxLines = 1) }
+                        }
                         val click = remember(info) { { onOpenApp(info) } }
                         GlasmioPreferenceEntry(
                             title = title,
-                            description = info.packageName,
+                            content = body,
                             showTopSeparator = index > 0,
                             onClick = click,
                         )
