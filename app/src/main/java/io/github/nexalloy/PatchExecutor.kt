@@ -320,6 +320,9 @@ class PatchExecutor(
             if (!isEnabled) return@forEach // Pref Key
             runCatching { hook.run(this) }.onFailure { err ->
                 XposedBridge.log(err)
+                // Same reason as in dependsOn: the report is the only place this survives on a
+                // device without a readable logcat.
+                hookFailures[hook.name] = "${err.javaClass.simpleName}: ${err.message}"
                 failedPatches.add(hook)
             }.onSuccess {
                 appliedPatches.add(hook)
