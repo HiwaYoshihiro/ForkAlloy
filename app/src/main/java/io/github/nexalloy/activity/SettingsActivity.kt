@@ -100,6 +100,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                             setActivity(this@SettingsActivity)
                             checkUpdate(silent = false)
                         }
+                        Unit
                     }
                 }
                 val onOpenUrl = remember {
