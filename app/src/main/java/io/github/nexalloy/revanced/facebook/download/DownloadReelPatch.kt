@@ -15,18 +15,23 @@ val DownloadReel = patch(
     val hdField = ::videoSourceHdUriFieldFingerprint.field.accessible()
     val sdField = ::videoSourceSdUriFieldFingerprint.field.accessible()
     val manifestField = ::videoSourceManifestFieldFingerprint.field.accessible()
-    val builder = ::reelMoreSheetBuilderFingerprint.method
+    val listOwner = ::reelMenuListOwnerFingerprint.method
     val lookup = ::reelPlayerStateLookupFingerprint.method.apply { isAccessible = true }
     val row = ::reelRowConstructorFingerprint.constructor.apply { isAccessible = true }
     val wrap = ::reelIconWrapFingerprint.method.apply { isAccessible = true }
     val iconField = ::reelDownloadIconFieldFingerprint.field.accessible()
 
-    val params = builder.parameterTypes
-    val storeAt = params.indexOfFirst { lookup.declaringClass.isAssignableFrom(it) }
+    // The row list lives on the caller in 588, not on the builder. Everything the row needs is
+    // read from that method: the player origin, the video id, the list, and the store the
+    // player-state lookup runs against.
+    val params = listOwner.parameterTypes
     val originAt = params.indexOfFirst { it.name == PLAYER_ORIGIN }
     val idAt = params.indexOfFirst { it == String::class.java }
     val listAt = params.indexOfFirst { it == java.util.List::class.java }
-    check(storeAt >= 0 && originAt >= 0 && idAt >= 0 && listAt >= 0) { "More sheet builder parameters moved" }
+    val storeAt = params.indexOfFirst { lookup.declaringClass.isAssignableFrom(it) }
+    check(originAt >= 0 && idAt >= 0 && listAt >= 0 && storeAt >= 0) {
+        "Reel More-sheet method moved: origin=$originAt id=$idAt list=$listAt store=$storeAt"
+    }
     val contextAt = params.indexOfFirst { type -> type.declaredFields.count { it.type == Context::class.java } == 1 }
     val contextField = params.getOrNull(contextAt)?.declaredFields?.single { it.type == Context::class.java }?.accessible()
 
@@ -38,9 +43,11 @@ val DownloadReel = patch(
     val titleAt = rowParams.indexOf(CharSequence::class.java)
     val rowIdAt = rowParams.lastIndexOf(CharSequence::class.java).takeIf { it != titleAt }
 
-    deoptimize(builder)
-    builder.hookMethod {
-        before { param ->
+    deoptimize(listOwner)
+    listOwner.hookMethod {
+        // after, not before: the method has to have run for the reel's own rows to be in the
+        // list already, and adding before it would put ours underneath the built-in ones.
+        after { param ->
             runCatching {
                 val videoId = param.args[idAt] as? String ?: return@runCatching
                 val state = lookup.invoke(param.args[storeAt] ?: return@runCatching, param.args[originAt] ?: return@runCatching, videoId)

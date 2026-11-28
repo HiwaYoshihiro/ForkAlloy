@@ -208,6 +208,36 @@ val reelMoreSheetBuilderFingerprint = findMethodDirect {
     builders.singleOrNull() ?: error("Expected 1 builder of \"$CLEAR_MODE_ROW\", found ${builders.size}")
 }
 
+/**
+ * The method that owns the More sheet's row list.
+ *
+ * In 588 the list moved out of the builder. The builder now takes no list and returns one
+ * finished row (`X/0Zsz`); the caller does the appending:
+ *
+ * ```
+ * invoke-static {store, "fds_control_clear_mode", fn, z}, LX/0aiN;->A00(...)LX/0Zsz;
+ * move-result-object v0
+ * invoke-interface {v4, v0}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+ * ```
+ *
+ * So the hook has to sit here, on the method holding the list, not on the builder. It is the
+ * only method in the app that takes a List as its last parameter and invokes the builder, and
+ * it calls it twice - once for the clear-mode row, once for the download row that already
+ * exists when the reel is downloadable.
+ */
+val reelMenuListOwnerFingerprint = findMethodDirect {
+    val builder = reelMoreSheetBuilderFingerprint().descriptor
+    findMethod {
+        matcher {
+            returnType = "void"
+            paramCount = 10
+        }
+    }.single { m ->
+        m.paramTypeNames.last() == "java.util.List" &&
+            m.invokes.count { it.descriptor == builder } >= 1
+    }
+}
+
 val reelPlayerStateLookupFingerprint = findMethodDirect {
     val builder = reelMoreSheetBuilderFingerprint()
     val parameters = builder.paramTypeNames.toSet()
