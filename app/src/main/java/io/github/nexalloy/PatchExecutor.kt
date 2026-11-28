@@ -272,7 +272,7 @@ class PatchExecutor(
         if (!isCached) {
             cache.clearAll()
             cache.putString("id", id)
-            Utils.showToastLong("NexAlloy is initializing, please wait...")
+            Utils.showToastLong("ForkAlloy is initializing, please wait...")
         }
     }
 

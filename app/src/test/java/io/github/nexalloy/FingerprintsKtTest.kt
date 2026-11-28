@@ -275,8 +275,11 @@ class FingerprintsKtTest(val apkPath: Path) {
                         .joinToString(".")
                 }.toList().toMutableList()
 
-        val packageNames =
-            findFingerprintPackages("src/main/java/io/github/nexalloy/morphe/$app")
+        val appRoot = when (app) {
+            "zalo" -> "src/main/java/io/github/nexalloy/revanced/zalo"
+            else -> "src/main/java/io/github/nexalloy/morphe/$app"
+        }
+        val packageNames = findFingerprintPackages(appRoot)
 
         // Add shared fingerprints packages.
         if (app == "youtube"  || app == "music"){

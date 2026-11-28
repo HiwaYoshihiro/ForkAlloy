@@ -21,13 +21,15 @@ val gitCommitDateProvider = providers.exec {
     workingDir = rootProject.rootDir
 }.standardOutput.asText!!
 
+val forkalloyVersionCode = (findProperty("forkalloy.versionCode") as String?)?.toIntOrNull() ?: 1
+
 android {
     namespace = "io.github.nexalloy"
 
     defaultConfig {
-        applicationId = "io.github.chsbuffer.revancedxposed"
-        versionCode = 111
-        versionName = "2.0.$versionCode"
+        applicationId = "io.github.hiwayoshihiro.forkalloy"
+        versionCode = forkalloyVersionCode
+        versionName = "2.0.$forkalloyVersionCode"
         val patchVersion = Properties().apply {
             rootProject.file("morphe-patches/gradle.properties").inputStream().use { load(it) }
         }["version"]
@@ -135,6 +137,10 @@ kotlin {
 }
 tasks.withType<Test> {
     useJUnitPlatform()
+    // DexKit ships desktop JNI binaries in src/test/jniLibs. Point the forked test JVM at them
+    // so the fingerprint suite runs identically on a laptop and on CI.
+    val jniDir = layout.projectDirectory.dir("src/test/jniLibs").asFile
+    systemProperty("java.library.path", jniDir.absolutePath)
     val fingerprintReport = layout.buildDirectory.file("reports/fingerprints/$name.json")
     systemProperty("fingerprints.report", fingerprintReport.get().asFile.absolutePath)
     inputs.files(fileTree("binaries")).withPropertyName("fingerprintApks")

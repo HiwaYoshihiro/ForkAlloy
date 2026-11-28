@@ -3,36 +3,63 @@ name: Android CI
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
     - uses: actions/checkout@v6
       with:
-        submodules: true
+        submodules: recursive
+        fetch-depth: 0
 
     - name: set up JDK
       uses: actions/setup-java@v5
       with:
         java-version: '17'
         distribution: 'temurin'
-        cache: gradle
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v4
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Write key
+    - name: Resolve version
+      id: version
       run: |
-        echo KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} > signing.properties
-        echo KEYSTORE_ALIAS=${{ secrets.KEYSTORE_ALIAS }} >> signing.properties
-        echo KEYSTORE_ALIAS_PASSWORD='${{ secrets.KEYSTORE_ALIAS_PASSWORD }}' >> signing.properties
-        echo KEYSTORE_FILE=../key.jks >> signing.properties
-        echo ${{ secrets.KEYSTORE }} | base64 --decode > key.jks
+        CODE=$(grep -E '^forkalloy\.versionCode=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+        SHORT=$(git rev-parse --short HEAD)
+        echo "code=$CODE" >> $GITHUB_OUTPUT
+        echo "name=2.0.$CODE" >> $GITHUB_OUTPUT
+        echo "short=$SHORT" >> $GITHUB_OUTPUT
+        echo "Building ForkAlloy 2.0.$CODE ($SHORT)"
+
+    - name: Write signing key
+      env:
+        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        K_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        K_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+      run: |
+        if [ -z "$KEYSTORE_BASE64" ]; then
+          echo "No KEYSTORE_BASE64 secret — building unsigned."
+          exit 0
+        fi
+        echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > key.jks
+        printf "KEYSTORE_PASSWORD=%s\n" "$K_PASS" > signing.properties
+        printf "KEYSTORE_ALIAS=%s\n" "$K_ALIAS" >> signing.properties
+        printf "KEYSTORE_ALIAS_PASSWORD=%s\n" "$K_PASS" >> signing.properties
+        printf "KEYSTORE_FILE=../key.jks\n" >> signing.properties
 
     - name: Build Debug
       run: ./gradlew assembleDebug
@@ -40,30 +67,23 @@ jobs:
     - name: Build Release
       run: ./gradlew assembleRelease
 
-    - name: Upload a Debug Artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: nexalloy-ci-debug-apk
-        path: app/build/outputs/apk/debug
-
-    - name: Upload a Release Artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: nexalloy-ci-release-apk
-        path: |
-          app/build/outputs/apk/release
-          app/build/outputs/mapping/release/mapping.txt
-
-    - name: Create AutoBuild Release
+    - name: Collect APKs
       run: |
-        LATEST_REL=$(gh release view --json tagName -q .tagName)
-        GIT_DESCRIBE=$(git rev-parse --short HEAD)
-        cd app/build/outputs/apk/release/
-        mv app-release.apk NexAlloy-${GIT_DESCRIBE}.apk
-        gh release delete autobuild --yes || true
-        gh release create autobuild NexAlloy-${GIT_DESCRIBE}.apk \
-          --prerelease \
-          --title "Nightly Build ${GIT_DESCRIBE}" \
-          --notes "Nightly build from commit ${GIT_DESCRIBE}. See changes: https://github.com/${{ github.repository }}/compare/${LATEST_REL}...main"
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        mkdir -p dist
+        cp app/build/outputs/apk/debug/*.apk "dist/ForkAlloy-${{ steps.version.outputs.name }}-debug-${{ steps.version.outputs.short }}.apk"
+        cp app/build/outputs/apk/release/*.apk "dist/ForkAlloy-${{ steps.version.outputs.name }}-release-${{ steps.version.outputs.short }}.apk"
+        ls -la dist
+
+    - name: Upload APKs
+      uses: actions/upload-artifact@v7
+      with:
+        name: forkalloy-${{ steps.version.outputs.short }}
+        path: dist/*.apk
+        if-no-files-found: error
+
+    - name: Upload mapping
+      uses: actions/upload-artifact@v7
+      with:
+        name: forkalloy-mapping-${{ steps.version.outputs.short }}
+        path: app/build/outputs/mapping/release/mapping.txt
+        if-no-files-found: warn

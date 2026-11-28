@@ -16,7 +16,7 @@ import java.net.URLDecoder
 import java.util.concurrent.CancellationException
 
 private const val TAG = "[TikTok ghost mode]"
-private const val BLOCKED_MESSAGE = "Blocked by NexAlloy ghost mode"
+private const val BLOCKED_MESSAGE = "Blocked by ForkAlloy ghost mode"
 
 private val RELATIVE_PATH = Regex("^[A-Za-z0-9_.\\-]+(/[A-Za-z0-9_.\\-]+)+/?$")
 
@@ -51,7 +51,7 @@ val GhostMode = patch(
         check(methods.isNotEmpty()) { "no wrapper declares ${names.joinToString()}" }
         methods.forEach { method ->
             method.hookMethod {
-                before { param -> param.throwable = CancellationException("NexAlloy ghost mode") }
+                before { param -> param.throwable = CancellationException("ForkAlloy ghost mode") }
             }
         }
     }

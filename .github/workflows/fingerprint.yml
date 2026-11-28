@@ -1,0 +1,83 @@
+name: Fingerprint Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Direct URL to the target APK (Zalo, YouTube, YT Music, Reddit)"
+        required: true
+        type: string
+      package_prefix:
+        description: "Filename prefix — picks the fingerprint set"
+        required: true
+        type: choice
+        options: [ "com.zing.zalo", "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.reddit.frontpage" ]
+        default: "com.zing.zalo"
+      label:
+        description: "Version label appended to the filename"
+        required: true
+        type: string
+
+concurrency:
+  group: fingerprint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fingerprint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        submodules: recursive
+
+    - name: set up JDK
+      uses: actions/setup-java@v5
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Set up Gradle
+      uses: actions/setup-gradle@v4
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Fetch APK
+      run: |
+        mkdir -p app/binaries
+        TARGET="app/binaries/${{ inputs.package_prefix }}-${{ inputs.label }}.apk"
+        curl -fL --retry 3 --retry-delay 5 -o "$TARGET" "${{ inputs.apk_url }}"
+        ls -la app/binaries
+        file "$TARGET"
+
+    - name: Run fingerprint tests
+      id: test
+      continue-on-error: true
+      run: |
+        ./gradlew testDebugUnitTest \
+          --tests 'io.github.nexalloy.FingerprintsKtTest' \
+          --info 2>&1 | tee fingerprint.log
+
+    - name: Show report
+      if: always()
+      run: |
+        find app/build/reports/fingerprints -name '*.json' -exec sh -c 'echo "=== $1 ==="; cat "$1"' _ {} \; || true
+
+    - name: Upload report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: fingerprint-${{ inputs.label }}
+        path: |
+          app/build/reports/fingerprints/**/*.json
+          fingerprint.log
+        if-no-files-found: warn
+
+    - name: Enforce result
+      if: steps.test.outcome == 'failure'
+      run: |
+        echo "::error::Fingerprints did not match this APK build. Open Fingerprints.kt and re-anchor the broken ones."
+        exit 1
