@@ -9,6 +9,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.protobuf)
+    alias(libs.plugins.kotlin.compose)
 }
 
 val gitCommitHashProvider = providers.exec {
@@ -63,6 +64,7 @@ android {
         }
     }
     buildFeatures.buildConfig = true
+    buildFeatures.compose = true
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -87,8 +89,8 @@ android {
         checkReleaseBuilds = false
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     sourceSets {
         named("main") {
@@ -132,7 +134,7 @@ kotlin {
             "-Xno-call-assertions",
             "-Xcontext-parameters"
         )
-        jvmTarget = JvmTarget.JVM_17
+        jvmTarget = JvmTarget.JVM_21
     }
 }
 tasks.withType<Test> {
@@ -174,6 +176,18 @@ dependencies {
     implementation(libs.protobuf.javalite)
     implementation(libs.collections4)
     implementation(libs.lang3)
+
+    // Settings UI. Glasmio is an iOS 27 Liquid Glass recreation; it needs minSdk 31 and
+    // Java 21 bytecode, both of which this module now targets.
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.activity)
+    implementation(libs.glasmio.core)
+    implementation(libs.glasmio.ui)
+    implementation(libs.glasmio.scaffold)
+    implementation(libs.glasmio.preference)
 }
 
 protobuf {

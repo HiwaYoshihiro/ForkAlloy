@@ -30,7 +30,7 @@ plugins {
 
 android {
     compileSdk = 37
-    minSdk = 27
+    minSdk = 31
 }
 
 rootProject.name = "NexAlloy"

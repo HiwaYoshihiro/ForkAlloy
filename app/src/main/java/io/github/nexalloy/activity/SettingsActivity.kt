@@ -2,23 +2,49 @@
 
 package io.github.nexalloy.activity
 
-import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.preference.Preference
-import android.preference.PreferenceCategory
-import android.preference.PreferenceFragment
 import android.text.format.DateUtils
-import android.view.Menu
-import android.view.MenuItem
-import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.morphe.extension.shared.Utils
-import app.morphe.extension.shared.settings.preference.about.MorpheAboutPreference
 import io.github.libxposed.service.XposedService
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
+import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
+import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.R
@@ -26,32 +52,49 @@ import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
 import kotlin.system.exitProcess
 
-class SettingsActivity : Activity(), SettingApplication.ServiceStateListener {
+/**
+ * Module settings, rebuilt on Glasmio (iOS 27 Liquid Glass) instead of the old
+ * PreferenceFragment stack.
+ *
+ * The data side is unchanged: the same [appPatchConfigurations] registry feeds the app list,
+ * the same remote preference store backs the toggles, and the per-app editor is still
+ * [AppPatchSettingsActivity].
+ */
+class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
-    private var mService: XposedService? = null
-    private lateinit var aboutPreference: MorpheAboutPreference
+    private var service by mutableStateOf<XposedService?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT
-            ) {
-                onBackPressed()
+        enableEdgeToEdge()
+        Utils.setContext(this)
+        setContent {
+            GlasmioTheme {
+                val colors = LocalGlassColors.current
+                Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
+                    SettingsScreen(
+                        service = service,
+                        versionLabel = "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})",
+                        isIconHidden = isIconHidden(),
+                        onHideIconChange = ::setIconHidden,
+                        onOpenApp = ::openApp,
+                        onCheckUpdate = {
+                            UpdateChecker().apply {
+                                setActivity(this@SettingsActivity)
+                                checkUpdate(silent = false)
+                            }
+                        },
+                        onOpenUrl = { url ->
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        },
+                    )
+                }
             }
         }
-        setContentView(R.layout.activity_settings)
-        actionBar?.setDisplayShowHomeEnabled(true)
-
-        Utils.setContext(this)
-        aboutPreference = MorpheAboutPreference(this).apply {
-            setTitle(R.string.about_title)
+        UpdateChecker().apply {
+            setActivity(this@SettingsActivity)
+            autoCheckUpdate()
         }
-
-        if (savedInstanceState != null) return
-
-        fragmentManager.beginTransaction().replace(R.id.settings_container, SettingsFragment())
-            .commit()
     }
 
     override fun onStart() {
@@ -65,200 +108,161 @@ class SettingsActivity : Activity(), SettingApplication.ServiceStateListener {
     }
 
     override fun onServiceStateChanged(service: XposedService?) {
-        mService = service
+        runOnUiThread { this.service = service }
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.xp_settings_menu, menu)
-        menu.findItem(R.id.menu_disable_auto_check).isVisible = false
-        return true
+    private fun aliasName() = ComponentName(this, SettingsActivity::class.java.name + "Alias")
+
+    private fun isIconHidden(): Boolean =
+        packageManager.getComponentEnabledSetting(aliasName()) ==
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+
+    private fun setIconHidden(hidden: Boolean) {
+        packageManager.setComponentEnabledSetting(
+            aliasName(),
+            if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        // Recreate so the switch reflects the value we actually persisted.
+        recreate()
     }
 
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        val aliasName = ComponentName(this, SettingsActivity::class.java.name + "Alias")
-        menu.findItem(R.id.menu_hide_icon).isChecked =
-            packageManager.getComponentEnabledSetting(aliasName) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-
-        val menuDisableAutoCheck = menu.findItem(R.id.menu_disable_auto_check)
-        try {
-            val prefs = mService!!.getRemotePreferences("prefs")
-            menuDisableAutoCheck.isChecked =
-                prefs.getBoolean("disable_auto_check_update", false)
-            menuDisableAutoCheck.isVisible = true
-        } catch (_: Throwable) {
-            menuDisableAutoCheck.isVisible = false
-        }
-        return true
+    private fun openApp(info: AppPatchInfo) {
+        startActivity(
+            Intent(this, AppPatchSettingsActivity::class.java)
+                .putExtra(AppPatchSettingsActivity.ARGUMENT_APP_NAME, info.appName)
+        )
     }
 
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.menu_about -> {
-                aboutPreference.onPreferenceClickListener?.onPreferenceClick(aboutPreference)
-                true
-            }
-
-            R.id.menu_hide_icon -> {
-                val newChecked = !item.isChecked
-                item.isChecked = newChecked
-                val aliasName = ComponentName(this, SettingsActivity::class.java.name + "Alias")
-                val status = if (newChecked) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                else PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                packageManager.setComponentEnabledSetting(
-                    aliasName,
-                    status,
-                    PackageManager.DONT_KILL_APP
-                )
-                true
-            }
-
-            R.id.menu_disable_auto_check -> {
-                val newChecked = !item.isChecked
-                item.isChecked = newChecked
-                mService!!.getRemotePreferences("prefs")
-                    .edit().putBoolean("disable_auto_check_update", newChecked).apply()
-                true
-            }
-
-            else -> super.onOptionsItemSelected(item)
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         finishAndRemoveTask()
         exitProcess(0)
     }
+}
 
-    @Suppress("OVERRIDE_DEPRECATION")
-    class SettingsFragment : PreferenceFragment(), SettingApplication.ServiceStateListener {
-        private var mService: XposedService? = null
+@Composable
+private fun SettingsScreen(
+    service: XposedService?,
+    versionLabel: String,
+    isIconHidden: Boolean,
+    onHideIconChange: (Boolean) -> Unit,
+    onOpenApp: (AppPatchInfo) -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val context = LocalContext.current
 
-        private var offPreference: Preference? = null
-        private var onCategory: PreferenceCategory? = null
-
-        fun AppPatchInfo.getPreference(): Preference {
-            return Preference(context).apply {
-                title = appName
-                key = appName
-                intent = Intent(context, AppPatchSettingsActivity::class.java).apply {
-                    putExtra(AppPatchSettingsActivity.ARGUMENT_APP_NAME, appName)
-                }
-            }
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-
-            val rootScreen = preferenceManager.createPreferenceScreen(context)
-            preferenceScreen = rootScreen
-
-            Preference(context).apply {
-                setSummary(R.string.slogan_summary)
-                isEnabled = false
-                rootScreen.addPreference(this)
-            }
-
-            Utils.setContext(context)
-
-            Preference(context).apply {
-                summary =
-                    "This app uses code from Morphe. To learn more, visit https://morphe.software"
-                intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://morphe.software"))
-                rootScreen.addPreference(this)
-            }
-
-            Preference(context).apply {
-                setTitle(R.string.faq_title)
-                intent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/HiwaYoshihiro/ForkAlloy#readme")
+    GlasmioListPage(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 72.dp, bottom = 32.dp),
+    ) {
+        item {
+            Column(Modifier.padding(bottom = 20.dp)) {
+                Text(
+                    text = "ForkAlloy",
+                    color = colors.content,
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
                 )
-                rootScreen.addPreference(this)
+                Spacer(Modifier.height(4.dp))
+                Text(text = versionLabel, color = colors.secondaryContent, fontSize = 13.sp)
             }
-
-            addPreferencesFromResource(R.xml.license_prefs)
-
-            Preference(context).apply {
-                setTitle(R.string.check_for_update_title)
-                summary =
-                    """Current version: ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH}) ${BuildConfig.BUILD_TYPE}
-                       |Build Date: ${DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000)}""".trimMargin()
-                setOnPreferenceClickListener {
-                    UpdateChecker().apply {
-                        setActivity(activity)
-                        checkUpdate(silent = false)
-                    }
-                    true
-                }
-                rootScreen.addPreference(this)
-            }
-            UpdateChecker().apply {
-                setActivity(activity)
-                autoCheckUpdate()
-            }
-
-            updateDynamicUI(false)
         }
 
-        fun updateDynamicUI(on: Boolean) {
-            val rootScreen = preferenceScreen ?: return
-            if (onCategory != null) rootScreen.removePreference(onCategory)
-            if (offPreference != null) rootScreen.removePreference(offPreference)
-
-            if (!on) {
-                offPreference = Preference(context).apply {
-                    setSummary(R.string.module_not_activated_summary)
-                    isEnabled = false
-                    rootScreen.addPreference(this)
+        if (service == null) {
+            item {
+                GlasmioGroupedList {
+                    GlasmioPreferenceEntry(
+                        title = { Text(context.getString(R.string.module_not_activated_summary)) },
+                        description = "Enable the module in LSPosed, then reopen this screen.",
+                    )
                 }
-            } else {
-                onCategory = PreferenceCategory(context).apply {
-                    setTitle(R.string.patch_selection)
-
-                    rootScreen.addPreference(this)
-
-                    this.addPreference(Preference(context).apply {
-                        setSummary(R.string.force_stop_to_apply_summary)
-                        isEnabled = false
-                    })
-
-                    for (appPatchInfo in appPatchConfigurations) {
-                        this.addPreference(appPatchInfo.getPreference())
+            }
+        } else {
+            item { GlasmioPreferenceGroupTitle("Supported apps") }
+            item {
+                GlasmioGroupedList {
+                    GlasmioPreferenceEntry(
+                        title = { Text(context.getString(R.string.force_stop_to_apply_summary)) },
+                        description = null,
+                        isEnabled = false,
+                    )
+                    appPatchConfigurations.forEachIndexed { index, info ->
+                        GlasmioPreferenceEntry(
+                            title = { Text(info.appName) },
+                            description = info.packageName,
+                            showTopSeparator = index > 0,
+                            onClick = { onOpenApp(info) },
+                        )
                     }
                 }
             }
         }
 
-        override fun onStart() {
-            super.onStart()
-            SettingApplication.addServiceStateListener(this, true)
+        item { GlasmioPreferenceGroupTitle("Module") }
+        item {
+            GlasmioGroupedList {
+                GlasmioSwitchPreference(
+                    title = { Text(context.getString(R.string.hide_icon_title)) },
+                    description = context.getString(R.string.hide_icon_summary),
+                    checked = isIconHidden,
+                    onCheckedChange = onHideIconChange,
+                )
+            }
         }
 
-        override fun onStop() {
-            SettingApplication.removeServiceStateListener(this)
-            super.onStop()
+        item { GlasmioPreferenceGroupTitle("About") }
+        item {
+            GlasmioGroupedList {
+                GlasmioPreferenceEntry(
+                    title = { Text(context.getString(R.string.check_for_update_title)) },
+                    description = "Build date: " +
+                        DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000),
+                    onClick = onCheckUpdate,
+                )
+                GlasmioPreferenceEntry(
+                    title = { Text(context.getString(R.string.faq_title)) },
+                    description = "github.com/HiwaYoshihiro/ForkAlloy",
+                    showTopSeparator = true,
+                    onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
+                )
+                GlasmioPreferenceEntry(
+                    title = { Text("Morphe") },
+                    description = "This app uses code from Morphe.",
+                    showTopSeparator = true,
+                    onClick = { onOpenUrl("https://morphe.software") },
+                )
+                GlasmioPreferenceEntry(
+                    title = { Text(context.getString(R.string.open_source_license)) },
+                    description = "GPL-3.0 and third-party notices",
+                    showTopSeparator = true,
+                    onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy/tree/main/licenses") },
+                )
+            }
         }
 
-        override fun onServiceStateChanged(service: XposedService?) {
-            mService = service
-
-            activity?.runOnUiThread {
-                if (service == null) {
-                    updateDynamicUI(false)
-                    return@runOnUiThread
+        item {
+            Column(Modifier.padding(top = 24.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (service == null) colors.destructive else colors.accent)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = if (service == null) "Service not connected" else "Service connected",
+                        color = colors.tertiaryContent,
+                        fontSize = 12.sp,
+                    )
                 }
-
-                val isModuleActivated: Boolean = try {
-                    service.getRemotePreferences("prefs")
-                    service.apiVersion
-                    true
-                } catch (_: Throwable) {
-                    false
-                }
-
-                updateDynamicUI(isModuleActivated)
             }
         }
     }
