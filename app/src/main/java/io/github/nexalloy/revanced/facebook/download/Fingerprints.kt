@@ -41,8 +41,12 @@ val videoPlayerParamsVideoIdFieldFingerprint = findFieldDirect {
 }
 
 val videoFeedStoryMenuFingerprint = findMethodDirect {
+    // 588 dropped the DOWNLOAD_VIDEO marker out of this method - it still logs under
+    // VideoFeedStoryMenuHelper, but the id moved elsewhere in the class. Requiring both killed
+    // the patch. The signature is distinctive enough on its own: a void method that builds a
+    // Menu (first parameter) for a View, ending in PlayerOrigin. There is exactly one.
     findMethod {
-        matcher { returnType = "void"; usingEqStrings("VideoFeedStoryMenuHelper", "DOWNLOAD_VIDEO") }
+        matcher { returnType = "void"; usingEqStrings("VideoFeedStoryMenuHelper") }
     }.single { m ->
         val p = m.paramTypeNames
         p.size >= 3 && p[0] == "android.view.Menu" && p[1] == "android.view.View" && p.last() == PLAYER_ORIGIN
