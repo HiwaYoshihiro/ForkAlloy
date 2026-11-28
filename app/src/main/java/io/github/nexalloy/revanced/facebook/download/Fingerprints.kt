@@ -200,7 +200,11 @@ private const val CLEAR_MODE_ROW = "fds_control_clear_mode"
 private const val OWN_DOWNLOAD_ROW = "fds_control_download_video"
 
 val reelMoreSheetBuilderFingerprint = findMethodDirect {
-    val builders = findMethod { matcher { usingEqStrings(CLEAR_MODE_ROW); returnType = "void" } }.filter { Modifier.isStatic(it.modifiers) }
+    // 588 changed this from a void builder to one that returns the finished row object
+    // (LX/0Zsz in this build). Requiring void here found zero builders and killed the whole
+    // Download-a-reel patch, so the shape check is now just "static, and it names the row".
+    val builders = findMethod { matcher { usingEqStrings(CLEAR_MODE_ROW) } }
+        .filter { Modifier.isStatic(it.modifiers) }
     builders.singleOrNull() ?: error("Expected 1 builder of \"$CLEAR_MODE_ROW\", found ${builders.size}")
 }
 
@@ -215,12 +219,16 @@ val reelPlayerStateLookupFingerprint = findMethodDirect {
 }
 
 val reelRowConstructorFingerprint = findMethodDirect {
-    val stream = DexStream.of(reelMoreSheetBuilderFingerprint()) ?: error("Could not read the More sheet builder")
-    val idAt = stream.indexOfString(CLEAR_MODE_ROW)
-    check(idAt >= 0) { "The More sheet builder no longer names \"$CLEAR_MODE_ROW\"" }
-    stream.items.drop(idAt).filterIsInstance<DexStream.Item.Call>().map { it.callee }
-        .firstOrNull { it.isConstructor && "java.lang.CharSequence" in it.paramTypeNames }
-        ?: error("No row is built after \"$CLEAR_MODE_ROW\"")
+    // Was walked through DexStream by instruction order. That is brittle: the builder now
+    // allocates with `new-instance` and calls the constructor with `invoke-direct/range`, and
+    // DexStream aborts if its opcode count and DexKit's invoke list disagree - which fails the
+    // whole patch rather than one fingerprint. The row class is simply the only constructor the
+    // builder calls that takes a CharSequence label.
+    val rowConstructors = reelMoreSheetBuilderFingerprint().invokes
+        .filter { it.isConstructor && "java.lang.CharSequence" in it.paramTypeNames }
+        .distinctBy { it.descriptor }
+    rowConstructors.singleOrNull()
+        ?: error("Expected 1 row constructor in the More sheet builder, found ${rowConstructors.size}")
 }
 
 val reelIconWrapFingerprint = findMethodDirect {
