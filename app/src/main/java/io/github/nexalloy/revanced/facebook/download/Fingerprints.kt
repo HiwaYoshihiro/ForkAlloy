@@ -239,10 +239,14 @@ val reelMenuListOwnerFingerprint = findMethodDirect {
 }
 
 val reelPlayerStateLookupFingerprint = findMethodDirect {
-    val builder = reelMoreSheetBuilderFingerprint()
-    val parameters = builder.paramTypeNames.toSet()
-    val lookups = builder.invokes.filter { call ->
-        call.paramTypeNames == listOf(PLAYER_ORIGIN, "java.lang.String") && call.className in parameters &&
+    // This used to read the builder's parameter types, because in older builds the builder was
+    // handed the player store. In 588 it takes (store, String, Function0, boolean) and the store
+    // it receives is the interface, not the concrete type, so matching on the builder's own
+    // parameters finds nothing. The store is passed straight through to this lookup, so match on
+    // what the lookup returns instead: a method taking (PlayerOrigin, String) whose result type
+    // carries the player params.
+    val lookups = reelMenuListOwnerFingerprint().invokes.filter { call ->
+        call.paramTypeNames == listOf(PLAYER_ORIGIN, "java.lang.String") &&
             getClassData(call.returnTypeName)?.fields?.any { it.typeName == VIDEO_PLAYER_PARAMS } == true
     }.distinctBy { it.descriptor }
     lookups.singleOrNull() ?: error("Expected 1 player state lookup, found ${lookups.size}")
