@@ -12,9 +12,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -85,10 +83,9 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
 
         setContent {
             GlasmioTheme {
-                val colors = LocalGlassColors.current
                 val backdrop = rememberLayerBackdrop()
                 GlasmioBackdropProvider(backdrop) {
-                    Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
+                    GlassBackdrop {
                         PatchScreen(
                             appName = info?.appName ?: (appName ?: "Unknown"),
                             packageName = info?.packageName ?: "",

@@ -72,12 +72,11 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
         Utils.setContext(this)
         setContent {
             GlasmioTheme {
-                val colors = LocalGlassColors.current
                 // Grouped cells and switches sample the backdrop behind them; without a host
                 // they throw IllegalStateException at measure time.
                 val backdrop = rememberLayerBackdrop()
                 GlasmioBackdropProvider(backdrop) {
-                    Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
+                    GlassBackdrop {
                         SettingsScreen(
                             service = service,
                             versionLabel = "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})",
