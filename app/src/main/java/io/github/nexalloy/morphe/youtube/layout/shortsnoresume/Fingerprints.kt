@@ -105,6 +105,8 @@ internal object UserWasInShortsListenerFingerprint : Fingerprint(
         checkCast("Ljava/lang/Boolean;"),
         methodCall(smali = "Ljava/lang/Boolean;->booleanValue()Z", location = InstructionLocation.MatchAfterImmediately()),
         opcode(Opcode.MOVE_RESULT, InstructionLocation.MatchAfterImmediately()),
-        string("ShortsStartup SetUserWasInShortsListener", StringComparisonType.CONTAINS, InstructionLocation.MatchAfterWithin(30))
+        // YouTube 21.47 dropped the "ShortsStartup " prefix from this log line. The bare
+        // listener name is still unique in the dex and still sits in the same method.
+        string("SetUserWasInShortsListener", StringComparisonType.CONTAINS, InstructionLocation.MatchAfterWithin(30))
     )
 )
