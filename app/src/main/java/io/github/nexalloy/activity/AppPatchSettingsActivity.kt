@@ -210,8 +210,6 @@ private fun PatchScreen(
         title = appName,
         subtitle = subtitle,
         modifier = Modifier.fillMaxSize(),
-        backgroundColor = androidx.compose.ui.graphics.Color.Transparent,
-        background = { WallpaperFill() },
         onNavigateBack = onBack,
         actions = {
             GlasmioButton(onClick = onDefaults, size = GlasmioButtonSize.Small) {
