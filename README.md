@@ -5,17 +5,17 @@ privacy-hostile behaviour. Nothing is re-signed or repackaged: the module attach
 app's process and rewrites behaviour in memory, so the host app keeps working, keeps updating and
 keeps its own signature.
 
-208 patches across 18 apps. The deepest sets are Instagram (42), YouTube (32), TikTok (28), Zalo
+208 patches across 18 apps. The deepest sets are Instagram (42), YouTube (31), TikTok (28), Zalo
 (27), Facebook (24) and Messenger (14) — including things most modules do not ship: Zalo call
 recording and ghost mode, Instagram ghost mode, TikTok ghost mode, and download buttons that know
 about DASH, JXL and carousels.
 
 - **Package** `io.github.hiwayoshihiro.forkalloy`
-- **Min Android** 12 (API 31) — the settings UI needs it
+- **Min Android** 12 (API 31) — the settings app needs it
 - **Target / compile** API 37
-- **Framework** LSPosed / libxposed API 101
-- **Build** JDK 21, Android SDK Platform 37, no NDK
-- **License** GPL-3.0
+- **Framework** LSPosed / libxposed, module API 101
+- **Build** JDK 21, Android SDK Platform 37, NDK 27.2 + CMake 3.22.1
+- **License** GPL-3.0 (the vendored Glasmio copy keeps its own Apache-2.0)
 
 ## What it does
 
@@ -47,6 +47,40 @@ The application id changed, so ForkAlloy installs **alongside** the older module
 replacing it — which also means the two can run at once and fight over the same hooks. Uninstall or
 disable the old one first, then re-select your patches; toggles do not carry across.
 
+## The settings app
+
+ForkAlloy does not ship a settings list. It ships a full iOS 27 Liquid Glass application, built on a
+vendored copy of [Glasmio](https://github.com/NEORUAA/Glasmio): a shared backdrop is recorded from
+the rendered page, then bent through real-time shader refraction, so the bar, cards and sheets behave
+like physical glass instead of drawing a translucent rectangle.
+
+- **Four tabs plus search** — Apps, Materials, Module, About, and a floating Search orb that can
+  detach into its own glass button.
+- **Apps** — segmented All / Installed filter, list or 2–3 column grid, real launcher icons, installed
+  version, patch count per app, pull to refresh.
+- **App page** — pinned glass header, collapsing large title with progressive blur, an All / On / Off
+  filter, and a patch menu built as a Liquid Menu. Each patch is a switch with its description. The
+  App Details sheet reports the package, installed version, enabled count, dex loader and LSPosed
+  connection, and links straight to the system app-info screen.
+- **Materials** — Standard, Regular Glass and Clear Glass applied live across the app, an Adaptive
+  Glass playground you drag through light and shade, and samples of the four navigation materials.
+- **Module** — theme, surface material, Adaptive Glass, Separate Search Button, HDR Effects, Reduce
+  Transparency, hide the launcher icon, update check.
+- **Search** — matches app names, package names, patch names and patch descriptions, then jumps into
+  the app page with the matching patch highlighted.
+- **Navigation** — iOS push/pop with interactive edge-swipe back, morphing header buttons, bottom
+  sheets, and the Liquid Glass tab bar with its lifted lens.
+
+Glass is GPU work: every glass surface samples a recorded backdrop through a refraction shader. The
+default **Standard** surface keeps the canvas flat and only uses glass for the navigation bar and the
+hero card. If the animations stutter on a weaker GPU, **Module → Reduce Transparency** replaces live
+blur and refraction with flat opaque surfaces — the layout and every control stay exactly the same.
+The wallpaper behind Regular and Clear is generated once per light/dark appearance and cached, not
+redrawn per frame.
+
+UI preferences are separate from patch toggles. They live in the `forkalloy-ui` shared preferences
+file and never touch the module's patch store.
+
 ## Build
 
 ```bash
@@ -71,15 +105,26 @@ EOF
 Without `signing.properties` the release task still produces an APK, just unsigned — it will not
 install.
 
+`glasmio-glass` compiles `liquid_menu_sdf.cpp` through CMake, so the build needs an NDK 27 or newer
+and CMake 3.22.1:
+
+```bash
+sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+```
+
+`glasmio-glass/build.gradle.kts` scans `$ANDROID_HOME/ndk` and uses the highest installed 27+ NDK, so
+an existing newer NDK is fine; the pinned 27.2.12479018 is only the fallback.
+
 `morphe-patches` and `morphe-patches-library` are submodules supplying shared extension code. A
-plain `git clone` without `--recurse-submodules` will not configure.
+plain `git clone` without `--recurse-submodules` will not configure. Glasmio is **not** a submodule:
+it is vendored under `third_party/glasmio` so the UI can be fixed in-tree.
 
 ## Versioning
 
 `gradle.properties` holds the single source of truth:
 
 ```properties
-forkalloy.versionCode=214
+forkalloy.versionCode=217
 ```
 
 `versionName` is derived as `2.0.<versionCode>`. The in-app update checker compares `versionCode`
@@ -102,7 +147,7 @@ The module reports this itself. After a target app starts, it writes
 `/data/data/<target>/files/forkalloy-report.txt`:
 
 ```
-ForkAlloy 2.0.214 (…)
+ForkAlloy 2.0.217 (…)
 target : com.instagram.android 457.0.0.55.73 (386314341)
 
 applied: 41 / 42
@@ -156,6 +201,16 @@ cannot take and leaves a line in the report instead.
 shape of their call rather than by source-information strings, because Meta and ByteDance delete
 those on every rewrite.
 
+**The UI is a dependency, not a skin.** Glasmio is vendored, pinned and built from source in this
+repository. A Compose or Material bump cannot silently change how the glass looks, and a rendering
+bug can be fixed here instead of waiting for an upstream release.
+
+**Glass has a floor.** The expensive part of the UI is not the layout, it is recording the backdrop
+and running refraction over it. Anything that increases the number of live glass surfaces increases
+frame time on the same GPU, so the default surface keeps glass on the bar and the hero card and
+everything else opaque. The Reduce Transparency switch is the supported way to give a slow device the
+same app with none of the per-frame shader work.
+
 ## Repository layout
 
 ```
@@ -168,10 +223,24 @@ app/src/main/java/io/github/nexalloy/
 ├── hoodles/morphe/          # AllTrails, Proton VPN
 ├── mrxsin/                  # Gmail
 ├── v4n1x/                   # SoundCloud
-└── activity/                # settings UI (Compose + Glasmio)
+└── activity/                # settings app
+    ├── SettingsActivity.kt          # tabs, navigation, search, Materials studio
+    ├── PatchEditorScreen.kt         # per-app patch list, sheets, menus
+    ├── AppPatchSettingsActivity.kt  # single-app entry for deep links
+    ├── ForkAlloyGlassTheme.kt       # theme tokens and the icon resolver
+    ├── GlassBackdrop.kt             # generated silk wallpaper, cached per appearance
+    └── GlassPrefs.kt                # UI preferences, kept apart from patch toggles
 
 app/src/test/java/io/github/nexalloy/
 └── FingerprintsKtTest.kt    # fingerprint gate
+
+third_party/glasmio/         # vendored Glasmio (upstream 7a2ef85, Apache-2.0)
+├── glasmio-core/            # theme, typography, spacing, safe area
+├── glasmio-glass/           # backdrop capture, refraction, liquid menus (native SDF kernel)
+├── glasmio-ui/              # grouped lists, sheets, menus, switches
+├── glasmio-scaffold/        # navigation scaffold, header motion, floating search
+├── glasmio-preference/      # preference row built on the glass surfaces
+└── glasmio-icons/           # SF Symbols resolver and bundled artwork
 
 morphe-patches/              # submodule: ReVanced/Morphe extension sources
 morphe-patches-library/      # submodule: shared extension library
@@ -206,10 +275,24 @@ that this project is built on.
   consumed here as submodules.
 
 **Settings UI**
-- **[NEORUAA / Glasmio](https://github.com/NEORUAA/Glasmio)** — the iOS 27 Liquid Glass Compose
-  recreation the whole settings screen is built on. Backdrop hosting, grouped lists, the floating
-  navigation bar and the SF Symbols catalog are all Glasmio's.
-- **kyant** — `capsule` and `shapes`, the continuous-corner primitives Glasmio draws with.
+- **[NEORUAA / Glasmio](https://github.com/NEORUAA/Glasmio)** — the iOS 27 Liquid Glass recreation the
+  whole settings app is built on, vendored under `third_party/glasmio` at upstream `7a2ef85`
+  (Apache-2.0). Backdrop hosting, the navigation scaffold, grouped lists, Liquid Menus, bottom
+  sheets, the floating navigation bar, the preference rows and the SF Symbols catalog are all
+  Glasmio's.
+- **[Kyant](https://github.com/Kyant0)** — `AndroidLiquidGlass` (the refraction math, backdrop
+  capture and magnifier optics Glasmio adapts), and `Capsule` + `Shapes`, the continuous-corner
+  primitives the glass is drawn with.
+- **Calvin Liang** — [Reorderable](https://github.com/Calvin-LL/Reorderable), drag reordering.
+- **Miuix** — display-cutout safe-area repair and overscroll behaviour.
+- **AndroidX / Google** — Compose, Material, lifecycle, activity, and the vector icon fallbacks.
+
+Glasmio's own notices — including the Apache-2.0 text and the per-file attributions — ship with the
+code at
+[`third_party/glasmio/THIRD_PARTY_NOTICES.md`](third_party/glasmio/THIRD_PARTY_NOTICES.md) and
+[`third_party/glasmio/licenses/`](third_party/glasmio/licenses/). Apple's iOS 27 design library is a
+visual reference only; no Apple fonts are bundled, and the Apple-owned artwork Glasmio ships in its
+demo is not redistributed here.
 
 **Framework**
 - **[LSPosed](https://github.com/LSPosed/LSPosed)** and **libxposed** — the hooking framework and the
@@ -219,8 +302,9 @@ that this project is built on.
 - Apple's SF Symbols codepoints, as catalogued by Glasmio. The font itself is not distributed here.
 
 **Fork maintenance**
-- **HiwaYoshihiro** — the fork itself: new module identity, CI, the Glasmio settings rebuild, and the
-  fingerprint work for Instagram, Threads, Facebook, TikTok and X.
+- **HiwaYoshihiro** — the fork itself: new module identity, CI, the Glasmio settings rebuild
+  (navigation architecture, Materials studio, silk wallpaper, patch editor), and the fingerprint work
+  for Instagram, Threads, Facebook, TikTok and X.
 
 ### A note on attribution
 
@@ -232,4 +316,5 @@ file exists.
 
 ## License
 
-GPL-3.0. See [`LICENSE`](LICENSE). Forks inherit it.
+GPL-3.0. See [`LICENSE`](LICENSE). Forks inherit it. The vendored `third_party/glasmio` tree remains
+Apache-2.0, with its notices preserved.
