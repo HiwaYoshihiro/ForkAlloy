@@ -27,6 +27,11 @@ private val SAVE_ICONS = listOf(
     "instagram_save_outline_24",
 )
 
+private object SaveContext {
+    @Volatile
+    var ctx: android.content.Context? = null
+}
+
 private val SAVE_LABELS = listOf(
     "save",
     "action_save",
@@ -41,6 +46,7 @@ val SaveCommentPhoto = patch(
         "It saves the largest size Instagram sent; a GIF keeps its own format.",
 ) {
     dependsOn(MediaDownloadCore)
+    SaveContext.ctx = appContext
     val function0 = classLoader.loadClass("kotlin.jvm.functions.Function0")
     val gifGetter = ::commentGifGetterFingerprint.method.apply { isAccessible = true }
     val commentInterface = gifGetter.declaringClass
@@ -94,7 +100,8 @@ private fun targetOf(comment: Any, mediaInfo: Method, mediaGetter: Method, gifGe
     }
     val info = runCatching { mediaInfo.invoke(comment) }.getOrNull() ?: return null
     val media = runCatching { mediaGetter.invoke(info) }.getOrNull() ?: return null
-    val item = MediaResolver.single(appContext, media) ?: return null
+    val ctx = SaveContext.ctx ?: return null
+    val item = MediaResolver.single(ctx, media) ?: return null
     return Target(item.url, false, item)
 }
 
@@ -114,7 +121,7 @@ private fun clickOf(function0: Class<*>, target: Target): Any =
     }
 
 private fun save(target: Target) {
-    val ctx = appContext
+    val ctx = SaveContext.ctx ?: return
     val item = target.item
     if (!target.gif && item != null) {
         MediaSaver.saveAll(

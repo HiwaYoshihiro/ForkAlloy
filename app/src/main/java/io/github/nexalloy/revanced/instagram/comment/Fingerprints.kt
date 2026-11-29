@@ -93,7 +93,8 @@ private fun DexKitBridge.rawCommentInterface(): ClassData = onceOf("rawCommentIn
         .mapNotNull { it.declaredClass }
         .distinctBy { it.name }
         .filter { Modifier.isInterface(it.modifiers) }
-        .maxBy { it.methods.size }
+        .maxByOrNull { it.methods.size }
+        ?: error("no interface declares the comment GIF payload")
 }
 
 /**
