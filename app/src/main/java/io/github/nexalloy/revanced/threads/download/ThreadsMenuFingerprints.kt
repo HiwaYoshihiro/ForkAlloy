@@ -37,12 +37,16 @@ internal val menuRowFingerprint = findMethodDirect {
     match
 }
 
-/** The icon helper the row above is fed by: `(?, int, int, boolean) -> <spec>`. */
+/**
+ * The icon helper the row above is fed by: `(?, int, int, boolean) -> <spec>`, declared next to the
+ * row so it cannot be confused with the other class that builds the same spec for a different menu.
+ */
 internal val menuIconFingerprint = findMethodDirect {
-    val spec = menuRowFingerprint().paramTypeNames[3]
+    val row = menuRowFingerprint()
     findMethod {
         matcher {
-            returnType = spec
+            declaredClass(row.declaredClassName!!)
+            returnType = row.paramTypeNames[3]
             paramCount = 4
             paramTypes(null, "int", "int", "boolean")
         }
@@ -73,7 +77,7 @@ internal val menuColoursFingerprint = findMethodDirect {
             paramCount = 1
             paramTypes(composer)
         }
-    }.single()
+    }.firstOrNull() ?: error("no palette lookup for the sheet's row colours")
 }
 
 /** The sheet entry point: draws rows, and holds the post's `Media`. */
