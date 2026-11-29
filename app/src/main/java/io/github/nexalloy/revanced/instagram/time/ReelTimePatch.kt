@@ -38,8 +38,9 @@ val ShowReelTime = patch(
 
     val ctx = appContext
     val resources = ctx.resources
-    val columnClass = column.returnType
-    val providerFields = providerFields(columnClass, providerType)
+    // The provider lives on each component in the returned list, not on the list type itself.
+    val providerFields = HashMap<Class<*>, List<java.lang.reflect.Field>>()
+    fun fieldsOf(item: Any) = providerFields.getOrPut(item.javaClass) { scanProviderFields(item.javaClass, providerType) }
 
     column.hookMethod {
         after { param ->
@@ -54,7 +55,7 @@ val ShowReelTime = patch(
                 var replaced = 0
                 for (item in parts) {
                     if (item == null) continue
-                    for (field in providerFields) {
+                    for (field in fieldsOf(item)) {
                         if (!field.declaringClass.isInstance(item)) continue
                         val old = runCatching { render.invoke(field.get(item), resources) as? CharSequence }
                             .getOrNull() ?: continue
@@ -76,10 +77,10 @@ val ShowReelTime = patch(
 }
 
 /**
- * Every field of the provider type reachable from the column's model, so the hook does not depend on
- * which class in the hierarchy happens to hold it after a rebuild.
+ * Every field of the provider type reachable from one component, so the hook does not depend on
+ * which class in the hierarchy happens to hold the caption after a rebuild.
  */
-private fun providerFields(column: Class<*>, providerType: Class<*>): List<java.lang.reflect.Field> {
+private fun scanProviderFields(start: Class<*>, providerType: Class<*>): List<java.lang.reflect.Field> {
     val out = ArrayList<java.lang.reflect.Field>()
     fun scan(type: Class<*>?, depth: Int) {
         if (type == null || type == Any::class.java || depth > 2) return
@@ -93,6 +94,6 @@ private fun providerFields(column: Class<*>, providerType: Class<*>): List<java.
             }
         }
     }
-    scan(column, 0)
+    scan(start, 0)
     return out
 }
