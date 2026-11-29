@@ -258,7 +258,6 @@ private fun SettingsScreen(
         else -> appsState
     }
     val collapse = rememberGlasmioHeaderCollapse(state)
-    val wallpaper = rememberForkAlloyWallpaper()
     val titles = mapOf(
         TAB_APPS to context.getString(R.string.app_name),
         TAB_MODULE to "Module",
@@ -275,7 +274,8 @@ private fun SettingsScreen(
                 bottom = BarClearance + 28.dp,
             ),
             topBarBlurProgress = collapse,
-            backgroundBrush = wallpaper,
+            backgroundColor = androidx.compose.ui.graphics.Color.Transparent,
+            background = { WallpaperFill() },
             modifier = Modifier.fillMaxSize(),
         ) { padding ->
             LazyVerticalGrid(

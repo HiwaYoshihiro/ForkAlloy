@@ -1,12 +1,13 @@
 package io.github.nexalloy.activity
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -15,41 +16,56 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 /**
  * The wallpaper the glass refracts.
  *
- * Glasmio samples whatever is painted behind a control. On one flat colour that sampling has
- * nothing to grab and the glass reads as a plain grey card — which is exactly what the demo app
- * avoids by putting a wallpaper underneath. The page paints its own background, so painting behind
- * it does nothing; the brush has to be handed to the page itself.
+ * A smooth ramp is not enough: glass bends what is behind it, and a colour that changes slowly
+ * across the whole screen has nothing local to bend, so every surface - the floating bar, its
+ * selection pill, the cards - reads as a flat shape. The demo never looks like that because its
+ * wallpaper has detail everywhere.
  *
- * A ramp with colour at both ends, not just at the top. The floating navigation bar sits at the
- * bottom of the screen and refracts whatever is under it: a ramp that faded to the flat background
- * gave it one uniform colour to work with, so its glass had nothing to bend and read as a plain
- * rectangle. Keeping a cool field under the bar is what makes its selection pill and its tap
- * animation visible at all.
- *
- * Nothing to ship, nothing decoded on the frame thread, one shader for the whole screen, and it
- * follows the theme's accent when the system palette changes.
+ * These are soft colour fields instead, drawn where the surfaces actually sit, so refraction has
+ * something to displace. No asset, no decode on the frame thread, and they follow the theme.
  */
+private data class Field(val x: Float, val y: Float, val radius: Float, val color: Color)
+
 @Composable
-internal fun rememberForkAlloyWallpaper(): Brush {
+private fun rememberFields(): List<Field> {
     val colors = LocalGlassColors.current
-    val base = colors.groupedBackground
     val accent = colors.accent
     val dark = colors.isDark
-
-    return remember(base, accent, dark) {
-        val strength = if (dark) 1f else 0.6f
-        val far = accent.mix(Color(0xFF7C5CFF), 0.6f).alpha(0.58f * strength)
-        val mid = Color(0xFF3FA9F5).alpha(0.40f * strength)
-        val warm = Color(0xFFB04CDE).alpha(0.36f * strength)
-        val cool = Color(0xFF2BD9C4).alpha(0.30f * strength)
-        Brush.linearGradient(
-            0f to over(far, base),
-            0.30f to over(mid, base),
-            0.58f to over(warm, base),
-            0.82f to over(accent, base).let { it.mix(over(cool, base), 0.5f) },
-            1f to over(cool, base),
+    return remember(accent, dark) {
+        val k = if (dark) 1f else 0.55f
+        listOf(
+            Field(0.10f, 0.08f, 0.90f, accent.mix(Color(0xFF7C5CFF), 0.6f).copy(alpha = 0.60f * k)),
+            Field(0.95f, 0.20f, 0.80f, Color(0xFF3FA9F5).copy(alpha = 0.42f * k)),
+            Field(0.78f, 0.46f, 0.75f, Color(0xFFB04CDE).copy(alpha = 0.38f * k)),
+            Field(0.15f, 0.66f, 0.85f, Color(0xFF2BD9C4).copy(alpha = 0.26f * k)),
+            Field(0.55f, 0.93f, 0.80f, Color(0xFF3FA9F5).copy(alpha = 0.34f * k)),
+            Field(0.92f, 0.86f, 0.60f, accent.mix(Color(0xFF7C5CFF), 0.4f).copy(alpha = 0.34f * k)),
         )
     }
+}
+
+/** Fills a scope with the base colour plus the fields above. */
+@Composable
+internal fun WallpaperFill(modifier: Modifier = Modifier.fillMaxSize()) {
+    val base = LocalGlassColors.current.groupedBackground
+    val fields = rememberFields()
+    Box(
+        modifier.drawBehind {
+            drawRect(base)
+            val unit = minOf(size.width, size.height)
+            for (field in fields) {
+                val center = Offset(field.x * size.width, field.y * size.height)
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(field.color, Color.Transparent),
+                        center = center,
+                        radius = field.radius * unit,
+                    ),
+                    size = size,
+                )
+            }
+        }
+    )
 }
 
 /**
@@ -61,18 +77,11 @@ internal fun rememberForkAlloyWallpaper(): Brush {
  */
 @Composable
 internal fun GlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    val wallpaper = rememberForkAlloyWallpaper()
     GlasmioBackdropHost(
         modifier = Modifier.fillMaxSize(),
-        sampledContent = { WallpaperFill(wallpaper) },
+        sampledContent = { WallpaperFill() },
         overlayContent = { content() },
     )
-}
-
-/** The gradient itself, painted into the sampled layer. */
-@Composable
-internal fun WallpaperFill(brush: Brush) {
-    Box(Modifier.fillMaxSize().background(brush))
 }
 
 private fun Color.alpha(value: Float): Color = copy(alpha = value.coerceIn(0f, 1f))
