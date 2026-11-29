@@ -20,8 +20,14 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
  * avoids by putting a wallpaper underneath. The page paints its own background, so painting behind
  * it does nothing; the brush has to be handed to the page itself.
  *
- * A diagonal ramp rather than an image: nothing to ship, nothing decoded on the frame thread, one
- * shader for the whole screen, and it follows the theme's accent when the system palette changes.
+ * A ramp with colour at both ends, not just at the top. The floating navigation bar sits at the
+ * bottom of the screen and refracts whatever is under it: a ramp that faded to the flat background
+ * gave it one uniform colour to work with, so its glass had nothing to bend and read as a plain
+ * rectangle. Keeping a cool field under the bar is what makes its selection pill and its tap
+ * animation visible at all.
+ *
+ * Nothing to ship, nothing decoded on the frame thread, one shader for the whole screen, and it
+ * follows the theme's accent when the system palette changes.
  */
 @Composable
 internal fun rememberForkAlloyWallpaper(): Brush {
@@ -32,14 +38,16 @@ internal fun rememberForkAlloyWallpaper(): Brush {
 
     return remember(base, accent, dark) {
         val strength = if (dark) 1f else 0.6f
-        val far = accent.mix(Color(0xFF7C5CFF), 0.6f).alpha(0.55f * strength)
-        val mid = Color(0xFF3FA9F5).alpha(0.38f * strength)
-        val warm = Color(0xFFB04CDE).alpha(0.30f * strength)
+        val far = accent.mix(Color(0xFF7C5CFF), 0.6f).alpha(0.58f * strength)
+        val mid = Color(0xFF3FA9F5).alpha(0.40f * strength)
+        val warm = Color(0xFFB04CDE).alpha(0.36f * strength)
+        val cool = Color(0xFF2BD9C4).alpha(0.30f * strength)
         Brush.linearGradient(
             0f to over(far, base),
-            0.42f to over(mid, base),
-            0.74f to over(warm, base),
-            1f to base,
+            0.30f to over(mid, base),
+            0.58f to over(warm, base),
+            0.82f to over(accent, base).let { it.mix(over(cool, base), 0.5f) },
+            1f to over(cool, base),
         )
     }
 }
