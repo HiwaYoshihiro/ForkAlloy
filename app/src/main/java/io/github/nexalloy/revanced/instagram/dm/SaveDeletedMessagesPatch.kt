@@ -148,7 +148,8 @@ val SaveDeletedMessages = patch(
 
     ::messageRowDeleteMethod.hookMethod {
         before { param ->
-            if (shadow.table == null) shadow.table = param.thisObject
+            // The delete is a store method now, not a row operation on the table, so this cannot
+            // teach the shadow store which table it is. warmUp() and the row writer do that.
             if (kept.mentionedIn(param.args)) param.result = null
         }
     }

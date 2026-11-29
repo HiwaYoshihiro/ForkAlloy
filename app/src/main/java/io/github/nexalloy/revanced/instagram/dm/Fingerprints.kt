@@ -237,50 +237,50 @@ internal val messageParseMethod = findMethodDirect {
     messageParserClass().methods.first(::isJsonEntryPoint)
 }
 
-private fun DexKitBridge.messageRowDelete(): MethodData = once("messageRowDelete") {
-    val rowSignature: MethodMatcher.() -> Unit = {
-        paramTypes(DIRECT_THREAD_KEY, STRING, STRING)
-        returnType = "void"
-    }
+private fun DexKitBridge.messageDeleteJob(): ClassData = once("messageDeleteJob") {
+    // 457 moved the local delete off the table and into a disk job. The job still carries the two
+    // SQL fragments that identify it, and its constructor is handed (thread, item id, client id).
+    findMethod { matcher { usingEqStrings("Both message ID and client context is null.") } }
+        .single().declaredClass
+        ?: error("Message delete job has no declaring class")
+}
 
-    methodsUsingStrings(listOf("server_item_id=='", "client_item_id=='"), rowSignature)
-        .firstOrNull()
-        ?: methodsUsingStrings(listOf("Both message ID and client context is null."), rowSignature)
-            .first()
+private fun DexKitBridge.messageRowDelete(): MethodData = once("messageRowDelete") {
+    // The method that runs the job: it takes the thread and the two message ids, looks the message
+    // up, and hands the job to the disk queue. That is the point the patch cancels on.
+    val job = messageDeleteJob().name
+    findMethod {
+        matcher {
+            returnType = "void"
+            addInvoke { declaredClass(job); name = "<init>" }
+        }
+    }.single { m ->
+        m.paramTypeNames.any { it == DIRECT_THREAD_KEY } && m.paramTypeNames.count { it == STRING } >= 2
+    }
+}
+
+/**
+ * The class that maps messages to SQLite rows. 457 no longer exposes a row delete on it, so it is
+ * anchored on the one method that does the mapping: it takes the message and a ByteArrayOutputStream
+ * and returns ContentValues.
+ */
+private fun DexKitBridge.messageTableClass(): ClassData = once("messageTableClass") {
+    val writer = findMethod {
+        matcher {
+            returnType = "android.content.ContentValues"
+            paramCount = 2
+            paramTypes(null, "java.io.ByteArrayOutputStream")
+        }
+    }.single { it.paramTypeNames[0] != "java.lang.Object" }
+    writer.declaredClass ?: error("Message row writer has no declaring class")
 }
 
 internal val messageRowDeleteMethod = findMethodDirect { messageRowDelete() }
 
-private fun DexKitBridge.threadRemoveMessage(): MethodData = once<MethodData>("threadRemoveMessage") {
-    val rowDelete = messageRowDelete()
-    val diskJobs = rowDelete.callers
-    Logger.printInfo { "SaveDeletedMessages: disk delete jobs -> ${diskJobs.size}" }
-
-    val visitedJobClasses = HashSet<String>()
-
-    for (job in diskJobs) {
-        val jobClass = job.declaredClass ?: continue
-        if (!visitedJobClasses.add(jobClass.name)) continue
-
-        for (constructor in jobClass.methods) {
-            if (!constructor.isConstructor) continue
-            val creators = runCatching { constructor.callers }.getOrNull() ?: continue
-
-            for (creator in creators) {
-                val params = creator.paramTypeNames
-                val looksLikeRemoval = creator.returnTypeName == "void" &&
-                    params.any { it == DIRECT_THREAD_KEY } &&
-                    params.count { it == STRING } >= 2
-                if (!looksLikeRemoval) continue
-
-                Logger.printInfo {
-                    "SaveDeletedMessages: removal method -> ${creator.className}.${creator.name}"
-                }
-                return@once creator
-            }
-        }
-    }
-    throw Exception("Thread removal method not found")
+private fun DexKitBridge.threadRemoveMessage(): MethodData = once("threadRemoveMessage") {
+    // The store method that runs the delete job is already the removal entry point: it is what
+    // the thread calls, and it carries (thread, item id, client id) so the patch can cancel it.
+    messageRowDelete()
 }
 
 internal val threadRemoveMessageMethod = findMethodDirect { threadRemoveMessage() }
@@ -338,7 +338,7 @@ internal val threadMergeMethod = findMethodDirect {
 }
 
 internal val messageToRowMethod = findMethodDirect {
-    val table = messageRowDelete().className
+    val table = messageTableClass().name
     findMethod {
         matcher {
             declaredClass(table)
@@ -352,14 +352,14 @@ internal val messageToRowMethod = findMethodDirect {
 }
 
 internal val messageFromBlobMethod = findMethodDirect {
-    val table = messageRowDelete().className
+    val table = messageTableClass().name
     methodsUsingStrings(listOf("DirectMessageSQLiteTable.parseMessage")) {
         declaredClass(table)
     }.single { it.paramTypeNames == listOf("byte[]") }
 }
 
 internal val messageTableGetterMethod = findMethodDirect {
-    val table = messageRowDelete().className
+    val table = messageTableClass().name
     findMethod {
         matcher {
             declaredClass(table)
