@@ -206,6 +206,7 @@ private fun SettingsScreen(
     onOpenUrl: (String) -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val wallpaper = rememberForkAlloyWallpaper()
     val context = LocalContext.current
     val buildStamp = remember {
         "Build date: " + DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000)
@@ -215,6 +216,7 @@ private fun SettingsScreen(
         title = "ForkAlloy",
         subtitle = versionLabel,
         modifier = Modifier.fillMaxSize(),
+        backgroundBrush = wallpaper,
     ) {
         item { GlasmioSectionTitle("Supported apps") }
 
