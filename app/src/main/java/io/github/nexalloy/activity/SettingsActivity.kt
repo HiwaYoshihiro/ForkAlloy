@@ -259,7 +259,12 @@ private fun SettingsScreen(
     }
     val collapse = rememberGlasmioHeaderCollapse(state)
     val wallpaper = rememberForkAlloyWallpaper()
-    val titles = listOf(context.getString(R.string.app_name), "Module", "About")
+    val titles = mapOf(
+        TAB_APPS to context.getString(R.string.app_name),
+        TAB_MODULE to "Module",
+        TAB_ABOUT to "About",
+    )
+    val heading = titles[tab] ?: context.getString(R.string.app_name)
 
     Box(Modifier.fillMaxSize()) {
         GlasmioPageBody(
@@ -287,7 +292,7 @@ private fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                    LargeTitle(titles[tab], collapse)
+                    LargeTitle(heading, collapse)
                 }
                 item(key = "subtitle", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
