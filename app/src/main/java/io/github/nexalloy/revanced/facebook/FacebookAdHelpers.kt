@@ -11,6 +11,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebView
 import android.widget.TextView
+import app.morphe.extension.shared.Logger
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
@@ -648,6 +649,43 @@ fun hookListBuilderAppend(method: Method, inspector: AdStoryInspector) {
     }
 }
 
+/**
+ * Sets a hook result only when the hooked method can accept it.
+ *
+ * The bridge between a hook and the method it wraps validates the replacement against the declared
+ * return type, and a mismatch throws `ClassCastException` at the call site - inside Facebook's own
+ * code, where it looks like the app crashed on its own. Two ways to get it wrong, both easy:
+ * handing back an empty `ArrayList` for a method that returns Guava's `ImmutableList`, or writing a
+ * result onto a `void` method. This refuses both and leaves a line in the module report instead.
+ */
+internal fun XC_MethodHook.MethodHookParam.setResultChecked(value: Any?): Boolean {
+    // `method` on the parameter is a Member; the declared return type only exists on a Method.
+    val reflected = method as? java.lang.reflect.Method ?: return false
+    val declared = reflected.returnType
+    val accepted = when {
+        declared == Void.TYPE -> false
+        !declared.isPrimitive -> value == null || declared.isInstance(value)
+        declared == java.lang.Boolean.TYPE -> value is Boolean
+        declared == Integer.TYPE -> value is Int
+        declared == java.lang.Long.TYPE -> value is Long
+        declared == java.lang.Double.TYPE -> value is Double
+        declared == java.lang.Float.TYPE -> value is Float
+        declared == java.lang.Short.TYPE -> value is Short
+        declared == java.lang.Byte.TYPE -> value is Byte
+        declared == Character.TYPE -> value is Char
+        else -> false
+    }
+    if (!accepted) {
+        Logger.printInfo {
+            "[fb] refused ${value?.javaClass?.name ?: "null"} for " +
+                "${reflected.declaringClass.name}.${reflected.name} -> ${declared.name}"
+        }
+        return false
+    }
+    result = value
+    return true
+}
+
 fun hookListResultFilter(method: Method, source: String, inspector: AdStoryInspector) {
     method.hookMethod {
         after { param ->
@@ -658,13 +696,17 @@ fun hookListResultFilter(method: Method, source: String, inspector: AdStoryInspe
 }
 
 fun hookPluginPackFallback(method: Method, inspector: AdStoryInspector) {
+    // An empty list of the wrong class throws inside the hook bridge: the declared return type may
+    // be Guava's ImmutableList, which an ArrayList is not. Build one that fits, or leave it alone.
+    val empty = buildEmptyListReturn(method.returnType)
     method.hookMethod {
         before { param ->
+            if (empty == null) return@before
             if (isAdOnlyPluginPack(param.thisObject)) {
-                param.result = arrayListOf<Any?>(); return@before
+                param.setResultChecked(empty); return@before
             }
             if (inspector.containsAdStory(param.thisObject)) {
-                param.result = arrayListOf<Any?>()
+                param.setResultChecked(empty)
             }
         }
         after { param ->
@@ -694,12 +736,13 @@ val AD_ONLY_PLUGIN_PACK_TOKENS = listOf("Ads", "AdBreak", "AdOverlay", "Squeezeb
 
 fun hookPluginPackList(method: Method) {
     if (!markHooked(method)) return
+    val empty = buildEmptyListReturn(method.returnType) ?: return
     method.hookMethod {
         after { param ->
             val instance = param.thisObject ?: return@after
             if (!isAdOnlyPluginPack(instance)) return@after
             if ((param.result as? Collection<*>)?.isEmpty() == true) return@after
-            param.result = emptyList<Any?>()
+            param.setResultChecked(empty)
         }
     }
 }
@@ -710,7 +753,7 @@ fun hookPluginDescriptorGate(method: Method) {
         before { param ->
             val instance = param.thisObject ?: return@before
             if (!isAdOnlyPluginPack(instance)) return@before
-            param.result = false
+            param.setResultChecked(false)
         }
     }
 }
@@ -729,7 +772,7 @@ fun hookTimelineStoryRender(method: Method, inspector: FeedItemInspector) {
         before { param ->
             val story = runCatching { storyField.get(param.thisObject) }.getOrNull() ?: return@before
             if (!runCatching { inspector.hasAdTrackingId(story) }.getOrDefault(false)) return@before
-            param.result = null
+            param.setResultChecked(null)
         }
     }
 }
@@ -768,7 +811,7 @@ fun hookForceBoolean(method: Method, value: Boolean = false): Boolean {
     if (isUnsafeTarget(method) || !markHooked(method)) return false
     method.isAccessible = true
     method.hookMethod {
-        before { param -> param.result = value }
+        before { param -> param.setResultChecked(value) }
     }
     return true
 }
@@ -784,7 +827,7 @@ fun hookAdPluginListBuilder(method: Method) {
                 if (plugin != null && isAdOnlyPluginPack(plugin)) removed++ else kept.add(plugin)
             }
             if (removed == 0) return@after
-            param.result = buildImmutableListLike(param.result, kept) ?: return@after
+            buildImmutableListLike(param.result, kept)?.let { param.setResultChecked(it) } ?: return@after
         }
     }
 }
@@ -830,33 +873,33 @@ fun hookStoryPoolAdd(method: Method, inspector: FeedItemInspector) {
         before { param ->
             val item = param.args.getOrNull(0)
             if (inspector.storyPoolBlockReason(item) == null) return@before
-            param.result = false
+            param.setResultChecked(false)
         }
     }
 }
 
 fun hookInstreamBannerEligibility(method: Method) {
     method.hookMethod {
-        before { param -> param.result = false }
+        before { param -> param.setResultChecked(false) }
     }
 }
 
 fun hookIndicatorPillAdEligibility(method: Method) {
     method.hookMethod {
-        before { param -> param.result = false }
+        before { param -> param.setResultChecked(false) }
     }
 }
 
 fun hookReelsBannerRender(method: Method) {
     method.hookMethod {
-        before { param -> param.result = null }
+        before { param -> param.setResultChecked(null) }
     }
 }
 
 fun hookSponsoredPoolAdd(method: Method): Boolean {
     if (!markHooked(method)) return false
     method.hookMethod {
-        before { param -> param.result = false }
+        before { param -> param.setResultChecked(false) }
     }
     return true
 }
@@ -864,15 +907,20 @@ fun hookSponsoredPoolAdd(method: Method): Boolean {
 fun hookSponsoredStoryNext(method: Method) {
     if (!markHooked(method)) return
     method.hookMethod {
-        before { param -> param.result = null }
+        before { param -> param.setResultChecked(null) }
     }
 }
 
 fun hookSponsoredPoolListMethods(poolClass: Class<*>) {
-    poolClass.declaredMethods.filter { m -> !m.isStatic && m.parameterCount == 0 && List::class.java.isAssignableFrom(m.returnType) }.forEach { m ->
-        m.isAccessible = true
-        m.hookMethod { before { param -> param.result = arrayListOf<Any?>() } }
-    }
+    poolClass.declaredMethods
+        .filter { m -> !m.isStatic && m.parameterCount == 0 && List::class.java.isAssignableFrom(m.returnType) }
+        .forEach { m ->
+            // Whatever this returns has to be an instance of the declared type - these getters
+            // return Guava's ImmutableList often enough that an ArrayList crashes the caller.
+            val empty = buildEmptyListReturn(m.returnType) ?: return@forEach
+            m.isAccessible = true
+            m.hookMethod { before { param -> param.setResultChecked(empty) } }
+        }
 }
 
 fun hookSponsoredPoolResultMethods(poolClass: Class<*>) {
@@ -881,7 +929,7 @@ fun hookSponsoredPoolResultMethods(poolClass: Class<*>) {
         (m.parameterCount == 0 || (m.parameterCount == 1 && m.parameterTypes[0] == Boolean::class.javaPrimitiveType))
     }.forEach { m ->
         m.isAccessible = true
-        m.hookMethod { before { param -> buildSponsoredEmptyResult(m.returnType)?.let { param.result = it } } }
+        m.hookMethod { before { param -> buildSponsoredEmptyResult(m.returnType)?.let { param.setResultChecked(it) } } }
     }
 }
 
@@ -890,7 +938,7 @@ fun hookSponsoredStoryListMethods(managerClass: Class<*>) {
         m.isAccessible = true
         m.hookMethod {
             before { param ->
-                buildEmptyListReturn(m.returnType)?.let { param.result = it }
+                buildEmptyListReturn(m.returnType)?.let { param.setResultChecked(it) }
             }
         }
     }
@@ -907,20 +955,39 @@ private fun isSponsoredStoryListMethod(method: Method): Boolean {
     }
 }
 
+/**
+ * An empty collection that the caller can actually accept, or null when there is none.
+ *
+ * The bridge between the hook and the hooked method validates the replacement against the declared
+ * return type, so handing back an `ArrayList` for a method that returns Guava's `ImmutableList`
+ * throws at the call site. Everything here therefore builds a value that satisfies
+ * `returnType.isInstance(...)`, and gives up rather than guess.
+ */
 private fun buildEmptyListReturn(returnType: Class<*>): Any? {
-    if (returnType.name == "com.google.common.collect.ImmutableList") {
-        return runCatching {
-            val of = returnType.getDeclaredMethod("of")
-            of.isAccessible = true
-            of.invoke(null)
-        }.getOrNull()
-    }
-    return when {
-        returnType.isAssignableFrom(ArrayList::class.java) -> arrayListOf<Any?>()
-        Iterable::class.java.isAssignableFrom(returnType) -> emptyList<Any?>()
-        else -> null
+    if (!Collection::class.java.isAssignableFrom(returnType)) return null
+
+    // Concrete types: Guava and friends expose an empty factory. Use it and verify the result.
+    returnType.methods.firstOrNull {
+        it.parameterCount == 0 && java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+            it.name in EMPTY_FACTORY_NAMES && returnType.isAssignableFrom(it.returnType)
+    }?.let { factory ->
+        runCatching { factory.invoke(null) }.getOrNull()?.takeIf { returnType.isInstance(it) }
+    } ?: run {
+        for (candidate in EMPTY_CANDIDATES) {
+            if (returnType.isAssignableFrom(candidate::class.java)) return candidate
+        }
+        null
     }
 }
+
+private val EMPTY_FACTORY_NAMES = setOf("of", "empty", "emptyList")
+
+private val EMPTY_CANDIDATES: List<Collection<Any?>> = listOf(
+    arrayListOf(),
+    java.util.Collections.emptyList(),
+    java.util.Collections.emptySet(),
+    emptyList(),
+)
 
 private fun Method.listParameterIndexes(): List<Int> =
     parameterTypes.mapIndexedNotNull { index, type -> index.takeIf { List::class.java.isAssignableFrom(type) } }
@@ -983,7 +1050,7 @@ fun resolveListBuilderFactoryMethod(listBuilderClass: Class<*>): Method? =
 fun hookStoryAdsNoOp(method: Method, reason: String = "story ad", source: String = method.declaringClass.name) {
     method.hookMethod {
         before { param ->
-            param.result = null
+            param.setResultChecked(null)
         }
     }
 }
@@ -991,10 +1058,8 @@ fun hookStoryAdsNoOp(method: Method, reason: String = "story ad", source: String
 fun hookStoryAdsMerge(method: Method, source: String = method.declaringClass.name) {
     method.hookMethod {
         before { param ->
-            val originalBuckets = param.args.getOrNull(2)
-            if (originalBuckets != null) {
-                param.result = originalBuckets
-            }
+            val originalBuckets = param.args.getOrNull(2) ?: return@before
+            param.setResultChecked(originalBuckets)
         }
     }
 }
@@ -1035,7 +1100,7 @@ private fun settleGameAdMessage(target: Any?, payload: Any, messageType: String?
 fun hookGameAdRequest(method: Method) {
     hookGameAdHandler(method) { param ->
         val payload = param.args.getOrNull(0) ?: return@hookGameAdHandler
-        if (settleGameAdMessage(param.thisObject, payload, inferGameAdMessageType(payload))) param.result = null
+        if (settleGameAdMessage(param.thisObject, payload, inferGameAdMessageType(payload))) param.setResultChecked(null)
     }
 }
 
@@ -1046,7 +1111,7 @@ fun hookGameAdBridge(method: Method) {
         val payload = runCatching { JSONObject(raw) }.getOrNull() ?: return@hookGameAdHandler
         val type = payload.optString("type")
         if (type !in GAME_AD_MESSAGE_TYPES) return@hookGameAdHandler
-        if (settleGameAdMessage(param.thisObject, payload, type)) param.result = null
+        if (settleGameAdMessage(param.thisObject, payload, type)) param.setResultChecked(null)
     }
 }
 
@@ -1079,7 +1144,7 @@ fun hookGameAdResultMethods(bridgeClass: Class<*>) {
                     if (!shouldConvertGameAdRejectToSuccess(promiseId, reason)) return@before
                     val snapshot = gameAdPromiseSnapshots[promiseId]
                     val success = forceGameAdSuccessResult(promiseId, null, snapshot?.payload, snapshot?.messageType ?: gameAdPromiseTypeFromReason(reason))
-                    runCatching { resolveMethod.invoke(param.thisObject, promiseId, success); param.result = null }
+                    runCatching { resolveMethod.invoke(param.thisObject, promiseId, success); param.setResultChecked(null) }
                 }
             }
         }
@@ -1095,7 +1160,7 @@ fun hookGameAdResultMethods(bridgeClass: Class<*>) {
                     if (!shouldConvertGameAdRejectToSuccess(promiseId, reason)) return@before
                     val snapshot = gameAdPromiseSnapshots[promiseId]
                     val success = forceGameAdSuccessResult(promiseId, null, snapshot?.payload ?: payload, snapshot?.messageType ?: gameAdPromiseTypeFromReason(reason))
-                    runCatching { resolveMethod.invoke(param.thisObject, promiseId, success); param.result = null }
+                    runCatching { resolveMethod.invoke(param.thisObject, promiseId, success); param.setResultChecked(null) }
                 }
             }
         }
@@ -1118,7 +1183,7 @@ fun hookGameAdServiceDispatchMethods(bridgeClass: Class<*>) {
                     rememberGameAdPayload(param.thisObject, payload, messageType)
                     if (!shouldForceGameAdSuccess(payload, messageType)) return@before
                     if (resolveGameAdPayload(param.thisObject, payload, messageType)) {
-                        dispatchPostResolveGameAdSignals(param.thisObject, payload, messageType); param.result = null
+                        dispatchPostResolveGameAdSignals(param.thisObject, payload, messageType); param.setResultChecked(null)
                     }
                 }
             }
@@ -1294,7 +1359,7 @@ fun hookGameAdActivityLaunchFallbacks() {
                     if (target !in GAME_AD_ACTIVITY_CLASS_NAMES) return@before
                     if (!shouldBlockGameAdActivityLaunch(target)) return@before
                     completeRecentGameAdRequests("launch fallback $target")
-                    param.result = if (m.returnType == Boolean::class.javaPrimitiveType) false else null
+                    param.setResultChecked(if (m.returnType == Boolean::class.javaPrimitiveType) false else null)
                 }
             }
         }
@@ -1453,10 +1518,9 @@ private fun tryHookAudienceNetworkRewardClass(clazz: Class<*>) {
                         before { param ->
                             val adObject = param.thisObject ?: return@before
                             if (!completeAudienceNetworkRewardObject(adObject, "show ${clazz.name}.${m.name}")) return@before
-                            param.result = when (m.returnType) {
-                                Boolean::class.javaPrimitiveType, Boolean::class.java -> true
-                                else -> null
-                            }
+                            param.setResultChecked(
+                                if (m.returnType == Boolean::class.javaPrimitiveType) true else null
+                            )
                         }
                     }
                 } else if (isAudienceNetworkRewardListenerRegistrationMethod(m)) {
@@ -2368,8 +2432,9 @@ fun buildImmutableListLike(sample: Any?, items: List<Any?>): Any? {
 }
 
 fun replaceFeedItemsInResult(param: XC_MethodHook.MethodHookParam, items: List<Any?>): Boolean {
-    val result = param.result ?: return false; val rebuilt = rebuildFeedResult(result, items) ?: return false
-    param.result = rebuilt; return true
+    val result = param.result ?: return false
+    val rebuilt = rebuildFeedResult(result, items) ?: return false
+    return param.setResultChecked(rebuilt)
 }
 
 private fun rebuildFeedResult(result: Any, items: List<Any?>): Any? {
@@ -2480,7 +2545,7 @@ fun hookFeedCollectionAddEdge(method: Method, inspector: FeedItemInspector) {
         before { param ->
             val edge = param.args.getOrNull(edgeIndex) ?: return@before
             if (!inspector.isExplicitlySponsoredFeedEdge(edge)) return@before
-            param.result = false
+            param.setResultChecked(false)
         }
     }
 }
@@ -2537,7 +2602,7 @@ fun hookSearchResultUnitList(method: Method, inspector: SearchResultUnitInspecto
                 if (runCatching { inspector.isAdUnit(unit) }.getOrDefault(false)) removed++ else kept.add(unit)
             }
             if (removed == 0) return@after
-            buildImmutableListLike(param.result, kept)?.let { param.result = it }
+            buildImmutableListLike(param.result, kept)?.let { param.setResultChecked(it) }
         }
     }
 }
@@ -2557,7 +2622,7 @@ fun hookSearchAdComponentRender(method: Method) {
     if (!searchAdMethodsHooked.add(methodHookKey(method))) return
     method.hookMethod {
         before { param ->
-            param.result = null
+            param.setResultChecked(null)
         }
     }
 }
@@ -2588,7 +2653,7 @@ fun hookVideoViewerExtensionGate(method: Method) {
         before { param ->
             val instance = param.thisObject ?: return@before
             if (!isAdOnlyVideoExtension(instance)) return@before
-            param.result = false
+            param.setResultChecked(false)
         }
     }
 }
@@ -2622,7 +2687,7 @@ fun hookBlockNull(method: Method): Boolean {
     if (isUnsafeTarget(method) || !markHooked(method)) return false
     method.isAccessible = true
     val result = nullResultFor(method.returnType)
-    method.hookMethod { before { param -> param.result = result } }
+    method.hookMethod { before { param -> param.setResultChecked(result) } }
     return true
 }
 
@@ -2641,7 +2706,7 @@ fun hookSponsoredNull(method: Method): Boolean {
         before { param ->
             val sponsored = SponsoredDataCheck.isSponsored(param.thisObject) ||
                 param.args.any { SponsoredDataCheck.isSponsored(it) }
-            if (sponsored) param.result = result
+            if (sponsored) param.setResultChecked(result)
         }
     }
     return true
@@ -2655,7 +2720,7 @@ fun hookReceiverSponsoredNull(method: Method): Boolean {
         before { param ->
             val sponsored = runCatching { param.thisObject?.toString()?.contains("SPONSORED") == true }
                 .getOrDefault(false)
-            if (sponsored) param.result = result
+            if (sponsored) param.setResultChecked(result)
         }
     }
     return true
@@ -2860,7 +2925,7 @@ fun installFeedComponentGuard(
                             } ?: return@before
                             val edge = runCatching { edgeField.get(component) }.getOrNull() ?: return@before
                             if (runCatching { inspector.isDefinitelySponsoredFeedItem(edge) }.getOrDefault(false)) {
-                                param.result = null
+                                param.setResultChecked(null)
                             }
                         }
                     }
@@ -2938,7 +3003,7 @@ fun hookMarketplaceSendRequest(method: Method): Boolean {
                 readableMapWithString(data, rewritten)?.let { param.args[dataArg] = it }
                 return@before
             }
-            if (MARKETPLACE_ADS_QUERY_MARKERS.any { body.contains(it) }) param.result = null
+            if (MARKETPLACE_ADS_QUERY_MARKERS.any { body.contains(it) }) param.setResultChecked(null)
         }
     }
     return true
@@ -2993,7 +3058,10 @@ fun hookVoidMethodsNoOp(clazz: Class<*>): Int = clazz.declaredMethods.count { m 
 fun hookStoryAdBucketPassThrough(method: Method) {
     val list = method.parameterTypes.indexOfLast { it.name == "com.google.common.collect.ImmutableList" }
     if (list < 0) return
-    method.hookMethod { before { param -> param.result = param.args[list] } }
+    // Returning the parameter only works when the method declares that type as its result too;
+    // otherwise the bridge rejects the value and the call site throws.
+    if (!method.returnType.isAssignableFrom(method.parameterTypes[list])) return
+    method.hookMethod { before { param -> param.setResultChecked(param.args[list]) } }
 }
 
 private val GAME_AD_NO_AD_CODES = mapOf(
@@ -3031,7 +3099,7 @@ fun hookGameAdBridgeMessages(postMessage: Method, reject: Method, resolve: Metho
                 }
                 if (watched != null) resolve.invoke(param.thisObject, promise, watched)
                 else reject.invoke(param.thisObject, promise, "No ad is available.", code)
-                param.result = null
+                param.setResultChecked(null)
             }
         }
     }
