@@ -3,27 +3,29 @@
 package io.github.nexalloy.activity
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,21 +35,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
-import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.R
@@ -56,12 +60,11 @@ import io.github.nexalloy.common.UpdateChecker
 import kotlin.system.exitProcess
 
 /**
- * Module settings, rebuilt on Glasmio (iOS 27 Liquid Glass) instead of the old
- * PreferenceFragment stack.
+ * Module settings.
  *
- * The data side is unchanged: the same [appPatchConfigurations] registry feeds the app list,
- * the same remote preference store backs the toggles, and the per-app editor is still
- * [AppPatchSettingsActivity].
+ * The shell is Glasmio's pinned page - collapsing large title, a toolbar whose material stays
+ * continuous while the list scrolls under it, and rows carrying the target app's own icon.
+ * Same registry, same remote preference store, same per-app editor.
  */
 class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
@@ -69,7 +72,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 
     /**
      * `getComponentEnabledSetting` is an IPC round trip to system_server. Reading it from inside
-     * the composition meant one binder call per recomposition, on the frame's UI thread — the
+     * the composition meant one binder call per recomposition, on the frame's UI thread - the
      * single biggest cost in this screen. Cached here and refreshed on start instead.
      */
     private var iconHidden by mutableStateOf(false)
@@ -77,8 +80,8 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
     /**
      * Glass costs about 7 ms of UI thread per scrolling frame: every surface re-samples and
      * re-blurs the backdrop. On a 120 Hz panel the budget is 8.3 ms, so the list cannot hold the
-     * top refresh rate. This switch is the escape hatch - Glasmio's GlassAppearance drops the
-     * backdrop entirely and the surfaces become flat, for roughly the cost of a normal list.
+     * top refresh rate. This switch is the escape hatch - GlassAppearance drops the backdrop
+     * entirely and the surfaces become flat, for roughly the cost of a normal list.
      */
     private var reduceTransparency by mutableStateOf(false)
 
@@ -95,8 +98,6 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 // Grouped cells and switches sample the backdrop behind them; without a host
                 // they throw IllegalStateException at measure time.
                 val backdrop = rememberLayerBackdrop()
-                // Everything below is hoisted so the screen's parameters stay equal across
-                // recompositions and Compose can skip the whole body.
                 val versionLabel = remember {
                     "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})"
                 }
@@ -123,9 +124,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                     }
                 }
                 val onOpenUrl = remember {
-                    { url: String ->
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    }
+                    { url: String -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 }
                 GlasmioBackdropProvider(backdrop) {
                     GlassBackdrop {
@@ -208,23 +207,16 @@ private fun SettingsScreen(
 ) {
     val colors = LocalGlassColors.current
     val context = LocalContext.current
+    val buildStamp = remember {
+        "Build date: " + DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000)
+    }
 
-    GlasmioListPage(
+    GlasmioPinnedListPage(
+        title = "ForkAlloy",
+        subtitle = versionLabel,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 72.dp, bottom = 32.dp),
     ) {
-        item {
-            Column(Modifier.padding(bottom = 20.dp)) {
-                Text(
-                    text = "ForkAlloy",
-                    color = colors.content,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(text = versionLabel, color = colors.secondaryContent, fontSize = 13.sp)
-            }
-        }
+        item { GlasmioSectionTitle("Supported apps") }
 
         if (service == null) {
             item {
@@ -236,32 +228,19 @@ private fun SettingsScreen(
                 }
             }
         } else {
-            item { GlasmioPreferenceGroupTitle("Supported apps") }
             item {
                 GlasmioGroupedList {
-                    GlasmioPreferenceEntry(
-                        title = { Text(context.getString(R.string.force_stop_to_apply_summary)) },
-                        description = null,
-                        isEnabled = false,
-                    )
                     appPatchConfigurations.forEachIndexed { index, info ->
-                        // Pinned to the app, so scrolling does not hand Glasmio new lambdas and
+                        // Pinned to the app so scrolling does not hand Glasmio new lambdas and
                         // force every visible row to recompose.
-                        // Glasmio's `description` parameter renders through its sheet-text
-                        // vibrancy path, which is noticeably more expensive than a plain Text.
-                        // The per-app screen uses a plain Text in `content` and measured 6 ms;
-                        // this list, using `description`, sat at 10 ms with fewer rows.
                         val name = remember(info) { info.appName }
                         val pkg = remember(info) { info.packageName }
-                        val secondary = colors.secondaryContent
-                        val title: @Composable () -> Unit = remember(name) { { Text(name) } }
-                        val body: @Composable () -> Unit = remember(pkg, secondary) {
-                            { Text(pkg, color = secondary, fontSize = 13.sp, maxLines = 1) }
-                        }
+                        val icon = remember(pkg) { loadAppIcon(context, pkg) }
                         val click = remember(info) { { onOpenApp(info) } }
-                        GlasmioPreferenceEntry(
-                            title = title,
-                            content = body,
+                        GlasmioListRow(
+                            title = name,
+                            subtitle = pkg,
+                            leading = if (icon != null) ({ AppIcon(icon) }) else null,
                             showTopSeparator = index > 0,
                             onClick = click,
                         )
@@ -270,10 +249,8 @@ private fun SettingsScreen(
             }
         }
 
-        // Module and About share one card. Each GlasmioGroupedList draws its own glass surface,
-        // and three of them kept this list at 10 ms/frame against 6 ms for the single-card
-        // per-app screen. Two cards is also closer to how iOS Settings groups unrelated settings.
-        item { GlasmioPreferenceGroupTitle("Module") }
+        item { GlasmioSectionTitle("Module") }
+
         item {
             GlasmioGroupedList {
                 GlasmioSwitchPreference(
@@ -290,55 +267,88 @@ private fun SettingsScreen(
                     onCheckedChange = onReduceTransparencyChange,
                     showTopSeparator = true,
                 )
-                GlasmioPreferenceEntry(
-                    title = { Text(context.getString(R.string.check_for_update_title)) },
-                    description = "Build date: " +
-                        DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000),
-                    showTopSeparator = true,
+            }
+        }
+
+        item { GlasmioSectionTitle("About") }
+
+        item {
+            GlasmioGroupedList {
+                GlasmioListRow(
+                    title = context.getString(R.string.check_for_update_title),
+                    subtitle = buildStamp,
+                    systemName = "arrow.down.circle",
+                    showTopSeparator = false,
                     onClick = onCheckUpdate,
                 )
-                GlasmioPreferenceEntry(
-                    title = { Text(context.getString(R.string.faq_title)) },
-                    description = "github.com/HiwaYoshihiro/ForkAlloy",
-                    showTopSeparator = true,
+                GlasmioListRow(
+                    title = context.getString(R.string.faq_title),
+                    subtitle = "github.com/HiwaYoshihiro/ForkAlloy",
+                    systemName = "questionmark.circle",
                     onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
                 )
-                GlasmioPreferenceEntry(
-                    title = { Text("Morphe") },
-                    description = "This app uses code from Morphe.",
-                    showTopSeparator = true,
+                GlasmioListRow(
+                    title = "Morphe",
+                    subtitle = "This app uses code from Morphe.",
+                    systemName = "puzzlepiece.extension",
                     onClick = { onOpenUrl("https://morphe.software") },
                 )
-                GlasmioPreferenceEntry(
-                    title = { Text(context.getString(R.string.open_source_license)) },
-                    description = "GPL-3.0 and third-party notices",
-                    showTopSeparator = true,
+                GlasmioListRow(
+                    title = context.getString(R.string.open_source_license),
+                    subtitle = "GPL-3.0 and third-party notices",
+                    systemName = "doc.text",
                     onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy/tree/main/licenses") },
                 )
             }
         }
 
         item {
-            Column(Modifier.padding(top = 24.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (service == null) colors.destructive else colors.accent)
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = if (service == null) "Service not connected" else "Service connected",
-                        color = colors.tertiaryContent,
-                        fontSize = 12.sp,
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (service == null) colors.destructive else colors.accent)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (service == null) "Service not connected" else "Service connected",
+                    color = colors.tertiaryContent,
+                    fontSize = 12.sp,
+                )
             }
         }
     }
+}
+
+/** The target app's own icon, which reads as an iOS Settings row better than a generic glyph. */
+private fun loadAppIcon(context: Context, pkg: String): ImageBitmap? = runCatching {
+    val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
+    when (drawable) {
+        is BitmapDrawable -> drawable.bitmap
+        else -> {
+            val size = 108
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(android.graphics.Canvas(bitmap))
+            bitmap
+        }
+    }.asImageBitmap()
+}.getOrNull()
+
+@Composable
+private fun AppIcon(icon: ImageBitmap) {
+    Image(
+        bitmap = icon,
+        contentDescription = null,
+        modifier = Modifier
+            .size(29.dp)
+            .clip(RoundedCornerShape(7.dp)),
+    )
 }

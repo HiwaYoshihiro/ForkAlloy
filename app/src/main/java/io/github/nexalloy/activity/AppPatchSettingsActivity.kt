@@ -13,16 +13,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
@@ -30,9 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,11 +33,12 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
-import io.github.neoruaa.glasmio.scaffold.GlasmioListPage
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.appPatchConfigurations
 import java.util.Locale
@@ -209,37 +200,26 @@ private fun PatchScreen(
 ) {
     val colors = LocalGlassColors.current
     val enabled = patches.count { states[it.name] ?: it.use }
+    val subtitle = if (isInstalled) {
+        if (patches.isEmpty()) packageName else "$packageName \u00b7 $enabled of ${patches.size} on"
+    } else {
+        "$packageName \u2014 not installed"
+    }
 
-    GlasmioListPage(
+    GlasmioPinnedListPage(
+        title = appName,
+        subtitle = subtitle,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 32.dp),
+        onNavigateBack = onBack,
+        actions = {
+            GlasmioButton(onClick = onDefaults, size = GlasmioButtonSize.Small) {
+                Text("Default", fontSize = 13.sp)
+            }
+            GlasmioButton(onClick = onNone, size = GlasmioButtonSize.Small) {
+                Text("None", fontSize = 13.sp)
+            }
+        },
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                GlasmioButton(onClick = onBack, size = GlasmioButtonSize.Small) {
-                    Text("Back", fontSize = 13.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = if (patches.isEmpty()) "" else "$enabled / ${patches.size}",
-                    color = colors.tertiaryContent,
-                    fontSize = 13.sp,
-                )
-            }
-        }
-
-        item {
-            Column(Modifier.padding(top = 16.dp, bottom = 16.dp)) {
-                Text(appName, color = colors.content, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (isInstalled) packageName else "$packageName — not installed",
-                    color = colors.secondaryContent,
-                    fontSize = 13.sp,
-                )
-            }
-        }
-
         if (patches.isEmpty()) {
             item {
                 GlasmioGroupedList {
@@ -253,88 +233,82 @@ private fun PatchScreen(
                 }
             }
         } else {
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GlasmioButton(onClick = onDefaults, size = GlasmioButtonSize.Small) {
-                    Text("Default", fontSize = 13.sp)
-                }
-                GlasmioButton(onClick = onNone, size = GlasmioButtonSize.Small) {
-                    Text("None", fontSize = 13.sp)
-                }
-                if (isInstalled) {
-                    GlasmioButton(onClick = onAppInfo, size = GlasmioButtonSize.Small) {
-                        Text("App info", fontSize = 13.sp)
-                    }
-                }
-            }
-        }
+            item { GlasmioSectionTitle("Patches") }
+            item {
+                GlasmioGroupedList {
+                    patches.forEachIndexed { index, patch ->
+                        // Every slot is a composable lambda; building them inline handed Compose new
+                        // instances each composition, so no row could ever be skipped. Pinning every
+                        // lambda to the values it closes over is what lets rows skip.
+                        val checked = states[patch.name] ?: patch.use
+                        val description = patch.description.takeIf { it.isNotBlank() }
 
-        item {
-            GlasmioGroupedList {
-                patches.forEachIndexed { index, patch ->
-                    // Every slot GlasmioPreferenceEntry takes is a composable lambda. Building them
-                    // inline meant new instances on every composition, so no row could ever be
-                    // skipped and each scroll frame recomposed all visible rows - that, not the
-                    // glass, is where the frame time went. Pinning them to the values they close
-                    // over lets Compose skip the rows that did not change.
-                    val checked = states[patch.name] ?: patch.use
-                    val description = patch.description.takeIf { it.isNotBlank() }
-
-                    val titleText = remember(patch.name) { patch.name }
-                    val title: @Composable () -> Unit = remember(titleText) {
-                        { Text(titleText) }
-                    }
-                    val secondary = colors.secondaryContent
-                    val body: (@Composable () -> Unit)? = remember(description, secondary) {
-                        description?.let { text ->
-                            @Composable {
-                                Text(
-                                    text = text,
-                                    color = secondary,
-                                    fontSize = 13.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                        val titleText = remember(patch.name) { patch.name }
+                        val title: @Composable () -> Unit = remember(titleText) {
+                            { Text(titleText) }
+                        }
+                        val secondary = colors.secondaryContent
+                        val body: (@Composable () -> Unit)? = remember(description, secondary) {
+                            description?.let { text ->
+                                @Composable {
+                                    Text(
+                                        text = text,
+                                        color = secondary,
+                                        fontSize = 13.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        val toggle: @Composable () -> Unit = remember(patch.name, checked) {
+                            {
+                                GlasmioSwitch(
+                                    checked = checked,
+                                    onCheckedChange = { onToggle(patch.name, it) },
                                 )
                             }
                         }
+                        val click = remember(patch.name, checked) {
+                            { onToggle(patch.name, !checked) }
+                        }
+
+                        GlasmioPreferenceEntry(
+                            title = title,
+                            showTopSeparator = index > 0,
+                            content = body,
+                            trailingContent = toggle,
+                            onClick = click,
+                        )
                     }
-                    val toggle: @Composable () -> Unit = remember(patch.name, checked) {
-                        {
-                            GlasmioSwitch(
-                                checked = checked,
-                                onCheckedChange = { onToggle(patch.name, it) },
-                            )
+                }
+            }
+
+            if (isInstalled) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GlasmioButton(onClick = onAppInfo, size = GlasmioButtonSize.Small) {
+                            Text("Open app info", fontSize = 13.sp)
                         }
                     }
-                    val click = remember(patch.name, checked) {
-                        { onToggle(patch.name, !checked) }
-                    }
+                }
+            }
 
+            item {
+                GlasmioSectionTitle("After changing")
+            }
+            item {
+                GlasmioGroupedList {
                     GlasmioPreferenceEntry(
-                        title = title,
-                        showTopSeparator = index > 0,
-                        content = body,
-                        trailingContent = toggle,
-                        onClick = click,
+                        title = { Text("Force stop the app to apply changes") },
+                        showTopSeparator = false,
+                        isEnabled = false,
                     )
                 }
             }
-        }
-
-        item {
-            Column(Modifier.padding(top = 24.dp)) {
-                Text(
-                    text = "Force stop the app to apply changes",
-                    modifier = Modifier.fillMaxWidth(),
-                    color = colors.tertiaryContent,
-                    fontSize = 12.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
-        }
         }
     }
 }

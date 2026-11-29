@@ -28,6 +28,8 @@ import io.github.nexalloy.revanced.instagram.ghost.GhostEphemeralKeep
 import io.github.nexalloy.revanced.instagram.ghost.GhostPermanentView
 import io.github.nexalloy.revanced.instagram.ghost.ScreenshotPermission
 import io.github.nexalloy.revanced.instagram.ghost.GhostViewLiveAnonymously
+import io.github.nexalloy.revanced.instagram.reels.AutoScrollReels
+import io.github.nexalloy.revanced.instagram.reels.OpenReelsOnLaunch
 import io.github.nexalloy.revanced.instagram.story.StoryMentions
 import io.github.nexalloy.revanced.instagram.story.UploadStoriesFullQuality
 import io.github.nexalloy.revanced.instagram.dm.SaveDeletedMessages
@@ -43,6 +45,8 @@ import io.github.nexalloy.revanced.instagram.download.UploadInstants
 
 val InstagramPatches = arrayOf(
     HideAds,
+    OpenReelsOnLaunch,
+    AutoScrollReels,
     HidePaidPartnershipReels,
     HideBoostedReels,
     SanitizeTrackingLinks,
