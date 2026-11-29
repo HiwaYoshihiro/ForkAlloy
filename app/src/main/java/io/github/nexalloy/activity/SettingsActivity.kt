@@ -483,7 +483,48 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.aboutCatalog(
                 context.getString(R.string.open_source_license),
                 subtitle = "GPL-3.0 and third-party notices",
                 systemName = "doc.text",
-                onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy/tree/main/licenses") },
+                onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#credits") },
+            )
+        }
+    }
+
+    // The credits are part of the product, not paperwork: almost every layer here is somebody
+    // else's work, and the README names them all.
+    item(key = "credits-title", span = { GridItemSpan(maxLineSpan) }) {
+        GlasmioSectionTitle("Built on")
+    }
+    item(key = "credits", span = { GridItemSpan(maxLineSpan) }) {
+        GlasmioGroupedList {
+            GlasmioListRow(
+                "Glasmio",
+                subtitle = "NEORUAA \u2014 the Liquid Glass UI this screen is drawn with",
+                systemName = "sparkles",
+                showTopSeparator = false,
+                onClick = { onOpenUrl("https://github.com/NEORUAA/Glasmio") },
+            )
+            GlasmioListRow(
+                "NexAlloy / ChsBuffer",
+                subtitle = "Module architecture and the original patch set",
+                systemName = "square.stack.3d.up",
+                onClick = { onOpenUrl("https://github.com/NexAlloy/NexAlloy") },
+            )
+            GlasmioListRow(
+                "gnadgnaoh",
+                subtitle = "SexAlloy, and the Zalo patches",
+                systemName = "shippingbox",
+                onClick = { onOpenUrl("https://github.com/gnadgnaoh/SexAlloy") },
+            )
+            GlasmioListRow(
+                "ReVanced and Morphe",
+                subtitle = "Upstream patch ideas and extension code",
+                systemName = "wrench.and.screwdriver",
+                onClick = { onOpenUrl("https://github.com/ReVanced") },
+            )
+            GlasmioListRow(
+                "LSPosed / libxposed",
+                subtitle = "The hooking framework",
+                systemName = "puzzlepiece.extension",
+                onClick = { onOpenUrl("https://github.com/LSPosed/LSPosed") },
             )
         }
     }
