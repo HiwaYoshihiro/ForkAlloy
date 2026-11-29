@@ -71,6 +71,10 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
             )
         }
         enableEdgeToEdge(statusBarStyle = systemBarStyle, navigationBarStyle = systemBarStyle)
+        // Match SettingsActivity: without a request the platform keeps this screen on 60 Hz.
+        display?.supportedModes?.maxByOrNull { it.refreshRate }?.takeIf { it.refreshRate > 0f }?.let { mode ->
+            window.attributes = window.attributes.apply { preferredRefreshRate = mode.refreshRate }
+        }
 
         val appName = intent.getStringExtra(ARGUMENT_APP_NAME)
         val info = appPatchConfigurations.find { it.appName == appName }

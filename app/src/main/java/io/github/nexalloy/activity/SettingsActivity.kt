@@ -235,6 +235,18 @@ private fun String.routeName(): String = substringBefore('#')
  */
 class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
+    /**
+     * Android picks the display mode from what the foreground app asks for. With no request it
+     * settles on the 60 Hz mode, so every glass transition reads as a stutter even when the frame
+     * time would have fit a faster panel. Ask for the fastest mode this display reports and let the
+     * platform step back down on its own if the app cannot keep up.
+     */
+    private fun requestFastestRefreshRate() {
+        val best = display?.supportedModes?.maxByOrNull { it.refreshRate } ?: return
+        if (best.refreshRate <= 0f) return
+        window.attributes = window.attributes.apply { preferredRefreshRate = best.refreshRate }
+    }
+
     private var service by mutableStateOf<XposedService?>(null)
     private var iconHidden by mutableStateOf(false)
     private var appDarkAppearance: Boolean? = null
@@ -256,6 +268,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             )
         }
         enableEdgeToEdge(statusBarStyle = systemBarStyle, navigationBarStyle = systemBarStyle)
+        requestFastestRefreshRate()
 
         // Registered BEFORE setContent so Compose back handlers (NavDisplay, Search, Sheets, Menus)
         // take precedence while on detail routes/overlays, and root back closes the task cleanly.
