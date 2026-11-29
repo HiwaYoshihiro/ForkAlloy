@@ -1,6 +1,7 @@
 package io.github.nexalloy.revanced.instagram.reels
 
 import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.morphe.findMethodListDirect
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.ClassData
 
@@ -54,7 +55,7 @@ internal val autoScrollEnabledGetterFingerprint = findMethodDirect {
  * short-drama screen - and every one of them ends up calling the getter above. Rather than name
  * four obfuscated methods, this finds each one-argument boolean that reads the getter.
  */
-internal val autoScrollDecisionFingerprint = findMethodDirect {
+internal val autoScrollDecisionFingerprint = findMethodListDirect {
     val getter = autoScrollEnabledGetterFingerprint().descriptor
     findMethod {
         matcher {
