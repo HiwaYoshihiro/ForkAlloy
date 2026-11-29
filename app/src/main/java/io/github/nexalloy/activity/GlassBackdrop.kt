@@ -1,5 +1,6 @@
 package io.github.nexalloy.activity
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 
 /**
  * The wallpaper the glass refracts.
@@ -42,10 +44,27 @@ internal fun rememberForkAlloyWallpaper(): Brush {
     }
 }
 
-/** Hosts content above the wallpaper. The page paints the wallpaper itself. */
+/**
+ * Hosts content above the wallpaper, and records that wallpaper for the glass to sample.
+ *
+ * `GlasmioBackdropHost` draws [content] as the sampled layer and everything above it as the
+ * overlay, so sheets, cards and the floating bar refract the gradient instead of an empty
+ * backdrop. Without the sample they render opaque black, which is what a plain provider produced.
+ */
 @Composable
 internal fun GlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.fillMaxSize(), content = content)
+    val wallpaper = rememberForkAlloyWallpaper()
+    GlasmioBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        sampledContent = { WallpaperFill(wallpaper) },
+        overlayContent = { content() },
+    )
+}
+
+/** The gradient itself, painted into the sampled layer. */
+@Composable
+internal fun WallpaperFill(brush: Brush) {
+    Box(Modifier.fillMaxSize().background(brush))
 }
 
 private fun Color.alpha(value: Float): Color = copy(alpha = value.coerceIn(0f, 1f))
