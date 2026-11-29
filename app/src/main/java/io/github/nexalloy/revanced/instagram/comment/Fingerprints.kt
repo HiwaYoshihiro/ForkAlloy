@@ -8,7 +8,6 @@ import java.lang.reflect.Modifier
 
 private const val INT = "int"
 private const val INTEGER = "java.lang.Integer"
-private const val STRING = "java.lang.String"
 private const val GIPHY = "com.instagram.api.schemas.CommentGiphyMediaInfoIntf"
 private const val MEDIA = "com.instagram.feed.media.Media"
 
@@ -47,33 +46,6 @@ internal val commentMenuRowsFingerprint = findMethodDirect {
 }
 
 private fun MethodData.isStaticMethod() = Modifier.isStatic(modifiers)
-
-/**
- * The value the sheet describes, e.g. the comment as the list already holds it. The builder asks a
- * static helper for it on its first instruction, which is what makes both the helper and the value
- * type findable without a name.
- */
-private fun DexKitBridge.commentModelClass(): String = onceOf("commentModelClass") {
-    commentMenuRowsFingerprint().instructions
-        .firstNotNullOf { ins ->
-            ins.methodRef?.takeIf { it.isStaticMethod() && '.' in it.returnTypeName }?.returnTypeName
-        }
-}
-
-/**
- * `(list state, id, id) -> model`. Runs immediately before the rows are assembled, so the two ids it
- * is given are the ids of the comment the sheet belongs to.
- */
-internal val commentModelProviderFingerprint = findMethodDirect {
-    val model = commentModelClass()
-    findMethod {
-        matcher {
-            returnType = model
-            paramCount = 3
-            paramTypes(null, STRING, STRING)
-        }
-    }.single { it.isStaticMethod() }
-}
 
 private val bridgeCache = HashMap<String, Any>()
 

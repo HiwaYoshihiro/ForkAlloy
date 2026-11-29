@@ -17,8 +17,8 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 private const val TAG = "[Comment save]"
-private const val WALK_DEPTH = 4
-private const val WALK_NODES = 900
+private const val WALK_DEPTH = 6
+private const val WALK_NODES = 4000
 
 private val SAVE_ICONS = listOf(
     "instagram_download_outline_24",
@@ -63,23 +63,18 @@ val SaveCommentPhoto = patch(
         ?: res.getIdentifier("ok", "string", "android").takeIf { it != 0 }
         ?: error("no string to label the row with")
 
-    // The sheet is described from a value the builder asks a helper for, and that helper is handed
-    // the comment's ids. Keeping them is what tells us which comment this sheet belongs to.
-    val ids = ThreadLocal<Array<Any?>>()
-
-    ::commentModelProviderFingerprint.hookMethod {
-        before { param -> ids.set(param.args) }
-    }
-
     ::commentMenuRowsFingerprint.hookMethod {
         after { param ->
-            val args = ids.get() ?: return@after
             @Suppress("UNCHECKED_CAST")
             val rows = param.result as? ArrayList<Any?> ?: return@after
             val sample = rows.firstOrNull { it != null } ?: return@after
             runCatching {
-                val wants = args.filterIsInstance<String>().filter { it.isNotEmpty() }.toSet()
-                val comment = findRawComment(args, commentInterface, wants) ?: return@runCatching
+                // The builder is handed the comment's ids, and the list it is about hangs off the
+                // view model it belongs to. Both are enough to pick the comment out without asking
+                // any other patch to keep state for us.
+                val wants = param.args.filterIsInstance<String>().filter { it.isNotEmpty() }.toSet()
+                val comment = findRawComment(arrayOf(param.thisObject), commentInterface, wants)
+                    ?: return@runCatching
                 val target = targetOf(comment, mediaInfo, mediaGetter, gifGetter) ?: return@runCatching
                 rows.add(rowMaker.make(sample, icon, label, clickOf(function0, target)))
                 Logger.printDebug { "$TAG added a Save row (${if (target.gif) "gif" else "media"})" }
