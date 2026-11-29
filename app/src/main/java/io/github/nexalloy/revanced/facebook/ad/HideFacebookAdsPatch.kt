@@ -211,7 +211,10 @@ val HideFacebookAds = patch(
     ::profileReelsAsyncAdsQueryFingerprint.hookMethod {
         // A query is a void method: there is no result to replace, so cancelling it means not
         // running the body at all. Writing null onto void is what the bridge rejects.
-        before { param -> if (param.method.returnType == Void.TYPE) param.result = null }
+        before { param ->
+            val target = param.method as? java.lang.reflect.Method
+            if (target?.returnType == Void.TYPE) param.result = null
+        }
     }
 
     layer("fb:newsfeed-sponsored-filter") { hookNewsfeedSponsoredFilter(::newsfeedProcessNewStoriesRunFingerprint.method, classLoader) }

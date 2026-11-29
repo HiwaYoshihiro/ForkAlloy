@@ -966,18 +966,20 @@ private fun isSponsoredStoryListMethod(method: Method): Boolean {
 private fun buildEmptyListReturn(returnType: Class<*>): Any? {
     if (!Collection::class.java.isAssignableFrom(returnType)) return null
 
-    // Concrete types: Guava and friends expose an empty factory. Use it and verify the result.
-    returnType.methods.firstOrNull {
-        it.parameterCount == 0 && java.lang.reflect.Modifier.isStatic(it.modifiers) &&
-            it.name in EMPTY_FACTORY_NAMES && returnType.isAssignableFrom(it.returnType)
-    }?.let { factory ->
-        runCatching { factory.invoke(null) }.getOrNull()?.takeIf { returnType.isInstance(it) }
-    } ?: run {
-        for (candidate in EMPTY_CANDIDATES) {
-            if (returnType.isAssignableFrom(candidate::class.java)) return candidate
-        }
-        null
+    // Concrete types expose an empty factory of their own (ImmutableList.of()) - prefer it and
+    // verify what came back, rather than assume.
+    val factory = returnType.methods.firstOrNull {
+        it.parameterCount == 0 &&
+            java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+            it.name in EMPTY_FACTORY_NAMES &&
+            returnType.isAssignableFrom(it.returnType)
     }
+    if (factory != null) {
+        val built = runCatching { factory.invoke(null) }.getOrNull()
+        if (built != null && returnType.isInstance(built)) return built
+    }
+
+    return EMPTY_CANDIDATES.firstOrNull { returnType.isAssignableFrom(it.javaClass) }
 }
 
 private val EMPTY_FACTORY_NAMES = setOf("of", "empty", "emptyList")
