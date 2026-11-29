@@ -114,8 +114,8 @@ internal val commentMediaInfoFingerprint = findMethodDirect {
 
 /** The `Media` accessor on whatever interface [commentMediaInfoFingerprint] hands back. */
 internal val commentMediaGetterFingerprint = findMethodDirect {
-    commentMediaInfoFingerprint().returnType.methods
-        .single { it.paramCount == 0 && it.returnTypeName == MEDIA }
+    val info = commentMediaInfoFingerprint().returnType ?: error("media_comment_info has no return type")
+    info.methods.single { it.paramCount == 0 && it.returnTypeName == MEDIA }
 }
 
 /** The GIF accessor on the raw comment. */
