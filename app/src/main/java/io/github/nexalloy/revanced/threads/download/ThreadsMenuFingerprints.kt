@@ -1,41 +1,54 @@
 package io.github.nexalloy.revanced.threads.download
 
 import io.github.nexalloy.morphe.findMethodDirect
-
-internal const val COMPOSER = "androidx.compose.runtime.Composer"
-private const val ICON_SPEC = "LX/obr;"
+import io.github.nexalloy.morphe.findMethodListDirect
+import java.lang.reflect.Modifier
 
 /**
- * The action sheet that opens when a post's "more" button is tapped.
+ * The row renderer of a post's action sheet.
  *
- * Threads 457 deleted every Compose source-information string the old anchors used, so the sheet
- * cannot be found by name. It can be found by behaviour instead: it is the only method in the app
- * that branches on `instance-of` dozens of times and, in each branch, draws one row through the
- * shared row composable. That combination - many type tests, one row renderer - is the sheet.
+ * Threads 457 deleted every Compose source-information string the old patch anchored on, and the
+ * Compose types are obfuscated too - there is no `androidx.compose.runtime.Composer` to match by
+ * name. So the row is found by a two-way shape instead: a static `void` taking five arguments and
+ * ending in a String, whose fourth argument is an interface that some other method in the same app
+ * builds from `(?, int, int, boolean)` - that is, the icon helper feeding the row.
  */
-/** `(composer, modifier, colours, iconSpec, label) -> Unit`: one menu row. */
 internal val menuRowFingerprint = findMethodDirect {
-    findMethod {
-        matcher {
-            returnType = "void"
-            paramCount = 5
-            paramTypes(COMPOSER, null, null, ICON_SPEC, "java.lang.String")
-        }
-    }.single()
+    val candidates = findMethodListDirect {
+        findMethod {
+            matcher {
+                returnType = "void"
+                paramCount = 5
+                paramTypes(null, null, null, null, "java.lang.String")
+            }
+        }.filter { Modifier.isStatic(it.modifiers) }
+    }
+    val match = candidates.firstOrNull { row ->
+        val spec = row.paramTypeNames[3]
+        findMethod {
+            matcher {
+                returnType = spec
+                paramCount = 4
+                paramTypes(null, "int", "int", "boolean")
+            }
+        }.any()
+    } ?: error("no menu row renderer matches the sheet's shape")
+    match
 }
 
-/** `(composer, iconRes, ?, boolean) -> iconSpec`: how the sheet turns a drawable into a row icon. */
+/** The icon helper the row above is fed by: `(?, int, int, boolean) -> <spec>`. */
 internal val menuIconFingerprint = findMethodDirect {
+    val spec = menuRowFingerprint().paramTypeNames[3]
     findMethod {
         matcher {
-            returnType = ICON_SPEC
+            returnType = spec
             paramCount = 4
-            paramTypes(COMPOSER, "int", "int", "boolean")
+            paramTypes(null, "int", "int", "boolean")
         }
     }.single()
 }
 
-/** `(modifier, onClick) -> modifier`: wraps a modifier so a row responds to taps. */
+/** `(modifier, onClick) -> modifier`: the wrapper that makes a row respond to taps. */
 internal val clickableModifierFingerprint = findMethodDirect {
     findMethod {
         matcher {
@@ -44,30 +57,28 @@ internal val clickableModifierFingerprint = findMethodDirect {
             paramTypes("LX/4uC;", "java.lang.Object")
         }
     }.single { m ->
-        // Only the clickable wrapper casts its second argument to Function0.
-        runCatching { m.instructions }.getOrNull().orEmpty().any {
-            it.methodRef?.name == "A0I" || it.methodRef?.returnTypeName == "LX/4uC;"
-        }
+        runCatching { m.instructions }.getOrNull().orEmpty()
+            .any { it.classRef?.name == "kotlin.jvm.functions.Function0" }
     }
 }
 
 /** `(composer) -> colours`: the palette every row in the sheet is drawn with. */
 internal val menuColoursFingerprint = findMethodDirect {
+    val rowParams = menuRowFingerprint().paramTypeNames
+    val composer = rowParams[0]
     findMethod {
         matcher {
-            returnType = "LX/0VJ;"
+            returnType = rowParams[2]
             paramCount = 1
-            paramTypes(COMPOSER)
+            paramTypes(composer)
         }
     }.single()
 }
 
-/**
- * The sheet's own entry point, and the only place the `Media` is reachable: it is a field on the
- * object whose `invoke` draws the sheet.
- */
+/** The sheet entry point: draws rows, and holds the post's `Media`. */
 internal val sheetInvokeFingerprint = findMethodDirect {
-    val row = menuRowFingerprint().declaredClassName ?: error("menu row has no class")
+    val rowClass = menuRowFingerprint().declaredClassName
+        ?: error("menu row has no declaring class")
     findMethod {
         matcher {
             name = "invoke"
@@ -75,6 +86,7 @@ internal val sheetInvokeFingerprint = findMethodDirect {
             paramTypes("java.lang.Object", "java.lang.Object")
         }
     }.single { m ->
-        runCatching { m.instructions }.getOrNull().orEmpty().any { it.methodRef?.declaredClassName == row }
+        runCatching { m.instructions }.getOrNull().orEmpty()
+            .any { it.methodRef?.declaredClassName == rowClass }
     }
 }
