@@ -42,9 +42,18 @@ val ShowReelTime = patch(
     val providerFields = HashMap<Class<*>, List<java.lang.reflect.Field>>()
     fun fieldsOf(item: Any) = providerFields.getOrPut(item.javaClass) { scanProviderFields(item.javaClass, providerType) }
 
+    // logcat is unusable on this device, so the patch leaves a trail in its own file.
+    val trail = java.io.File(ctx.filesDir, "forkalloy-reeltime.txt")
+    fun mark(text: String) = runCatching {
+        trail.appendText(text + "\n")
+    }
+
+    mark("installed; column=${column.declaringClass.name}.${column.name} provider=${providerType.name} render=${render.name}")
+
     column.hookMethod {
         after { param ->
             runCatching {
+                mark("hit parts=${(param.result as? List<*>)?.size}")
                 @Suppress("UNCHECKED_CAST")
                 val parts = param.result as? List<Any?> ?: return@runCatching
                 val media = param.args.getOrNull(mediaIndex) ?: return@runCatching
@@ -68,6 +77,7 @@ val ShowReelTime = patch(
                         break
                     }
                 }
+                mark("replaced=$replaced fields=${if (parts.isNotEmpty()) fieldsOf(parts.first { it != null }!!).size else 0}")
                 if (replaced == 0) {
                     Logger.printInfo { "$TAG no caption provider among ${parts.size} parts" }
                 }
