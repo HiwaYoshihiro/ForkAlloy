@@ -259,6 +259,9 @@ private fun SettingsScreen(
         else -> appsState
     }
     val collapse = rememberGlasmioHeaderCollapse(state)
+    // The page paints its own opaque background, so the ramp has to be handed to it - drawing
+    // behind it does nothing.
+    val wallpaper = rememberForkAlloyWallpaper()
     val titles = listOf(context.getString(R.string.app_name), "Module", "About")
 
     Box(Modifier.fillMaxSize()) {
@@ -270,6 +273,7 @@ private fun SettingsScreen(
                 bottom = BarClearance + 28.dp,
             ),
             topBarBlurProgress = collapse,
+            backgroundBrush = wallpaper,
             modifier = Modifier.fillMaxSize(),
         ) { padding ->
             LazyVerticalGrid(
