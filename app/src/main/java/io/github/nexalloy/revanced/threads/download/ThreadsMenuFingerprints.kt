@@ -14,6 +14,7 @@ import java.lang.reflect.Modifier
  * builds from `(?, int, int, boolean)` - that is, the icon helper feeding the row.
  */
 internal val menuRowFingerprint = findMethodDirect {
+    // findMethodListDirect hands back a block to run against the bridge, not a list.
     val candidates = findMethodListDirect {
         findMethod {
             matcher {
@@ -22,7 +23,7 @@ internal val menuRowFingerprint = findMethodDirect {
                 paramTypes(null, null, null, null, "java.lang.String")
             }
         }.filter { Modifier.isStatic(it.modifiers) }
-    }
+    }.invoke(this)
     val match = candidates.firstOrNull { row ->
         val spec = row.paramTypeNames[3]
         findMethod {
