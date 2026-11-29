@@ -65,9 +65,7 @@ internal val literalTextProviderFingerprint = findMethodDirect {
 }
 
 /** Where a caption column keeps the provider it renders. */
-internal fun captionProviderField(column: Class<*>): java.lang.reflect.Field? {
-    val provider = runCatching { captionTextRendererFingerprint.method }.getOrNull()
-        ?.parameterTypes?.getOrNull(1) ?: return null
+internal fun captionProviderField(column: Class<*>, provider: Class<*>): java.lang.reflect.Field? {
     var c: Class<*>? = column
     while (c != null && c != Any::class.java) {
         val found = c.declaredFields.filter { it.type == provider && !Modifier.isStatic(it.modifiers) }

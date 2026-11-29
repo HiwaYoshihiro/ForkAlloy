@@ -30,6 +30,7 @@ val ShowReelTime = patch(
     check(mediaIndex >= 0) { "reel caption column no longer takes the Media" }
 
     val render = ::captionTextRendererFingerprint.method
+    val providerType = render.parameterTypes[1]
     val providerCtor = ::literalTextProviderFingerprint.constructor.apply { isAccessible = true }
     val takenAt = ::mediaTakenAtGetterFingerprint.method.apply { isAccessible = true }
 
@@ -49,7 +50,7 @@ val ShowReelTime = patch(
                 var replaced = 0
                 for (index in editable.indices) {
                     val item = editable[index] ?: continue
-                    val field = captionProviderField(item.javaClass) ?: continue
+                    val field = captionProviderField(item.javaClass, providerType) ?: continue
                     val old = runCatching { render.invoke(null, ctx, field.get(item)) as? CharSequence }
                         .getOrNull() ?: continue
                     if (old.isEmpty()) continue

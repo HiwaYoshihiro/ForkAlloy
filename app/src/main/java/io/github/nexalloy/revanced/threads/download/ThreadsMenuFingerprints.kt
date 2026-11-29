@@ -67,7 +67,7 @@ internal val menuColoursFingerprint = findMethodDirect {
  * object whose `invoke` draws the sheet.
  */
 internal val sheetInvokeFingerprint = findMethodDirect {
-    val row = menuRowFingerprint().declaringClassName
+    val row = menuRowFingerprint().declaredClassName ?: error("menu row has no class")
     findMethod {
         matcher {
             name = "invoke"
