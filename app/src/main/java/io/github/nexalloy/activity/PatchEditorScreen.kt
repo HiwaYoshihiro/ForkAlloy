@@ -103,20 +103,39 @@ internal fun visiblePatches(info: AppPatchInfo): List<Patch> =
         .filterNot { it.name.isBlank() || it.name.startsWith("<") }
         .sortedBy { it.name.lowercase(Locale.ROOT) }
 
+/** Cache loaded launcher icons (and missing-package misses) to avoid Binder IPC and bitmap uploads on scroll. */
+private object AppIconCache {
+    private val missing = Any()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    fun get(context: Context, pkg: String): ImageBitmap? {
+        cache[pkg]?.let { cached -> return cached as? ImageBitmap }
+        val loaded = runCatching {
+            val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
+            val bitmap = when (drawable) {
+                is BitmapDrawable -> drawable.bitmap
+                else -> {
+                    val size = 128
+                    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bmp ->
+                        drawable.setBounds(0, 0, size, size)
+                        drawable.draw(android.graphics.Canvas(bmp))
+                    }
+                }
+            }
+            bitmap.prepareToDraw()
+            bitmap.asImageBitmap()
+        }.getOrNull()
+        cache[pkg] = loaded ?: missing
+        return loaded
+    }
+
+    fun clear() = cache.clear()
+}
+
+internal fun clearAppIconCache() = AppIconCache.clear()
+
 /** Loads the target app's real launcher icon if installed on this device. */
-internal fun loadAppIcon(context: Context, pkg: String): ImageBitmap? = runCatching {
-    val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
-    when (drawable) {
-        is BitmapDrawable -> drawable.bitmap
-        else -> {
-            val size = 128
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(android.graphics.Canvas(bitmap))
-            bitmap
-        }
-    }.asImageBitmap()
-}.getOrNull()
+internal fun loadAppIcon(context: Context, pkg: String): ImageBitmap? = AppIconCache.get(context, pkg)
 
 internal fun installedVersionName(context: Context, packageName: String): String? = runCatching {
     val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -19,6 +19,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -91,6 +93,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -125,7 +128,6 @@ import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
-import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.LocalGlassAdaptiveLuminanceRange
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
@@ -394,16 +396,24 @@ private fun ForkAlloyRootNavigation(
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
 
+    val retainedTopLevelKeys = remember { topLevelRoutes.toSet() }
     val backStack = rememberSaveable(
         saver = listSaver<SnapshotStateList<String>, String>(
             save = { it.toList() },
             restore = { saved ->
-                (saved.takeIf { it.isNotEmpty() } ?: listOf(entryKey(ROUTE_APPS))).toMutableStateList()
+                val restored = saved
+                    .map { savedKey ->
+                        val route = savedKey.routeName()
+                        if (route in topLevelRoutes) route else savedKey
+                    }
+                    .ifEmpty { listOf(ROUTE_APPS) }
+                restored.toMutableStateList()
             },
         ),
-    ) { mutableStateListOf(entryKey(ROUTE_APPS)) }
+    ) { mutableStateListOf(ROUTE_APPS) }
 
     val currentKey = backStack.last()
+    val currentEntryKey = rememberUpdatedState(currentKey)
     val currentRoute = rememberUpdatedState(currentKey.routeName())
 
     val rootListStates = remember {
@@ -454,12 +464,12 @@ private fun ForkAlloyRootNavigation(
     val selectTab: (String) -> Unit = { route ->
         if (route in topLevelRoutes && backStack.lastOrNull()?.routeName() != route) {
             backStack.clear()
-            backStack.add(entryKey(ROUTE_APPS))
-            if (route != ROUTE_APPS) backStack.add(entryKey(route))
+            backStack.add(ROUTE_APPS)
+            if (route != ROUTE_APPS) backStack.add(route)
         }
     }
 
-    // Shared backdrop architecture from Glasmio v0.1.4 sample:
+    // Shared backdrop architecture from Glasmio sample:
     // GlasmioNavigationScaffold records the entire rendered page into `navigationBackdrop`.
     // `bottomBackdrop` pre-rasterizes the bottom band cleanly so the floating bar & lifted lens
     // refract scrolling cards with zero nested RenderEffect feedback.
@@ -475,7 +485,9 @@ private fun ForkAlloyRootNavigation(
     }
     SideEffect {
         val frame = headerMotion.frame.value
-        headerEntries.keys.retainAll(backStack.toSet() + setOf(frame.fromEntryKey, frame.toEntryKey))
+        headerEntries.keys.retainAll(
+            backStack.toSet() + retainedTopLevelKeys + setOf(frame.fromEntryKey, frame.toEntryKey),
+        )
     }
 
     var installedRefreshTick by remember { mutableIntStateOf(0) }
@@ -511,7 +523,7 @@ private fun ForkAlloyRootNavigation(
             )
         },
     ) {
-        Box(Modifier.fillMaxSize().nestedScroll(navigationScrollState.nestedScrollConnection)) {
+        Box(Modifier.fillMaxSize()) {
             GlasmioNavigationScaffold(
                 contentBackdrop = navigationBackdrop,
                 motion = headerMotion,
@@ -567,6 +579,7 @@ private fun ForkAlloyRootNavigation(
                             backStack = backStack,
                             modifier = Modifier.fillMaxSize(),
                             onBack = navigateBack,
+                            retainedTabKeys = retainedTopLevelKeys,
                             transitionSpec = {
                                 if (usesNavTabTransition()) rootTabTransition()
                                 else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
@@ -596,16 +609,20 @@ private fun ForkAlloyRootNavigation(
                                                 .calculateBottomPadding()
                                             val bottomPadding = navigationInset +
                                                 if (isTopLevel) NavigationBarSurfaceHeight + 10.dp else 0.dp
-                                            val pageBackdrop = rememberLayerBackdrop()
 
-                                            CompositionLocalProvider(LocalBlurBackdrop provides pageBackdrop) {
-                                                Box(Modifier.fillMaxSize()) {
-                                                    Box(
-                                                        Modifier
-                                                            .fillMaxSize()
-                                                            .glassBackdropSource(pageBackdrop)
-                                                            .trackBackdropPosition(pageBackdrop),
-                                                    ) {
+                                            // Reuse GlasmioNavigationScaffold's navigationBackdrop directly for
+                                            // modal blur consumers instead of nesting a redundant full-screen LayerBackdrop.
+                                            CompositionLocalProvider(LocalBlurBackdrop provides navigationBackdrop) {
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .then(
+                                                            if (currentEntryKey.value == entryKey) {
+                                                                Modifier.nestedScroll(navigationScrollState.nestedScrollConnection)
+                                                            } else Modifier,
+                                                        ),
+                                                ) {
+                                                    Box(Modifier.fillMaxSize()) {
                                                         when {
                                                             route == ROUTE_ADAPTIVE_GLASS -> {
                                                                 AdaptiveGlassPlaygroundPage(
@@ -656,7 +673,10 @@ private fun ForkAlloyRootNavigation(
                                                                             isDark = currentIsDark,
                                                                             versionLabel = versionLabel,
                                                                             installedVersions = installedVersions,
-                                                                            onRefreshInstalled = { installedRefreshTick++ },
+                                                                            onRefreshInstalled = {
+                                                                                clearAppIconCache()
+                                                                                installedRefreshTick++
+                                                                            },
                                                                             onToggleLayout = {
                                                                                 currentOnUpdatePrefs(
                                                                                     currentUiPrefs.copy(gridLayout = !currentUiPrefs.gridLayout),
@@ -1235,15 +1255,33 @@ private fun AppCatalogCard(
     }
 
     if (surfaceStyle.usesWallpaper) {
-        GlassSurface(
-            modifier = modifier.heightIn(min = 128.dp),
-            material = if (surfaceStyle == ForkAlloySurfaceStyle.Clear) {
-                NavigationGlassMaterial.Clear
-            } else {
-                NavigationGlassMaterial.RegularMedium
+        val cardShape = ContinuousRoundedRectangle(24.dp)
+        val isClear = surfaceStyle == ForkAlloySurfaceStyle.Clear
+        val fillColor = colors.elevatedBackground.copy(
+            alpha = when {
+                isClear && colors.isDark -> 0.44f
+                isClear -> 0.52f
+                colors.isDark -> 0.70f
+                else -> 0.78f
             },
-            shape = ContinuousRoundedRectangle(24.dp),
-            onClick = onClick,
+        )
+        val borderColor = if (colors.isDark) {
+            Color.White.copy(alpha = if (isClear) 0.22f else 0.14f)
+        } else {
+            Color.White.copy(alpha = if (isClear) 0.62f else 0.55f)
+        }
+        Box(
+            modifier = modifier
+                .heightIn(min = 128.dp)
+                .clip(cardShape)
+                .background(fillColor)
+                .border(0.75.dp, borderColor, cardShape)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
             contentAlignment = Alignment.TopStart,
             content = cardContent,
         )

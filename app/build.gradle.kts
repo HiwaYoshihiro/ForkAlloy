@@ -184,10 +184,11 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.activity)
-    implementation(libs.glasmio.core)
-    implementation(libs.glasmio.ui)
-    implementation(libs.glasmio.scaffold)
-    implementation(libs.glasmio.preference)
+    implementation(project(":glasmio-core"))
+    implementation(project(":glasmio-glass"))
+    implementation(project(":glasmio-ui"))
+    implementation(project(":glasmio-scaffold"))
+    implementation(project(":glasmio-preference"))
 }
 
 protobuf {
