@@ -104,12 +104,18 @@ private fun DexKitBridge.rawCommentInterface(): ClassData = onceOf("rawCommentIn
  */
 internal val commentMediaInfoFingerprint = findMethodDirect {
     val raw = rawCommentInterface()
-    findMethod { matcher { usingEqStrings("media_comment_info") } }
+    val candidates = findMethod { matcher { usingEqStrings("media_comment_info") } }
         .flatMap { method -> runCatching { method.instructions }.getOrNull().orEmpty() }
         .mapNotNull { it.methodRef }
         .filter { it.declaredClassName == raw.name && it.paramCount == 0 && it.returnTypeName != "void" }
         .distinctBy { it.descriptor }
-        .single()
+    check(candidates.isNotEmpty()) { "no raw-comment getter near media_comment_info" }
+    // More than one getter sits next to that key. The media one is the one whose payload can hand
+    // back a Media, so ask for that instead of trusting the order.
+    val withMedia = candidates.filter { m ->
+        m.returnType?.methods?.any { g -> g.paramCount == 0 && g.returnTypeName == MEDIA } == true
+    }
+    withMedia.singleOrNull() ?: withMedia.firstOrNull() ?: candidates.single()
 }
 
 /** The `Media` accessor on whatever interface [commentMediaInfoFingerprint] hands back. */
