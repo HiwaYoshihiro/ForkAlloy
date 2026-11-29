@@ -646,7 +646,7 @@ private fun ForkAlloyRootNavigation(
                                                                         service = currentService,
                                                                         surfaceStyle = currentUiPrefs.surfaceStyle,
                                                                         bottomPadding = bottomPadding,
-                                                                        showsWallpaper = usesSilkWallpaper,
+                                                                        wallpaper = source.takeIf { usesSilkWallpaper },
                                                                     )
                                                                 }
                                                             }
@@ -663,7 +663,7 @@ private fun ForkAlloyRootNavigation(
                                                                 ForkAlloyPage(
                                                                     title = pageTitle,
                                                                     bottomPadding = bottomPadding,
-                                                                    showsWallpaper = usesSilkWallpaper,
+                                                                    wallpaper = source.takeIf { usesSilkWallpaper },
                                                                     listState = entryListState,
                                                                 ) { layout ->
                                                                     when (route) {
@@ -739,20 +739,31 @@ private fun ForkAlloyRootNavigation(
                                                 )
                                             }
 
+                                            usesSilkWallpaper -> {
+                                                GlasmioBackdropHost(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    sampledContentClipped = true,
+                                                    sampledContent = { source ->
+                                                        ForkAlloyWallpaper(
+                                                            Modifier
+                                                                .drawWithContent {
+                                                                    if (drawContext.graphicsLayer === source.graphicsLayer) {
+                                                                        drawContent()
+                                                                    }
+                                                                }
+                                                                .graphicsLayer(),
+                                                        )
+                                                    },
+                                                    overlayContent = overlay,
+                                                )
+                                            }
+
                                             else -> {
-                                                // The scaffold already records the page into
-                                                // `navigationBackdrop` for the glass bar and header. Glass
-                                                // surfaces sample that recording directly instead of each
-                                                // page nesting a second full-screen backdrop host, which cost
-                                                // an extra full-resolution capture and composite every frame.
-                                                CompositionLocalProvider(
-                                                    LocalGlassBackdrop provides navigationBackdrop,
-                                                    LocalBlurBackdrop provides navigationBackdrop,
-                                                ) {
-                                                    Box(Modifier.fillMaxSize()) {
-                                                        overlay(navigationBackdrop)
-                                                    }
-                                                }
+                                                GlasmioBackdropHost(
+                                                    sampledColor = LocalGlassColors.current.groupedBackground,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    overlayContent = overlay,
+                                                )
                                             }
                                         }
                                     }
@@ -857,7 +868,7 @@ private data class ForkAlloyPageLayout(
 private fun ForkAlloyPage(
     title: String,
     bottomPadding: Dp,
-    showsWallpaper: Boolean,
+    wallpaper: LayerBackdrop?,
     listState: LazyListState? = null,
     alwaysCompact: Boolean = false,
     content: @Composable (ForkAlloyPageLayout) -> Unit,
@@ -883,9 +894,12 @@ private fun ForkAlloyPage(
     )
     GlasmioPageBody(
         contentPadding = bodyPadding,
-        backgroundColor = LocalGlassColors.current.groupedBackground,
+        // The page already sits on top of the backdrop host that drew the wallpaper, so it must
+        // stay transparent instead of painting that same wallpaper a second time. Passing a
+        // `background` here would also ask GlasmioPageBody to re-record the whole page every
+        // frame, which is exactly the full-screen capture this screen cannot afford.
+        backgroundColor = if (wallpaper != null) Color.Transparent else LocalGlassColors.current.groupedBackground,
         topBarBlurProgress = rememberGlasmioHeaderScrollEdge(state),
-        background = if (showsWallpaper) ({ ForkAlloyWallpaper() }) else null,
     ) { padding ->
         content(ForkAlloyPageLayout(title, padding, state, collapseProgress))
     }
@@ -1581,7 +1595,7 @@ private fun AppPatchDetailPage(
     service: XposedService?,
     surfaceStyle: ForkAlloySurfaceStyle,
     bottomPadding: Dp,
-    showsWallpaper: Boolean,
+    wallpaper: LayerBackdrop?,
 ) {
     val listState = rememberLazyListState()
     val headerEntry = LocalForkAlloyHeaderEntry.current
@@ -1629,9 +1643,8 @@ private fun AppPatchDetailPage(
 
     GlasmioPageBody(
         contentPadding = bodyPadding,
-        backgroundColor = LocalGlassColors.current.groupedBackground,
+        backgroundColor = if (wallpaper != null) Color.Transparent else LocalGlassColors.current.groupedBackground,
         topBarBlurProgress = edgeProgress,
-        background = if (showsWallpaper) ({ ForkAlloyWallpaper() }) else null,
     ) { padding ->
         PatchEditorContent(
             info = info,
