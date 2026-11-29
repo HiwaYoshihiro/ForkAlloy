@@ -16,7 +16,7 @@ private const val TAG = "[Reel time]"
  * build the extra row is gone.
  *
  * So this swaps the provider instead. The column's own model holds exactly one field of the provider
- * type; replacing it with a literal provider holding "caption\nOct 2, 3:45 PM" renders the timestamp
+ * type; replacing it with a literal provider holding "Oct 2, 3:45 PM · caption" renders the timestamp
  * in the same place with the same typography, because it is the same text either way - and it needs
  * no viewer config, no listener and no extra view node.
  */
@@ -59,7 +59,10 @@ val ShowReelTime = patch(
                         val old = runCatching { render.invoke(field.get(item), resources) as? CharSequence }
                             .getOrNull() ?: continue
                         if (old.isEmpty()) continue
-                        field.set(item, literalCtor.newInstance("$old\n$stamp"))
+                        // The caption row is a single truncated line, so anything appended after
+                        // the caption would be the first thing the ellipsis eats. Leading with the
+                        // stamp is what keeps it readable, and it matches how the feed row does it.
+                        field.set(item, literalCtor.newInstance("$stamp \u00b7 $old"))
                         replaced++
                         break
                     }
