@@ -1,12 +1,14 @@
 package io.github.nexalloy.revanced.facebook.ad
 
 import io.github.nexalloy.morphe.findMethodDirect
+import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.result.ClassData
 import io.github.nexalloy.revanced.facebook.download.DexStream
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Modifier
 
 private const val AFFILIATE_EYEBROW = "AFFILIATE_EYEBROW"
-private const val FLOATING_CARD_PLUGIN =
+internal const val FLOATING_CARD_PLUGIN =
     "com.facebook.feedback.comments.plugins.indicatorpill.organicaffiliatefloatingcta.OrganicAffiliateFloatingCtaPlugin"
 private const val OP_SGET_OBJECT = 0x62
 private const val OP_SPUT_OBJECT = 0x69
@@ -45,15 +47,49 @@ val affiliateFooterIdFingerprint = findMethodDirect {
     lookups.singleOrNull() ?: error("Expected 1 footer id lookup, found ${lookups.size}")
 }
 
-val affiliateCommentCardFingerprint = findMethodDirect {
-    val readers = getClassData(FLOATING_CARD_PLUGIN)?.methods.orEmpty().filter { m ->
-        m.isMethod && Modifier.isStatic(m.modifiers) && m.paramTypeNames.size == 1 && '.' in m.returnTypeName
-    }
-    readers.singleOrNull() ?: error("Expected 1 floating card reader, found ${readers.size}")
+/**
+ * 588 turned the floating-CTA plugins into bare markers: the class now only holds its enum value
+ * and is registered in one switch. So the card is hidden where the registry decides whether the
+ * plugin runs at all, not by nulling a reader that no longer exists.
+ *
+ * The registry tells us the index two ways: a switch from index to plugin class name, and a
+ * boolean gate that switches on the same index. The patch reads the name switch to learn which
+ * index belongs to the affiliate plugin, then turns that index off in the gate.
+ */
+internal val affiliatePluginNameFingerprint = findMethodDirect {
+    findMethod {
+        matcher { usingEqStrings(FLOATING_CARD_PLUGIN); paramTypes("int"); returnType = "java.lang.String" }
+    }.single()
 }
 
-val affiliateCtaFilterFingerprint = findMethodDirect {
+val affiliateCommentCardFingerprint = findMethodDirect {
+    val registry = affiliatePluginNameFingerprint().declaredClassName
+        ?: error("Floating CTA registry has no declaring class")
     findMethod {
-        matcher { name = "filterCtasForCategorySuppression"; paramTypes("java.util.List", "java.util.Set"); returnType = "java.util.List" }
+        matcher {
+            declaredClass(registry)
+            returnType = "boolean"
+            paramCount = 3
+            paramTypes(null, null, "int")
+        }
     }.single()
+}
+
+/**
+ * The comment CTA kinds, found as the enum that lists the shop surfaces.
+ */
+private fun DexKitBridge.ctaKindEnum(): ClassData = findClass {
+    matcher { addMethod { usingEqStrings("AFFILIATE_BANNER", "PRODUCT_TAGGING", "STOREFRONT") } }
+}.single { it.superClass?.name == "java.lang.Enum" }
+
+/**
+ * "Is this CTA suppressed?" 588 replaced the list filter with a per-CTA query: one abstract
+ * declaration on the interface and exactly one implementation. Asking it about a shop CTA is the
+ * same thing the old filter did, and it applies everywhere the CTA would be drawn.
+ */
+val affiliateCtaFilterFingerprint = findMethodDirect {
+    val kind = ctaKindEnum().name
+    findMethod {
+        matcher { paramTypes(kind, "java.lang.String"); returnType = "boolean" }
+    }.single { !Modifier.isAbstract(it.modifiers) }
 }

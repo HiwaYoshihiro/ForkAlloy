@@ -18,15 +18,26 @@ val HideAffiliateLinks = patch(
     layer("fb:affiliate-footer-id") {
         ::affiliateFooterIdFingerprint.hookMethod { after { param -> param.result = null } }
     }
+    // 588 registers the floating CTA plugins in one switch instead of giving each a reader, so the
+    // card is turned off at the gate that decides whether its plugin runs at all.
     layer("fb:affiliate-comment-card") {
-        ::affiliateCommentCardFingerprint.hookMethod { after { param -> param.result = null } }
+        val names = ::affiliatePluginNameFingerprint.method.apply { isAccessible = true }
+        val gate = ::affiliateCommentCardFingerprint.method
+        val index = (0..31).firstOrNull { i ->
+            runCatching { names.invoke(null, i) as? String }.getOrNull() == FLOATING_CARD_PLUGIN
+        } ?: error("affiliate plugin is not in the CTA registry")
+        gate.hookMethod {
+            after { param ->
+                if (param.args.getOrNull(2) == index && param.result == true) param.result = false
+            }
+        }
     }
+    // 588 asks per CTA instead of filtering a list, so answer that question for the shop kinds.
     layer("fb:affiliate-cta-filter") {
         ::affiliateCtaFilterFingerprint.hookMethod {
             after { param ->
-                val shown = (param.result ?: param.args[0]) as? List<*> ?: return@after
-                val kept = shown.filterNot { it is Enum<*> && it.name in SHOP_CTAS }
-                if (kept.size != shown.size) param.result = kept
+                val kind = param.args.firstOrNull() as? Enum<*> ?: return@after
+                if (kind.name in SHOP_CTAS && param.result == false) param.result = true
             }
         }
     }
