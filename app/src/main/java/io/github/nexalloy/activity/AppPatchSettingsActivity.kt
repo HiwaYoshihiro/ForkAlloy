@@ -199,9 +199,7 @@ private fun PatchScreen(
     onAppInfo: () -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    // The host above paints and records the wallpaper; a page that paints its own opaque
-    // background hides it and leaves the glass sampling nothing.
-    val hostBackdrop = io.github.neoruaa.glasmio.glass.LocalGlassBackdrop.current
+    val wallpaper = rememberForkAlloyWallpaper()
     val enabled = patches.count { states[it.name] ?: it.use }
     val subtitle = if (isInstalled) {
         if (patches.isEmpty()) packageName else "$packageName \u00b7 $enabled of ${patches.size} on"
@@ -213,8 +211,7 @@ private fun PatchScreen(
         title = appName,
         subtitle = subtitle,
         modifier = Modifier.fillMaxSize(),
-        backgroundColor = androidx.compose.ui.graphics.Color.Transparent,
-        backdrop = hostBackdrop,
+        backgroundBrush = wallpaper,
         onNavigateBack = onBack,
         actions = {
             GlasmioButton(onClick = onDefaults, size = GlasmioButtonSize.Small) {

@@ -259,10 +259,7 @@ private fun SettingsScreen(
         else -> appsState
     }
     val collapse = rememberGlasmioHeaderCollapse(state)
-    // The host above already paints the wallpaper and records it for sampling. A page that paints
-    // its own opaque background would hide that and leave the glass with nothing to refract, so
-    // this page is transparent and reuses the host's backdrop instead of opening its own.
-    val hostBackdrop = io.github.neoruaa.glasmio.glass.LocalGlassBackdrop.current
+    val wallpaper = rememberForkAlloyWallpaper()
     val titles = listOf(context.getString(R.string.app_name), "Module", "About")
 
     Box(Modifier.fillMaxSize()) {
@@ -274,8 +271,7 @@ private fun SettingsScreen(
                 bottom = BarClearance + 28.dp,
             ),
             topBarBlurProgress = collapse,
-            backgroundColor = androidx.compose.ui.graphics.Color.Transparent,
-            backdrop = hostBackdrop,
+            backgroundBrush = wallpaper,
             modifier = Modifier.fillMaxSize(),
         ) { padding ->
             LazyVerticalGrid(
