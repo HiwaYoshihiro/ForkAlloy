@@ -15,6 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 
 /**
@@ -27,28 +31,39 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
  */
 internal object ForkAlloyWallpaperCache {
     @Volatile
-    private var lightBitmap: ImageBitmap? = null
+    private var light: Cached? = null
 
     @Volatile
-    private var darkBitmap: ImageBitmap? = null
+    private var dark: Cached? = null
 
-    fun get(isDark: Boolean): ImageBitmap {
-        val existing = if (isDark) darkBitmap else lightBitmap
-        if (existing != null) return existing
+    private class Cached(val width: Int, val height: Int, val bitmap: ImageBitmap)
+
+    /**
+     * The wallpaper is drawn behind every page, so it is rasterized at the display's own pixel size
+     * and re-used for as long as that size holds. Rendering it once at screen resolution keeps the
+     * per-frame cost a straight blit instead of a full-screen filtered upscale of a smaller bitmap.
+     */
+    fun get(isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap {
+        val width = widthPx.coerceIn(360, 2160)
+        val height = heightPx.coerceIn(640, 3840)
+        val existing = if (isDark) dark else light
+        if (existing != null && existing.width == width && existing.height == height) {
+            return existing.bitmap
+        }
         return synchronized(this) {
-            val cached = if (isDark) darkBitmap else lightBitmap
-            if (cached != null) return@synchronized cached
-            val generated = renderSilkWallpaper(isDark = isDark)
+            val cached = if (isDark) dark else light
+            if (cached != null && cached.width == width && cached.height == height) {
+                return@synchronized cached.bitmap
+            }
+            val generated = renderSilkWallpaper(isDark = isDark, w = width, h = height)
                 .apply { prepareToDraw() }
                 .asImageBitmap()
-            if (isDark) darkBitmap = generated else lightBitmap = generated
+            if (isDark) dark = Cached(width, height, generated) else light = Cached(width, height, generated)
             generated
         }
     }
 
-    private fun renderSilkWallpaper(isDark: Boolean): Bitmap {
-        val w = 720
-        val h = 1560
+    private fun renderSilkWallpaper(isDark: Boolean, w: Int, h: Int): Bitmap {
         val wf = w.toFloat()
         val hf = h.toFloat()
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -259,12 +274,21 @@ internal object ForkAlloyWallpaperCache {
 internal fun ForkAlloyWallpaper(
     modifier: Modifier = Modifier,
     isDark: Boolean = LocalGlassColors.current.isDark,
+    contentScale: ContentScale = ContentScale.FillBounds,
 ) {
-    val bitmap = remember(isDark) { ForkAlloyWallpaperCache.get(isDark) }
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val widthPx = view.width.takeIf { it > 0 }
+        ?: with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val heightPx = view.height.takeIf { it > 0 }
+        ?: with(density) { LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
+    val bitmap = remember(isDark, widthPx, heightPx) {
+        ForkAlloyWallpaperCache.get(isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+    }
     Image(
         bitmap = bitmap,
         contentDescription = null,
         modifier = Modifier.fillMaxSize().then(modifier),
-        contentScale = ContentScale.Crop,
+        contentScale = contentScale,
     )
 }
