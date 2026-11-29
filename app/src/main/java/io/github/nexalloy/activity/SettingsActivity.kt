@@ -64,7 +64,6 @@ import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
@@ -262,11 +261,7 @@ private fun SettingsScreen(
     val collapse = rememberGlasmioHeaderCollapse(state)
     val titles = listOf(context.getString(R.string.app_name), "Module", "About")
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .navigationSourceHint(state)
-    ) {
+    Box(Modifier.fillMaxSize()) {
         GlasmioPageBody(
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -362,11 +357,6 @@ private fun SettingsScreen(
     }
 }
 
-private fun androidx.compose.ui.Modifier.navigationSourceHint(
-    state: androidx.compose.foundation.lazy.grid.LazyGridState,
-) = this
-
-@Composable
 private fun androidx.compose.foundation.lazy.grid.LazyGridScope.appCatalog(
     service: XposedService?,
     onOpenApp: (AppPatchInfo) -> Unit,
@@ -423,7 +413,6 @@ private fun AppCard(
     }
 }
 
-@Composable
 private fun androidx.compose.foundation.lazy.grid.LazyGridScope.moduleCatalog(
     context: Context,
     buildStamp: String,
@@ -464,7 +453,6 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.moduleCatalog(
     }
 }
 
-@Composable
 private fun androidx.compose.foundation.lazy.grid.LazyGridScope.aboutCatalog(
     context: Context,
     versionLabel: String,
