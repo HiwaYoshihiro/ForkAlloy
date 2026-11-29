@@ -236,11 +236,15 @@ private fun SettingsScreen(
                         val name = remember(info) { info.appName }
                         val pkg = remember(info) { info.packageName }
                         val icon = remember(pkg) { loadAppIcon(context, pkg) }
+                        val initial = remember(name) { name.take(1).uppercase() }
+                        val leading: @Composable () -> Unit = remember(icon, initial) {
+                            if (icon != null) ({ AppIcon(icon) }) else ({ AppIconFallback(initial) })
+                        }
                         val click = remember(info) { { onOpenApp(info) } }
                         GlasmioListRow(
                             title = name,
                             subtitle = pkg,
-                            leading = if (icon != null) ({ AppIcon(icon) }) else null,
+                            leading = leading,
                             showTopSeparator = index > 0,
                             onClick = click,
                         )
@@ -341,6 +345,21 @@ private fun loadAppIcon(context: Context, pkg: String): ImageBitmap? = runCatchi
         }
     }.asImageBitmap()
 }.getOrNull()
+
+/** Rows keep their left edge lined up even for apps that are not installed here. */
+@Composable
+private fun AppIconFallback(initial: String) {
+    val colors = LocalGlassColors.current
+    Box(
+        modifier = Modifier
+            .size(29.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(colors.accent.copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = initial, color = colors.content, fontSize = 14.sp)
+    }
+}
 
 @Composable
 private fun AppIcon(icon: ImageBitmap) {
