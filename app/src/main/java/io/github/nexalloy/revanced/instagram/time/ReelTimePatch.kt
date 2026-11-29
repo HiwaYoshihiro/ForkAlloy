@@ -11,13 +11,14 @@ private const val TAG = "[Reel time]"
  * Adds "posted at" under a reel's caption.
  *
  * The old version appended a component to the caption column. 457 restructured that column: the
- * component list is still assembled in one place, its elements are still there, but the caption is
- * now a *provider* object rather than a string, and the class that builds the extra row no longer
- * exists under a findable name.
+ * component list is still assembled in one place, but the caption is no longer a plain String that
+ * a row could sit next to - it is a provider object that renders itself, and the class that used to
+ * build the extra row is gone.
  *
- * So this swaps the provider instead. The column's own model holds one field of the provider type;
- * replacing it with a literal provider holding "caption\nOct 2, 3:45 PM" renders the timestamp in
- * exactly the same place, with the same typography, because it is the same text either way.
+ * So this swaps the provider instead. The column's own model holds exactly one field of the provider
+ * type; replacing it with a literal provider holding "caption\nOct 2, 3:45 PM" renders the timestamp
+ * in the same place with the same typography, because it is the same text either way - and it needs
+ * no viewer config, no listener and no extra view node.
  */
 val ShowReelTime = patch(
     name = "Show a reel's exact time",
@@ -29,13 +30,16 @@ val ShowReelTime = patch(
     val mediaIndex = column.parameterTypes.indexOfFirst { it.name == "com.instagram.feed.media.Media" }
     check(mediaIndex >= 0) { "reel caption column no longer takes the Media" }
 
-    val render = ::captionTextRendererFingerprint.method
-    val providerType = render.parameterTypes[1]
-    val providerCtor = ::literalTextProviderFingerprint.constructor.apply { isAccessible = true }
+    val literalCtor = ::literalTextProviderFingerprint.constructor.apply { isAccessible = true }
+    val providerType = literalCtor.declaringClass.superclass
+        ?: error("the literal provider has no interface")
+    val render = renderMethod(providerType) ?: error("the caption provider cannot render itself")
     val takenAt = ::mediaTakenAtGetterFingerprint.method.apply { isAccessible = true }
 
     val ctx = appContext
+    val resources = ctx.resources
     val columnClass = column.returnType
+    val providerFields = providerFields(columnClass, providerType)
 
     column.hookMethod {
         after { param ->
@@ -46,26 +50,46 @@ val ShowReelTime = patch(
                 val seconds = takenAt.invoke(media) as? Long ?: return@runCatching
                 if (seconds <= 0) return@runCatching
 
-                val editable = parts as? MutableList<Any?> ?: parts.toMutableList()
+                val stamp = TimeFormat.exact(ctx, seconds * 1000)
                 var replaced = 0
-                for (index in editable.indices) {
-                    val item = editable[index] ?: continue
-                    val field = captionProviderField(item.javaClass, providerType) ?: continue
-                    val old = runCatching { render.invoke(null, ctx, field.get(item)) as? CharSequence }
-                        .getOrNull() ?: continue
-                    if (old.isEmpty()) continue
-
-                    val stamp = TimeFormat.exact(ctx, seconds * 1000)
-                    val merged = "${old}\n$stamp"
-                    field.set(item, providerCtor.newInstance(merged))
-                    replaced++
+                for (item in parts) {
+                    if (item == null) continue
+                    for (field in providerFields) {
+                        if (!field.declaringClass.isInstance(item)) continue
+                        val old = runCatching { render.invoke(field.get(item), resources) as? CharSequence }
+                            .getOrNull() ?: continue
+                        if (old.isEmpty()) continue
+                        field.set(item, literalCtor.newInstance("$old\n$stamp"))
+                        replaced++
+                        break
+                    }
                 }
-                if (editable !== parts) param.result = editable
-
                 if (replaced == 0) {
-                    Logger.printInfo { "$TAG no caption provider on ${columnClass.name}" }
+                    Logger.printInfo { "$TAG no caption provider among ${parts.size} parts" }
                 }
             }.onFailure { Logger.printException({ "$TAG couldn't add the time" }, it) }
         }
     }
+}
+
+/**
+ * Every field of the provider type reachable from the column's model, so the hook does not depend on
+ * which class in the hierarchy happens to hold it after a rebuild.
+ */
+private fun providerFields(column: Class<*>, providerType: Class<*>): List<java.lang.reflect.Field> {
+    val out = ArrayList<java.lang.reflect.Field>()
+    fun scan(type: Class<*>?, depth: Int) {
+        if (type == null || type == Any::class.java || depth > 2) return
+        for (field in type.declaredFields) {
+            if (java.lang.reflect.Modifier.isStatic(field.modifiers)) continue
+            if (field.type.isAssignableFrom(providerType) || providerType.isAssignableFrom(field.type)) {
+                field.isAccessible = true
+                out.add(field)
+            } else if (depth < 2 && field.type.name.startsWith("X.")) {
+                scan(field.type, depth + 1)
+            }
+        }
+    }
+    scan(column, 0)
+    return out
 }
