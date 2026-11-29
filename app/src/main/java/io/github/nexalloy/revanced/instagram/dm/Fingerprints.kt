@@ -194,11 +194,22 @@ internal val voiceAudioInfoMethod = findMethodDirect {
 }
 
 internal val voiceAudioSrcMethod = findMethodDirect {
-    findMethod { matcher { usingEqStrings("audio_src") } }
-        .flatMap { method -> runCatching { method.instructions }.getOrNull().orEmpty().mapNotNull { it.methodRef } }
-        .filter { it.declaredClassName == AUDIO_INFO && it.returnTypeName == STRING && it.paramCount == 0 }
+    // The JSON key is written by whichever method serialises the audio info, and several build
+    // files mention "audio_src". The real getter is the one whose value is stored under it, so
+    // read the string's position and take the invoke that produced the value just before it.
+    val getters = findMethod { matcher { usingEqStrings("audio_src") } }
+        .flatMap { method ->
+            val code = runCatching { method.instructions }.getOrNull().orEmpty()
+            code.indices.mapNotNull { at ->
+                if (code[at].string != "audio_src") return@mapNotNull null
+                code.take(at).lastOrNull { ins ->
+                    val ref = ins.methodRef ?: return@lastOrNull false
+                    ref.declaredClassName == AUDIO_INFO && ref.returnTypeName == STRING && ref.paramCount == 0
+                }?.methodRef
+            }
+        }
         .distinctBy { it.descriptor }
-        .single()
+    getters.singleOrNull() ?: getters.firstOrNull() ?: error("no audio_src getter")
 }
 
 /**
