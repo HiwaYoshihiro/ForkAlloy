@@ -1,109 +1,270 @@
 package io.github.nexalloy.activity
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 
 /**
- * The wallpaper the glass refracts.
+ * High-contrast sculpted silk wallpaper rendered once and cached per appearance.
  *
- * A smooth ramp is not enough: glass bends what is behind it, and a colour that changes slowly
- * across the whole screen has nothing local to bend, so every surface - the floating bar, its
- * selection pill, the cards - reads as a flat shape. The demo never looks like that because its
- * wallpaper has detail everywhere.
- *
- * These are soft colour fields instead, drawn where the surfaces actually sit, so refraction has
- * something to displace. No asset, no decode on the frame thread, and they follow the theme.
+ * Liquid Glass refraction needs crisp, curved specular edges and tonal folds to visibly bend light
+ * along glass contours (especially for Clear and Regular materials). Smooth monochrome blobs look
+ * flat behind glass; these layered satin folds give both light (champagne/ivory/silver) and dark
+ * (obsidian/slate/sapphire-platinum) appearances authentic depth without external image assets.
  */
-private data class Field(val x: Float, val y: Float, val radius: Float, val color: Color)
+internal object ForkAlloyWallpaperCache {
+    @Volatile
+    private var lightBitmap: ImageBitmap? = null
 
-@Composable
-private fun rememberFields(): List<Field> {
-    val colors = LocalGlassColors.current
-    val accent = colors.accent
-    val dark = colors.isDark
-    return remember(accent, dark) {
-        val k = if (dark) 1f else 0.55f
-        listOf(
-            Field(0.10f, 0.08f, 0.90f, accent.mix(Color(0xFF7C5CFF), 0.6f).copy(alpha = 0.60f * k)),
-            Field(0.95f, 0.20f, 0.80f, Color(0xFF3FA9F5).copy(alpha = 0.42f * k)),
-            Field(0.78f, 0.46f, 0.75f, Color(0xFFB04CDE).copy(alpha = 0.38f * k)),
-            Field(0.15f, 0.66f, 0.85f, Color(0xFF2BD9C4).copy(alpha = 0.26f * k)),
-            Field(0.55f, 0.93f, 0.80f, Color(0xFF3FA9F5).copy(alpha = 0.34f * k)),
-            Field(0.92f, 0.86f, 0.60f, accent.mix(Color(0xFF7C5CFF), 0.4f).copy(alpha = 0.34f * k)),
+    @Volatile
+    private var darkBitmap: ImageBitmap? = null
+
+    fun get(isDark: Boolean): ImageBitmap {
+        val existing = if (isDark) darkBitmap else lightBitmap
+        if (existing != null) return existing
+        return synchronized(this) {
+            val cached = if (isDark) darkBitmap else lightBitmap
+            if (cached != null) return@synchronized cached
+            val generated = renderSilkWallpaper(isDark = isDark)
+                .apply { prepareToDraw() }
+                .asImageBitmap()
+            if (isDark) darkBitmap = generated else lightBitmap = generated
+            generated
+        }
+    }
+
+    private fun renderSilkWallpaper(isDark: Boolean): Bitmap {
+        val w = 720
+        val h = 1560
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+
+        // 1. Rich sculptural base gradient
+        paint.shader = if (isDark) {
+            LinearGradient(
+                0f, 0f, wf, hf,
+                intArrayOf(
+                    0xFF1A1E2E.toInt(),
+                    0xFF0E111B.toInt(),
+                    0xFF1E2235.toInt(),
+                    0xFF090B12.toInt(),
+                ),
+                floatArrayOf(0f, 0.34f, 0.68f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        } else {
+            LinearGradient(
+                0f, 0f, wf, hf,
+                intArrayOf(
+                    0xFFD7C8B5.toInt(),
+                    0xFFEBE4DA.toInt(),
+                    0xFFC2B7AA.toInt(),
+                    0xFF8C8994.toInt(),
+                ),
+                floatArrayOf(0f, 0.32f, 0.66f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, wf, hf, paint)
+
+        // 2. Sculpted upper-left luminous swell (provides rich warm/cool contrast under top cards)
+        paint.shader = RadialGradient(
+            wf * 0.16f, hf * 0.18f, wf * 0.95f,
+            if (isDark) {
+                intArrayOf(0xFF474E72.toInt(), 0x88242A44.toInt(), 0x00000000)
+            } else {
+                intArrayOf(0xFFFFF6E8.toInt(), 0xCCE8DAC6.toInt(), 0x00FFFFFF)
+            },
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
         )
+        canvas.drawRect(0f, 0f, wf, hf, paint)
+
+        // 3. Sweeping sculpted silk ribbon 1 (upper diagonal crest)
+        val ribbon1 = Path().apply {
+            moveTo(-wf * 0.15f, hf * 0.38f)
+            cubicTo(wf * 0.25f, hf * 0.24f, wf * 0.58f, hf * 0.02f, wf * 1.15f, hf * 0.12f)
+            lineTo(wf * 1.15f, hf * 0.46f)
+            cubicTo(wf * 0.62f, hf * 0.36f, wf * 0.28f, hf * 0.50f, -wf * 0.15f, hf * 0.60f)
+            close()
+        }
+        paint.shader = LinearGradient(
+            0f, hf * 0.08f, wf, hf * 0.54f,
+            if (isDark) {
+                intArrayOf(
+                    0xFF393E5C.toInt(),
+                    0xFF121521.toInt(),
+                    0xFF565E86.toInt(),
+                    0xFF171B2A.toInt(),
+                )
+            } else {
+                intArrayOf(
+                    0xFFF8F1E7.toInt(),
+                    0xFFAE9C89.toInt(),
+                    0xFFFFFBF4.toInt(),
+                    0xFF776B62.toInt(),
+                )
+            },
+            floatArrayOf(0f, 0.36f, 0.64f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawPath(ribbon1, paint)
+
+        // 4. Sweeping silk fold 2 (central S-curve — sits right under Regular/Clear cards!)
+        val ribbon2 = Path().apply {
+            moveTo(-wf * 0.12f, hf * 0.42f)
+            cubicTo(wf * 0.32f, hf * 0.38f, wf * 0.68f, hf * 0.56f, wf * 1.15f, hf * 0.44f)
+            lineTo(wf * 1.15f, hf * 0.78f)
+            cubicTo(wf * 0.72f, hf * 0.88f, wf * 0.30f, hf * 0.66f, -wf * 0.12f, hf * 0.72f)
+            close()
+        }
+        paint.shader = LinearGradient(
+            0f, hf * 0.38f, wf * 0.85f, hf * 0.80f,
+            if (isDark) {
+                intArrayOf(
+                    0xFF141826.toInt(),
+                    0xFF454D70.toInt(),
+                    0xFF1B1F30.toInt(),
+                    0xFF6A739C.toInt(),
+                    0xFF0E111A.toInt(),
+                )
+            } else {
+                intArrayOf(
+                    0xFF8A7A6B.toInt(),
+                    0xFFF5EFE6.toInt(),
+                    0xFFB4A89B.toInt(),
+                    0xFFFFFBF5.toInt(),
+                    0xFF6B6A75.toInt(),
+                )
+            },
+            floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawPath(ribbon2, paint)
+
+        // 5. Lower sculptural wave (sits behind bottom controls and floating bar)
+        val ribbon3 = Path().apply {
+            moveTo(-wf * 0.10f, hf * 0.74f)
+            cubicTo(wf * 0.38f, hf * 0.64f, wf * 0.62f, hf * 0.90f, wf * 1.15f, hf * 0.76f)
+            lineTo(wf * 1.15f, hf * 1.10f)
+            lineTo(-wf * 0.10f, hf * 1.10f)
+            close()
+        }
+        paint.shader = LinearGradient(
+            0f, hf * 0.68f, wf, hf * 1.05f,
+            if (isDark) {
+                intArrayOf(
+                    0xFF2B3149.toInt(),
+                    0xFF0D1018.toInt(),
+                    0xFF3E4566.toInt(),
+                    0xFF131623.toInt(),
+                )
+            } else {
+                intArrayOf(
+                    0xFFE5DDD3.toInt(),
+                    0xFF5D5F6D.toInt(),
+                    0xFFABA9B4.toInt(),
+                    0xFF7B7D8B.toInt(),
+                )
+            },
+            floatArrayOf(0f, 0.38f, 0.74f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawPath(ribbon3, paint)
+
+        // 6. Crisp specular ridge highlights along each silk fold (gives glass refraction sharp bands)
+        val ridgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        fun drawRidge(path: Path, widthPx: Float, color: Int) {
+            ridgePaint.strokeWidth = widthPx
+            ridgePaint.color = color
+            canvas.drawPath(path, ridgePaint)
+        }
+
+        val ridgeA = Path().apply {
+            moveTo(-wf * 0.10f, hf * 0.39f)
+            cubicTo(wf * 0.26f, hf * 0.25f, wf * 0.60f, hf * 0.04f, wf * 1.12f, hf * 0.14f)
+        }
+        val ridgeB = Path().apply {
+            moveTo(-wf * 0.10f, hf * 0.43f)
+            cubicTo(wf * 0.33f, hf * 0.39f, wf * 0.68f, hf * 0.57f, wf * 1.12f, hf * 0.45f)
+        }
+        val ridgeC = Path().apply {
+            moveTo(-wf * 0.10f, hf * 0.73f)
+            cubicTo(wf * 0.38f, hf * 0.63f, wf * 0.62f, hf * 0.89f, wf * 1.12f, hf * 0.75f)
+        }
+
+        if (isDark) {
+            drawRidge(ridgeA, 34f, 0x26A8B8FF)
+            drawRidge(ridgeA, 10f, 0x55DCE6FF)
+            drawRidge(ridgeA, 3.5f, 0xAAFFFFFF.toInt())
+
+            drawRidge(ridgeB, 42f, 0x2899A9F0)
+            drawRidge(ridgeB, 12f, 0x5AD0DCFF)
+            drawRidge(ridgeB, 4f, 0xBBFFFFFF.toInt())
+
+            drawRidge(ridgeC, 36f, 0x22899CE8)
+            drawRidge(ridgeC, 10f, 0x48C5D4FF)
+            drawRidge(ridgeC, 3f, 0x99EEF4FF.toInt())
+        } else {
+            drawRidge(ridgeA, 38f, 0x44FFFFFF)
+            drawRidge(ridgeA, 12f, 0x88FFFDF9.toInt())
+            drawRidge(ridgeA, 4f, 0xDDFFFFFF.toInt())
+
+            drawRidge(ridgeB, 44f, 0x38FFFFFF)
+            drawRidge(ridgeB, 14f, 0x85FFFBF2.toInt())
+            drawRidge(ridgeB, 4.5f, 0xEEFFFFFF.toInt())
+
+            drawRidge(ridgeC, 34f, 0x30FFFFFF)
+            drawRidge(ridgeC, 10f, 0x70FFFFFF)
+            drawRidge(ridgeC, 3.5f, 0xCCFFFFFF.toInt())
+        }
+
+        // 7. Subtle shadow crease tucked just under each ridge for crisp depth contrast
+        val shadowA = Path().apply {
+            moveTo(-wf * 0.10f, hf * 0.405f)
+            cubicTo(wf * 0.26f, hf * 0.265f, wf * 0.60f, hf * 0.055f, wf * 1.12f, hf * 0.155f)
+        }
+        val shadowB = Path().apply {
+            moveTo(-wf * 0.10f, hf * 0.445f)
+            cubicTo(wf * 0.33f, hf * 0.405f, wf * 0.68f, hf * 0.585f, wf * 1.12f, hf * 0.465f)
+        }
+        drawRidge(shadowA, 22f, if (isDark) 0x55000000 else 0x28403224)
+        drawRidge(shadowB, 26f, if (isDark) 0x60000000 else 0x2A3B2E22)
+
+        return bitmap
     }
 }
 
-/** Fills a scope with the base colour plus the fields above. */
 @Composable
-internal fun WallpaperFill(modifier: Modifier = Modifier.fillMaxSize()) {
-    val base = LocalGlassColors.current.groupedBackground
-    val fields = rememberFields()
-    Box(
-        modifier.drawBehind {
-            drawRect(base)
-            val unit = minOf(size.width, size.height)
-            for (field in fields) {
-                val center = Offset(field.x * size.width, field.y * size.height)
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(field.color, Color.Transparent),
-                        center = center,
-                        radius = field.radius * unit,
-                    ),
-                    size = size,
-                )
-            }
-        }
-    )
-}
-
-/**
- * Hosts content above the wallpaper, and records that wallpaper for the glass to sample.
- *
- * `GlasmioBackdropHost` draws [content] as the sampled layer and everything above it as the
- * overlay, so sheets, cards and the floating bar refract the gradient instead of an empty
- * backdrop. Without the sample they render opaque black, which is what a plain provider produced.
- */
-@Composable
-internal fun GlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    GlasmioBackdropHost(
-        modifier = Modifier.fillMaxSize(),
-        sampledContent = { WallpaperFill() },
-        overlayContent = { content() },
-    )
-}
-
-private fun Color.alpha(value: Float): Color = copy(alpha = value.coerceIn(0f, 1f))
-
-/** Linear blend toward [other]; pulls the accent into the wallpaper range. */
-private fun Color.mix(other: Color, amount: Float): Color {
-    val t = amount.coerceIn(0f, 1f)
-    return Color(
-        red = red * (1 - t) + other.red * t,
-        green = green * (1 - t) + other.green * t,
-        blue = blue * (1 - t) + other.blue * t,
-        alpha = 1f,
-    )
-}
-
-/** Source-over composite of a translucent tint onto an opaque base. */
-private fun over(tint: Color, base: Color): Color {
-    val a = tint.alpha
-    return Color(
-        red = tint.red * a + base.red * (1 - a),
-        green = tint.green * a + base.green * (1 - a),
-        blue = tint.blue * a + base.blue * (1 - a),
-        alpha = 1f,
+internal fun ForkAlloyWallpaper(
+    modifier: Modifier = Modifier,
+    isDark: Boolean = LocalGlassColors.current.isDark,
+) {
+    val bitmap = remember(isDark) { ForkAlloyWallpaperCache.get(isDark) }
+    Image(
+        bitmap = bitmap,
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize().then(modifier),
+        contentScale = ContentScale.Crop,
     )
 }

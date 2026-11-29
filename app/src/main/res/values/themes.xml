@@ -25,15 +25,17 @@
         <item name="android:listDivider">@null</item>
     </style>
 
-    <!-- Compose/Glasmio settings surface: no action bar, transparent system chrome so the
-         Liquid Glass backdrop shows through. Glasmio requires API 31, which is now minSdk. -->
-    <style name="GlasmioSettingsTheme" parent="android:Theme.DeviceDefault.DayNight">
+    <!-- Compose/Glasmio settings surface: opaque iOS grouped canvas prevents flashing during
+         IME resize/window transitions, while edge-to-edge draws behind transparent system bars. -->
+    <style name="GlasmioSettingsTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#0088FF</item>
+        <item name="android:windowBackground">#F2F2F7</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="p">true</item>
     </style>
 
 </resources>

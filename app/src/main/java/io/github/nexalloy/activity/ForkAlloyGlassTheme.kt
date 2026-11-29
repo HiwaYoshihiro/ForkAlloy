@@ -11,32 +11,37 @@ import io.github.neoruaa.glasmio.core.GlassDimensions
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import io.github.neoruaa.glasmio.core.glasmioTypography
+import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
+import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
 
 /**
- * [GlasmioTheme]'s parameters all have defaults that are **evaluated on every call**, and none
- * of them are remembered:
- *
- * ```
- * colorScheme = remember(isDark) { glasmioColorScheme(isDark) },   // this one is
- * typography  = glasmioTypography(),                               // this one is not
- * colors      = defaultGlassColors(isDark, colorScheme.primary),   // nor this
- * appearance  = GlassAppearance(), dimensions = GlassDimensions(), // nor these
- * shapes      = GlasmioShapes(), spacing  = GlasmioSpacing(),
- * ```
- *
- * Because those defaults allocate new instances each time, the theme's own parameters are never
- * equal across recompositions and Compose cannot skip the subtree. On a 120 Hz panel that showed
- * up as ~10 ms of UI-thread work per frame against an 8.3 ms budget.
- *
- * Building the values once here and passing them in explicitly fixes the skipping. Everything is
- * keyed on `isDark` only, so a theme change still rebuilds and nothing else does.
+ * Refines a few Material vector fallbacks when no Apple SF Symbols font is bundled:
+ * - `square.3.layers.3d` (`SfSymbol.Layers`) maps to stacked Layers instead of a plain square.
+ * - `chevron.forward` / `chevron.backward` map to crisp iOS chevrons (`>` / `<`) instead of arrows.
+ */
+private val ForkAlloyIconResolver = GlasmioIconResolver { systemName ->
+    when {
+        systemName.startsWith("square.3.layers") || systemName.startsWith("square.2.layers") ->
+            MaterialGlasmioIconResolver.resolve("square.stack.3d.up")
+        systemName.startsWith("chevron.forward") ->
+            MaterialGlasmioIconResolver.resolve("chevron.right")
+        systemName.startsWith("chevron.backward") ->
+            MaterialGlasmioIconResolver.resolve("chevron.left")
+        else -> MaterialGlasmioIconResolver.resolve(systemName)
+    }
+}
+
+/**
+ * Memoizes every default theme token so Compose can skip unchanged subtrees cleanly while still
+ * reacting immediately when light/dark mode or [GlassAppearance] changes.
  */
 @Composable
 internal fun ForkAlloyGlassTheme(
+    isDark: Boolean = isSystemInDarkTheme(),
     appearance: GlassAppearance = remember { GlassAppearance() },
     content: @Composable () -> Unit,
 ) {
-    val isDark = isSystemInDarkTheme()
     val colorScheme = remember(isDark) { glasmioColorScheme(isDark) }
     val typography = remember { glasmioTypography() }
     val colors = remember(isDark, colorScheme) { defaultGlassColors(isDark, colorScheme.primary) }
@@ -44,15 +49,17 @@ internal fun ForkAlloyGlassTheme(
     val shapes = remember { GlasmioShapes() }
     val spacing = remember { GlasmioSpacing() }
 
-    GlasmioTheme(
-        isDark = isDark,
-        colorScheme = colorScheme,
-        typography = typography,
-        colors = colors,
-        appearance = appearance,
-        dimensions = dimensions,
-        shapes = shapes,
-        spacing = spacing,
-        content = content,
-    )
+    GlasmioIconProvider(resolver = ForkAlloyIconResolver) {
+        GlasmioTheme(
+            isDark = isDark,
+            colorScheme = colorScheme,
+            typography = typography,
+            colors = colors,
+            appearance = appearance,
+            dimensions = dimensions,
+            shapes = shapes,
+            spacing = spacing,
+            content = content,
+        )
+    }
 }

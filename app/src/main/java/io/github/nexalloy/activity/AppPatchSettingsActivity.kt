@@ -1,56 +1,47 @@
-@file:Suppress("DEPRECATION")
-
 package io.github.nexalloy.activity
 
-import android.content.Intent
-import android.content.SharedPreferences
-import android.net.Uri
+import android.content.res.Configuration
 import android.os.Bundle
-import android.os.Vibrator
-import android.os.VibratorManager
-import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.core.view.WindowCompat
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
-import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
-import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
-import io.github.nexalloy.AppPatchInfo
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedPage
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.nexalloy.appPatchConfigurations
-import java.util.Locale
 
 /**
- * Per-app patch selection, on Glasmio.
- *
- * The previous screen was a PreferenceFragment that rebuilt its whole PreferenceScreen on
- * every service callback. This keeps the same data contract — patch name is the preference
- * key, the default comes from `Patch.use`, writes go straight to the remote store for the
- * target package — but holds the values in a snapshot map so a toggle repaints one cell
- * instead of the entire list.
+ * Standalone entry point for per-app patch settings (kept for deep links & intent compatibility).
+ * Hosts the shared [PatchEditorContent] with Glasmio's pinned glass header, morphing menu,
+ * and details bottom sheet.
  */
 class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
@@ -58,57 +49,130 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         const val ARGUMENT_APP_NAME = "app_name_key"
     }
 
-    private var info by mutableStateOf<AppPatchInfo?>(null)
-    private var remotePrefs by mutableStateOf<SharedPreferences?>(null)
-    private var isInstalled by mutableStateOf(false)
-    private var reduceTransparency by mutableStateOf(false)
-    private val states = mutableStateMapOf<String, Boolean>()
-
-    private val vibrator: Vibrator?
-        get() = (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+    private var service by mutableStateOf<XposedService?>(null)
+    private var uiPrefs by mutableStateOf(ForkAlloyUiPreferences())
+    private var appDarkAppearance: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val loadedPrefs = GlassPrefs.load(this)
+        uiPrefs = loadedPrefs
+        val systemDarkInitial =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        appDarkAppearance = loadedPrefs.resolveDark(systemDarkInitial)
+        configureGlassDynamicRange(window, loadedPrefs.hdrOutput)
+
+        val systemBarStyle = SystemBarStyle.auto(
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+        ) { res ->
+            appDarkAppearance ?: (
+                (res.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            )
+        }
+        enableEdgeToEdge(statusBarStyle = systemBarStyle, navigationBarStyle = systemBarStyle)
 
         val appName = intent.getStringExtra(ARGUMENT_APP_NAME)
-        info = appPatchConfigurations.find { it.appName == appName }
-        isInstalled = info?.let {
-            runCatching { packageManager.getPackageInfo(it.packageName, 0) }.isSuccess
-        } ?: false
+        val info = appPatchConfigurations.find { it.appName == appName }
+        if (info == null) {
+            finish()
+            return
+        }
 
         setContent {
-            ForkAlloyGlassTheme(
-                appearance = remember(reduceTransparency) {
-                    GlassAppearance(reduceTransparency = reduceTransparency)
-                },
-            ) {
-                val backdrop = rememberLayerBackdrop()
-                // Filtering and sorting 27 patches on every recomposition kept the whole screen
-                // from being skipped. The list only depends on which app this is.
-                val patches = remember(info) { visiblePatches() }
-                val title = remember(info) { info?.appName ?: (appName ?: "Unknown") }
-                val pkg = remember(info) { info?.packageName ?: "" }
-                val onBack = remember { { finish() } }
-                val onToggle = remember { { name: String, on: Boolean -> setPatch(name, on) } }
-                val onDefaults = remember { { restoreDefaults() } }
-                val onNone = remember { { setAll(false) } }
-                val onAppInfo = remember { { openAppInfo() } }
-                GlasmioBackdropProvider(backdrop) {
-                    GlassBackdrop {
-                        PatchScreen(
-                            appName = title,
-                            packageName = pkg,
-                            patches = patches,
-                            states = states,
-                            isInstalled = isInstalled,
-                            onBack = onBack,
-                            onToggle = onToggle,
-                            onDefaults = onDefaults,
-                            onNone = onNone,
-                            onAppInfo = onAppInfo,
+            val isDark = uiPrefs.resolveDark(isSystemInDarkTheme())
+            SideEffect {
+                appDarkAppearance = isDark
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !isDark
+                    isAppearanceLightNavigationBars = !isDark
+                }
+            }
+
+            val appearance = remember(uiPrefs.reduceTransparency, uiPrefs.adaptiveGlass) {
+                GlassAppearance(
+                    reduceTransparency = uiPrefs.reduceTransparency,
+                    adaptiveColorScheme = uiPrefs.adaptiveGlass,
+                )
+            }
+
+            ForkAlloyGlassTheme(isDark = isDark, appearance = appearance) {
+                val listState = rememberLazyListState()
+                val collapseState = rememberGlasmioHeaderCollapseState(listState)
+                val edgeProgress = rememberGlasmioHeaderScrollEdge(listState)
+                var showDetailsSheet by rememberSaveable { mutableStateOf(false) }
+                var menuExpanded by remember { mutableStateOf(false) }
+                val menuAnchor = rememberGlasmioMenuAnchorState()
+
+                val pageBody: @Composable (
+                    wallpaper: io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop?,
+                ) -> Unit = { wallpaper ->
+                    GlasmioPinnedPage(
+                        title = info.appName,
+                        modifier = Modifier.fillMaxSize(),
+                        onNavigateBack = { finish() },
+                        collapseProgress = collapseState.value,
+                        topBarBlurProgress = edgeProgress,
+                        background = wallpaper?.let { source ->
+                            { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(source.graphicsLayer) }) }
+                        },
+                        actions = {
+                            GlasmioIconButton(onClick = { showDetailsSheet = true }) {
+                                SfIcon("info.circle", "App Details")
+                            }
+                            GlasmioIconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.glasmioMenuAnchor(menuAnchor, onOpenMenu = { menuExpanded = true }),
+                            ) {
+                                SfIcon("ellipsis", "Patch Actions")
+                            }
+                        },
+                    ) { padding ->
+                        PatchEditorContent(
+                            info = info,
+                            service = service,
+                            surfaceStyle = uiPrefs.surfaceStyle,
+                            listState = listState,
+                            contentPadding = padding,
+                            collapseProgress = collapseState,
+                            showDetailsSheet = showDetailsSheet,
+                            onShowDetailsSheetChange = { showDetailsSheet = it },
+                            menuExpanded = menuExpanded,
+                            onMenuExpandedChange = { menuExpanded = it },
+                            menuAnchor = menuAnchor,
                         )
                     }
+                }
+
+                if (uiPrefs.surfaceStyle.usesWallpaper) {
+                    GlasmioBackdropHost(
+                        modifier = Modifier.fillMaxSize(),
+                        sampledContentClipped = true,
+                        sampledContent = { source ->
+                            ForkAlloyWallpaper(
+                                Modifier
+                                    .drawWithContent {
+                                        if (drawContext.graphicsLayer === source.graphicsLayer) drawContent()
+                                    }
+                                    .graphicsLayer(),
+                            )
+                        },
+                        overlayContent = { source ->
+                            CompositionLocalProvider(LocalBlurBackdrop provides source) {
+                                pageBody(source)
+                            }
+                        },
+                    )
+                } else {
+                    GlasmioBackdropHost(
+                        sampledColor = LocalGlassColors.current.groupedBackground,
+                        modifier = Modifier.fillMaxSize(),
+                        overlayContent = { source ->
+                            CompositionLocalProvider(LocalBlurBackdrop provides source) {
+                                pageBody(null)
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -116,199 +180,16 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
 
     override fun onStart() {
         super.onStart()
-        reduceTransparency = GlassPrefs.reduceTransparency(this)
+        uiPrefs = GlassPrefs.load(this)
         SettingApplication.addServiceStateListener(this, true)
     }
 
     override fun onStop() {
-        super.onStop()
         SettingApplication.removeServiceStateListener(this)
+        super.onStop()
     }
 
     override fun onServiceStateChanged(service: XposedService?) {
-        if (service == null) return
-        val target = info ?: return
-        runOnUiThread {
-            runCatching {
-                val prefs = service.getRemotePreferences(target.packageName)
-                service.apiVersion
-                remotePrefs = prefs
-                states.clear()
-                visiblePatches().forEach { patch ->
-                    states[patch.name] = prefs.getBoolean(patch.name, patch.use)
-                }
-            }
-        }
-    }
-
-    /** Hidden patches are internal plumbing; the old screen skipped them too. */
-    private fun visiblePatches() = info?.patches
-        ?.filterNot { it.name.isBlank() || it.name.startsWith("<") }
-        ?.sortedBy { it.name.lowercase(Locale.ROOT) }
-        .orEmpty()
-
-    private fun setPatch(name: String, enabled: Boolean) {
-        states[name] = enabled
-        remotePrefs?.edit()?.putBoolean(name, enabled)?.apply()
-        if (vibrator?.hasVibrator() == true) vibrator?.vibrate(50)
-    }
-
-    private fun setAll(enabled: Boolean) {
-        val prefs = remotePrefs ?: return
-        val editor = prefs.edit()
-        visiblePatches().forEach { patch ->
-            states[patch.name] = enabled
-            editor.putBoolean(patch.name, enabled)
-        }
-        editor.apply()
-        if (vibrator?.hasVibrator() == true) vibrator?.vibrate(50)
-    }
-
-    private fun restoreDefaults() {
-        val prefs = remotePrefs ?: return
-        val editor = prefs.edit()
-        visiblePatches().forEach { patch ->
-            states[patch.name] = patch.use
-            editor.putBoolean(patch.name, patch.use)
-        }
-        editor.apply()
-        if (vibrator?.hasVibrator() == true) vibrator?.vibrate(50)
-    }
-
-    private fun openAppInfo() {
-        val target = info ?: return
-        startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                .setData(Uri.parse("package:${target.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-}
-
-@Composable
-private fun PatchScreen(
-    appName: String,
-    packageName: String,
-    patches: List<io.github.nexalloy.Patch>,
-    states: Map<String, Boolean>,
-    isInstalled: Boolean,
-    onBack: () -> Unit,
-    onToggle: (String, Boolean) -> Unit,
-    onDefaults: () -> Unit,
-    onNone: () -> Unit,
-    onAppInfo: () -> Unit,
-) {
-    val colors = LocalGlassColors.current
-    val enabled = patches.count { states[it.name] ?: it.use }
-    val subtitle = if (isInstalled) {
-        if (patches.isEmpty()) packageName else "$packageName \u00b7 $enabled of ${patches.size} on"
-    } else {
-        "$packageName \u2014 not installed"
-    }
-
-    GlasmioPinnedListPage(
-        title = appName,
-        subtitle = subtitle,
-        modifier = Modifier.fillMaxSize(),
-        onNavigateBack = onBack,
-        actions = {
-            GlasmioButton(onClick = onDefaults, size = GlasmioButtonSize.Small) {
-                Text("Default", fontSize = 13.sp)
-            }
-            GlasmioButton(onClick = onNone, size = GlasmioButtonSize.Small) {
-                Text("None", fontSize = 13.sp)
-            }
-        },
-    ) {
-        if (patches.isEmpty()) {
-            item {
-                GlasmioGroupedList {
-                    GlasmioSwitchPreference(
-                        title = { Text("Waiting for LSPosed") },
-                        description = "Open the module once in LSPosed, then come back.",
-                        checked = false,
-                        onCheckedChange = {},
-                        isEnabled = false,
-                    )
-                }
-            }
-        } else {
-            item { GlasmioSectionTitle("Patches") }
-            item {
-                GlasmioGroupedList {
-                    patches.forEachIndexed { index, patch ->
-                        // Every slot is a composable lambda; building them inline handed Compose new
-                        // instances each composition, so no row could ever be skipped. Pinning every
-                        // lambda to the values it closes over is what lets rows skip.
-                        val checked = states[patch.name] ?: patch.use
-                        val description = patch.description.takeIf { it.isNotBlank() }
-
-                        val titleText = remember(patch.name) { patch.name }
-                        val title: @Composable () -> Unit = remember(titleText) {
-                            { Text(titleText) }
-                        }
-                        val secondary = colors.secondaryContent
-                        val body: (@Composable () -> Unit)? = remember(description, secondary) {
-                            description?.let { text ->
-                                @Composable {
-                                    Text(
-                                        text = text,
-                                        color = secondary,
-                                        fontSize = 13.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        val toggle: @Composable () -> Unit = remember(patch.name, checked) {
-                            {
-                                GlasmioSwitch(
-                                    checked = checked,
-                                    onCheckedChange = { onToggle(patch.name, it) },
-                                )
-                            }
-                        }
-                        val click = remember(patch.name, checked) {
-                            { onToggle(patch.name, !checked) }
-                        }
-
-                        GlasmioPreferenceEntry(
-                            title = title,
-                            showTopSeparator = index > 0,
-                            content = body,
-                            trailingContent = toggle,
-                            onClick = click,
-                        )
-                    }
-                }
-            }
-
-            if (isInstalled) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GlasmioButton(onClick = onAppInfo, size = GlasmioButtonSize.Small) {
-                            Text("Open app info", fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-
-            item {
-                GlasmioSectionTitle("After changing")
-            }
-            item {
-                GlasmioGroupedList {
-                    GlasmioPreferenceEntry(
-                        title = { Text("Force stop the app to apply changes") },
-                        showTopSeparator = false,
-                        isEnabled = false,
-                    )
-                }
-            }
-        }
+        runOnUiThread { this.service = service }
     }
 }
