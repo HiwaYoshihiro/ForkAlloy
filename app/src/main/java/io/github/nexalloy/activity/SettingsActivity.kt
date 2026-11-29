@@ -19,39 +19,63 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
-import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapse
+import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.R
@@ -59,29 +83,38 @@ import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
 import kotlin.system.exitProcess
 
+private const val TAB_APPS = 0
+private const val TAB_MODULE = 1
+private const val TAB_ABOUT = 2
+
+/** Height the floating bar occupies, so page content can scroll clear of it. */
+private val BarClearance = 84.dp
+
 /**
  * Module settings.
  *
- * The shell is Glasmio's pinned page - collapsing large title, a toolbar whose material stays
- * continuous while the list scrolls under it, and rows carrying the target app's own icon.
- * Same registry, same remote preference store, same per-app editor.
+ * Laid out the way Glasmio's own catalog is: one large title that collapses on scroll, a two
+ * column grid of cards, and a floating navigation bar that morphs as the content moves. The card is
+ * the unit of the screen - one per target app, carrying that app's real icon - because a list of
+ * sixteen apps reads faster as a grid than as rows.
+ *
+ * Same registry, same remote preference store, same per-app editor as before.
  */
 class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
     private var service by mutableStateOf<XposedService?>(null)
 
     /**
-     * `getComponentEnabledSetting` is an IPC round trip to system_server. Reading it from inside
-     * the composition meant one binder call per recomposition, on the frame's UI thread - the
-     * single biggest cost in this screen. Cached here and refreshed on start instead.
+     * `getComponentEnabledSetting` is an IPC round trip to system_server. Reading it from inside the
+     * composition meant one binder call per recomposition, on the frame's UI thread - the single
+     * biggest cost in this screen. Cached here and refreshed on start instead.
      */
     private var iconHidden by mutableStateOf(false)
 
     /**
      * Glass costs about 7 ms of UI thread per scrolling frame: every surface re-samples and
-     * re-blurs the backdrop. On a 120 Hz panel the budget is 8.3 ms, so the list cannot hold the
-     * top refresh rate. This switch is the escape hatch - GlassAppearance drops the backdrop
-     * entirely and the surfaces become flat, for roughly the cost of a normal list.
+     * re-blurs the backdrop. On a 120 Hz panel the budget is 8.3 ms. This switch is the escape
+     * hatch - GlassAppearance drops the backdrop entirely and the surfaces become flat.
      */
     private var reduceTransparency by mutableStateOf(false)
 
@@ -95,11 +128,14 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                     GlassAppearance(reduceTransparency = reduceTransparency)
                 },
             ) {
-                // Grouped cells and switches sample the backdrop behind them; without a host
-                // they throw IllegalStateException at measure time.
+                // Cards and switches sample the backdrop behind them; without a host they throw
+                // IllegalStateException at measure time.
                 val backdrop = rememberLayerBackdrop()
                 val versionLabel = remember {
                     "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})"
+                }
+                val buildStamp = remember {
+                    "Build date: " + DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000)
                 }
                 val onReduceTransparency = remember {
                     { v: Boolean ->
@@ -131,6 +167,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                         SettingsScreen(
                             service = service,
                             versionLabel = versionLabel,
+                            buildStamp = buildStamp,
                             isIconHidden = iconHidden,
                             onHideIconChange = onHideIcon,
                             reduceTransparency = reduceTransparency,
@@ -197,6 +234,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 private fun SettingsScreen(
     service: XposedService?,
     versionLabel: String,
+    buildStamp: String,
     isIconHidden: Boolean,
     onHideIconChange: (Boolean) -> Unit,
     reduceTransparency: Boolean,
@@ -206,134 +244,278 @@ private fun SettingsScreen(
     onOpenUrl: (String) -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    val wallpaper = rememberForkAlloyWallpaper()
     val context = LocalContext.current
-    val buildStamp = remember {
-        "Build date: " + DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000)
+    var tab by rememberSaveable { mutableIntStateOf(TAB_APPS) }
+
+    // The bar never collapses here: three tabs and a short page do not need the compact state, and
+    // a constant progress keeps the bar out of the frame budget while the grid scrolls.
+    val barProgress = remember { mutableFloatStateOf(0f) }
+
+    val appsState = rememberLazyGridState()
+    val moduleState = rememberLazyGridState()
+    val aboutState = rememberLazyGridState()
+    val state = when (tab) {
+        TAB_MODULE -> moduleState
+        TAB_ABOUT -> aboutState
+        else -> appsState
     }
+    val collapse = rememberGlasmioHeaderCollapse(state)
+    val titles = listOf(context.getString(R.string.app_name), "Module", "About")
 
-    GlasmioPinnedListPage(
-        title = "ForkAlloy",
-        subtitle = versionLabel,
-        modifier = Modifier.fillMaxSize(),
-        backgroundBrush = wallpaper,
+    Box(
+        Modifier
+            .fillMaxSize()
+            .navigationSourceHint(state)
     ) {
-        item { GlasmioSectionTitle("Supported apps") }
-
-        if (service == null) {
-            item {
-                GlasmioGroupedList {
-                    GlasmioPreferenceEntry(
-                        title = { Text(context.getString(R.string.module_not_activated_summary)) },
-                        description = "Enable the module in LSPosed, then reopen this screen.",
+        GlasmioPageBody(
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 56.dp,
+                end = 16.dp,
+                bottom = BarClearance + 28.dp,
+            ),
+            topBarBlurProgress = collapse,
+            modifier = Modifier.fillMaxSize(),
+        ) { padding ->
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(150.dp),
+                state = state,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                    top = padding.calculateTopPadding(),
+                    end = padding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                    bottom = padding.calculateBottomPadding(),
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                    LargeTitle(titles[tab], collapse)
+                }
+                item(key = "subtitle", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = when (tab) {
+                            TAB_MODULE -> "Behaviour that applies to every patched app"
+                            TAB_ABOUT -> versionLabel
+                            else -> if (service == null) "Service not connected"
+                            else "${appPatchConfigurations.size} apps \u00b7 $versionLabel"
+                        },
+                        style = IosTypography.subheadline,
+                        color = colors.secondaryContent,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
-            }
-        } else {
-            item {
-                GlasmioGroupedList {
-                    appPatchConfigurations.forEachIndexed { index, info ->
-                        // Pinned to the app so scrolling does not hand Glasmio new lambdas and
-                        // force every visible row to recompose.
-                        val name = remember(info) { info.appName }
-                        val pkg = remember(info) { info.packageName }
-                        val icon = remember(pkg) { loadAppIcon(context, pkg) }
-                        val initial = remember(name) { name.take(1).uppercase() }
-                        val leading: @Composable () -> Unit = remember(icon, initial) {
-                            if (icon != null) ({ AppIcon(icon) }) else ({ AppIconFallback(initial) })
-                        }
-                        val click = remember(info) { { onOpenApp(info) } }
-                        GlasmioListRow(
-                            title = name,
-                            subtitle = pkg,
-                            leading = leading,
-                            showTopSeparator = index > 0,
-                            onClick = click,
+
+                when (tab) {
+                    TAB_APPS -> appCatalog(service, onOpenApp, context)
+                    TAB_MODULE -> moduleCatalog(
+                        context, buildStamp, isIconHidden, onHideIconChange,
+                        reduceTransparency, onReduceTransparencyChange, onCheckUpdate,
+                    )
+                    else -> aboutCatalog(context, versionLabel, onOpenUrl)
+                }
+
+                item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (service == null) colors.destructive else colors.accent)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (service == null) "Service not connected" else "Service connected",
+                            color = colors.tertiaryContent,
+                            fontSize = 12.sp,
                         )
                     }
                 }
             }
         }
 
-        item { GlasmioSectionTitle("Module") }
+        GlasmioNavigationBar(
+            items = listOf(
+                GlasmioTabItem(TAB_APPS, "Apps", SfSymbol.House),
+                GlasmioTabItem(TAB_MODULE, "Module", SfSymbol.Gearshape),
+                GlasmioTabItem(TAB_ABOUT, "About", SfSymbol.InfoCircle),
+            ),
+            selectedKey = tab,
+            onSelected = { tab = it },
+            onExpand = {},
+            compactProgress = barProgress,
+            compactSize = 48.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 8.dp)
+                .navigationBarsPadding(),
+        )
+    }
+}
 
-        item {
+private fun androidx.compose.ui.Modifier.navigationSourceHint(
+    state: androidx.compose.foundation.lazy.grid.LazyGridState,
+) = this
+
+@Composable
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.appCatalog(
+    service: XposedService?,
+    onOpenApp: (AppPatchInfo) -> Unit,
+    context: Context,
+) {
+    if (service == null) {
+        item(key = "inactive", span = { GridItemSpan(maxLineSpan) }) {
             GlasmioGroupedList {
-                GlasmioSwitchPreference(
-                    title = { Text(context.getString(R.string.hide_icon_title)) },
-                    description = context.getString(R.string.hide_icon_summary),
-                    checked = isIconHidden,
-                    onCheckedChange = onHideIconChange,
-                )
-                GlasmioSwitchPreference(
-                    title = { Text("Reduce transparency") },
-                    description = "Drops the glass blur. Turning it on trades the material for a " +
-                        "flat surface if the list ever feels heavy.",
-                    checked = reduceTransparency,
-                    onCheckedChange = onReduceTransparencyChange,
-                    showTopSeparator = true,
+                GlasmioPreferenceEntry(
+                    title = { Text(context.getString(R.string.module_not_activated_summary)) },
+                    description = "Enable the module in LSPosed, then reopen this screen.",
                 )
             }
         }
+        return
+    }
+    items(appPatchConfigurations, key = { it.appName }) { info ->
+        AppCard(info, context, onOpenApp)
+    }
+}
 
-        item { GlasmioSectionTitle("About") }
+@Composable
+private fun AppCard(
+    info: AppPatchInfo,
+    context: Context,
+    onOpenApp: (AppPatchInfo) -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val icon = remember(info.packageName) { loadAppIcon(context, info.packageName) }
+    val initial = remember(info.appName) { info.appName.take(1).uppercase() }
+    val enabled = remember(info) { info.patches.count { it.use } }
+    val click = remember(info) { { onOpenApp(info) } }
 
-        item {
-            GlasmioGroupedList {
-                GlasmioListRow(
-                    title = context.getString(R.string.check_for_update_title),
-                    subtitle = buildStamp,
-                    systemName = "arrow.down.circle",
-                    showTopSeparator = false,
-                    onClick = onCheckUpdate,
-                )
-                GlasmioListRow(
-                    title = context.getString(R.string.faq_title),
-                    subtitle = "github.com/HiwaYoshihiro/ForkAlloy",
-                    systemName = "questionmark.circle",
-                    onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
-                )
-                GlasmioListRow(
-                    title = "Morphe",
-                    subtitle = "This app uses code from Morphe.",
-                    systemName = "puzzlepiece.extension",
-                    onClick = { onOpenUrl("https://morphe.software") },
-                )
-                GlasmioListRow(
-                    title = context.getString(R.string.open_source_license),
-                    subtitle = "GPL-3.0 and third-party notices",
-                    systemName = "doc.text",
-                    onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy/tree/main/licenses") },
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (service == null) colors.destructive else colors.accent)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (service == null) "Service not connected" else "Service connected",
-                    color = colors.tertiaryContent,
-                    fontSize = 12.sp,
-                )
-            }
+    GlasmioCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 124.dp),
+        onClick = click,
+    ) {
+        Column(
+            Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (icon != null) AppIcon(icon) else AppIconFallback(initial)
+            Spacer(Modifier.height(7.dp))
+            Text(info.appName, style = IosTypography.headline, maxLines = 1)
+            Text(
+                text = if (enabled > 0) "${info.patches.size} patches" else "Nothing enabled",
+                style = IosTypography.caption1,
+                color = if (enabled > 0) colors.secondaryContent else colors.tertiaryContent,
+                maxLines = 1,
+            )
         }
     }
 }
 
-/** The target app's own icon, which reads as an iOS Settings row better than a generic glyph. */
+@Composable
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.moduleCatalog(
+    context: Context,
+    buildStamp: String,
+    isIconHidden: Boolean,
+    onHideIconChange: (Boolean) -> Unit,
+    reduceTransparency: Boolean,
+    onReduceTransparencyChange: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit,
+) {
+    item(key = "module-switches", span = { GridItemSpan(maxLineSpan) }) {
+        GlasmioGroupedList {
+            GlasmioSwitchPreference(
+                title = { Text(context.getString(R.string.hide_icon_title)) },
+                description = context.getString(R.string.hide_icon_summary),
+                checked = isIconHidden,
+                onCheckedChange = onHideIconChange,
+            )
+            GlasmioSwitchPreference(
+                title = { Text("Reduce transparency") },
+                description = "Drops the glass blur. Turning it on trades the material for a flat " +
+                    "surface if the grid ever feels heavy.",
+                checked = reduceTransparency,
+                onCheckedChange = onReduceTransparencyChange,
+                showTopSeparator = true,
+            )
+        }
+    }
+    item(key = "module-update", span = { GridItemSpan(maxLineSpan) }) {
+        GlasmioGroupedList {
+            GlasmioListRow(
+                "Check for updates",
+                subtitle = buildStamp,
+                systemName = "arrow.down.circle",
+                showTopSeparator = false,
+                onClick = onCheckUpdate,
+            )
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.aboutCatalog(
+    context: Context,
+    versionLabel: String,
+    onOpenUrl: (String) -> Unit,
+) {
+    item(key = "about", span = { GridItemSpan(maxLineSpan) }) {
+        GlasmioGroupedList {
+            GlasmioListRow("ForkAlloy", detail = versionLabel, showTopSeparator = false)
+            GlasmioListRow(
+                context.getString(R.string.faq_title),
+                subtitle = "github.com/HiwaYoshihiro/ForkAlloy",
+                systemName = "questionmark.circle",
+                onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
+            )
+            GlasmioListRow(
+                "Morphe",
+                subtitle = "This app uses code from Morphe.",
+                systemName = "puzzlepiece.extension",
+                onClick = { onOpenUrl("https://morphe.software") },
+            )
+            GlasmioListRow(
+                context.getString(R.string.open_source_license),
+                subtitle = "GPL-3.0 and third-party notices",
+                systemName = "doc.text",
+                onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy/tree/main/licenses") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LargeTitle(title: String, collapse: Float) {
+    val current = remember(collapse) { collapse }
+    Text(
+        title,
+        style = IosTypography.largeTitle,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val progress = current.coerceIn(0f, 1f)
+                alpha = 1f - progress
+                scaleX = 1f - 0.04f * progress
+                scaleY = scaleX
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    )
+}
+
+/** The target app's own icon, which reads as an iOS settings tile better than a generic glyph. */
 private fun loadAppIcon(context: Context, pkg: String): ImageBitmap? = runCatching {
     val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
     when (drawable) {
@@ -348,7 +530,17 @@ private fun loadAppIcon(context: Context, pkg: String): ImageBitmap? = runCatchi
     }.asImageBitmap()
 }.getOrNull()
 
-/** Rows keep their left edge lined up even for apps that are not installed here. */
+@Composable
+private fun AppIcon(icon: ImageBitmap) {
+    Image(
+        bitmap = icon,
+        contentDescription = null,
+        modifier = Modifier
+            .size(29.dp)
+            .clip(RoundedCornerShape(7.dp)),
+    )
+}
+
 @Composable
 private fun AppIconFallback(initial: String) {
     val colors = LocalGlassColors.current
@@ -361,15 +553,4 @@ private fun AppIconFallback(initial: String) {
     ) {
         Text(text = initial, color = colors.content, fontSize = 14.sp)
     }
-}
-
-@Composable
-private fun AppIcon(icon: ImageBitmap) {
-    Image(
-        bitmap = icon,
-        contentDescription = null,
-        modifier = Modifier
-            .size(29.dp)
-            .clip(RoundedCornerShape(7.dp)),
-    )
 }
