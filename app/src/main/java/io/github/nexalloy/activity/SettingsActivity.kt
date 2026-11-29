@@ -41,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,9 +81,9 @@ import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
 import kotlin.system.exitProcess
 
-private const val TAB_APPS = 0
-private const val TAB_MODULE = 1
-private const val TAB_ABOUT = 2
+private const val TAB_APPS = "apps"
+private const val TAB_MODULE = "module"
+private const val TAB_ABOUT = "about"
 
 /** Height the floating bar occupies, so page content can scroll clear of it. */
 private val BarClearance = 84.dp
@@ -244,7 +243,7 @@ private fun SettingsScreen(
 ) {
     val colors = LocalGlassColors.current
     val context = LocalContext.current
-    var tab by rememberSaveable { mutableIntStateOf(TAB_APPS) }
+    var tab by rememberSaveable { mutableStateOf(TAB_APPS) }
 
     // The bar never collapses here: three tabs and a short page do not need the compact state, and
     // a constant progress keeps the bar out of the frame budget while the grid scrolls.
