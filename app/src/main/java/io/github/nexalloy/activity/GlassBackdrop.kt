@@ -1,6 +1,8 @@
 package io.github.nexalloy.activity
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -8,26 +10,52 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.nexalloy.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Lightweight flat backdrop for Standard mode without offscreen layer allocation or recording. */
+internal data class SolidColorBackdrop(private val color: Color) : Backdrop {
+    override val isCoordinatesDependent: Boolean get() = false
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        drawRect(color)
+    }
+}
 
 /**
- * High-contrast sculpted silk wallpaper rendered once and cached per appearance.
- *
- * Liquid Glass refraction needs crisp, curved specular edges and tonal folds to visibly bend light
- * along glass contours (especially for Clear and Regular materials). Smooth monochrome blobs look
- * flat behind glass; these layered satin folds give both light (champagne/ivory/silver) and dark
- * (obsidian/slate/sapphire-platinum) appearances authentic depth without external image assets.
+ * Authentic iOS 27 Liquid Glass studio wallpaper cache decoded once asynchronously per appearance
+ * (backed by compact 1080p WebP assets with a procedural sculpted-silk fallback).
  */
 internal object ForkAlloyWallpaperCache {
     @Volatile
@@ -36,30 +64,64 @@ internal object ForkAlloyWallpaperCache {
     @Volatile
     private var dark: Cached? = null
 
+    private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     private class Cached(val width: Int, val height: Int, val bitmap: ImageBitmap)
 
-    /**
-     * The wallpaper is drawn behind every page, so it is rasterized at the display's own pixel size
-     * and re-used for as long as that size holds. Rendering it once at screen resolution keeps the
-     * per-frame cost a straight blit instead of a full-screen filtered upscale of a smaller bitmap.
-     */
-    fun get(isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap {
-        val width = widthPx.coerceIn(360, 2160)
-        val height = heightPx.coerceIn(640, 3840)
+    private fun normalizedDimensions(widthPx: Int, heightPx: Int): Pair<Int, Int> {
+        val rawW = widthPx.coerceAtLeast(360)
+        val rawH = heightPx.coerceAtLeast(640)
+        val scale = minOf(1f, 1080f / rawW, 1920f / rawH)
+        val width = (rawW * scale).roundToInt().coerceIn(360, 1080)
+        val height = (rawH * scale).roundToInt().coerceIn(640, 1920)
+        return width to height
+    }
+
+    fun getCached(isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap? {
+        val (width, height) = normalizedDimensions(widthPx, heightPx)
+        val existing = if (isDark) dark else light
+        return if (existing != null && existing.width == width && existing.height == height) {
+            existing.bitmap
+        } else {
+            null
+        }
+    }
+
+    fun warmUpAsync(context: Context?, isDark: Boolean, widthPx: Int, heightPx: Int) {
+        if (getCached(isDark, widthPx, heightPx) != null) return
+        val appContext = context?.applicationContext ?: context
+        warmupScope.launch {
+            get(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+        }
+    }
+
+    fun get(context: Context?, isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap {
+        val (width, height) = normalizedDimensions(widthPx, heightPx)
         val existing = if (isDark) dark else light
         if (existing != null && existing.width == width && existing.height == height) {
             return existing.bitmap
         }
+        val appContext = context?.applicationContext ?: context
         return synchronized(this) {
             val cached = if (isDark) dark else light
             if (cached != null && cached.width == width && cached.height == height) {
                 return@synchronized cached.bitmap
             }
-            val generated = renderSilkWallpaper(isDark = isDark, w = width, h = height)
+            val decoded = appContext?.let { ctx ->
+                runCatching {
+                    val resId = if (isDark) R.drawable.ios27_wallpaper_dark else R.drawable.ios27_wallpaper_light
+                    BitmapFactory.decodeResource(
+                        ctx.resources,
+                        resId,
+                        BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 },
+                    )?.apply { prepareToDraw() }?.asImageBitmap()
+                }.getOrNull()
+            }
+            val resolved = decoded ?: renderSilkWallpaper(isDark = isDark, w = width, h = height)
                 .apply { prepareToDraw() }
                 .asImageBitmap()
-            if (isDark) dark = Cached(width, height, generated) else light = Cached(width, height, generated)
-            generated
+            if (isDark) dark = Cached(width, height, resolved) else light = Cached(width, height, resolved)
+            resolved
         }
     }
 
@@ -270,25 +332,50 @@ internal object ForkAlloyWallpaperCache {
     }
 }
 
+private val DarkFallbackBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFF1A1E2E), Color(0xFF0E111B), Color(0xFF1E2235), Color(0xFF090B12)),
+)
+
+private val LightFallbackBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFD7C8B5), Color(0xFFEBE4DA), Color(0xFFC2B7AA), Color(0xFF8C8994)),
+)
+
 @Composable
 internal fun ForkAlloyWallpaper(
     modifier: Modifier = Modifier,
     isDark: Boolean = LocalGlassColors.current.isDark,
-    contentScale: ContentScale = ContentScale.FillBounds,
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
+    val context = LocalContext.current.applicationContext ?: LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val config = LocalConfiguration.current
     val widthPx = view.width.takeIf { it > 0 }
-        ?: with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+        ?: with(density) { config.screenWidthDp.dp.roundToPx() }
     val heightPx = view.height.takeIf { it > 0 }
-        ?: with(density) { LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
-    val bitmap = remember(isDark, widthPx, heightPx) {
-        ForkAlloyWallpaperCache.get(isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+        ?: with(density) { config.screenHeightDp.dp.roundToPx() }
+    val cached = ForkAlloyWallpaperCache.getCached(isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+    val bitmap by produceState(initialValue = cached, context, isDark, widthPx, heightPx) {
+        if (value == null) {
+            value = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                ForkAlloyWallpaperCache.get(context = context, isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+            }
+        }
     }
-    Image(
-        bitmap = bitmap,
-        contentDescription = null,
-        modifier = Modifier.fillMaxSize().then(modifier),
-        contentScale = contentScale,
-    )
+    val currentBitmap = bitmap
+    if (currentBitmap != null) {
+        Image(
+            bitmap = currentBitmap,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().then(modifier),
+            contentScale = contentScale,
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isDark) DarkFallbackBrush else LightFallbackBrush)
+                .then(modifier),
+        )
+    }
 }

@@ -33,7 +33,14 @@ object UserUtils {
     }
 
     fun isValidUsername(s: String?): Boolean {
-        if (s.isNullOrEmpty()) return false
-        return s.matches(Regex("^[a-z0-9._]{2,30}$"))
+        if (s == null) return false
+        val len = s.length
+        if (len < 2 || len > 30) return false
+        for (i in 0 until len) {
+            val c = s[i]
+            val valid = (c in 'a'..'z') || (c in '0'..'9') || c == '.' || c == '_'
+            if (!valid) return false
+        }
+        return true
     }
 }

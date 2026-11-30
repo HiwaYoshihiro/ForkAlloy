@@ -44,14 +44,17 @@ private fun probeBooleanArgs(ctor: Constructor<*>, properties: List<String>): Ma
     ctor.isAccessible = true
     val types = ctor.parameterTypes
     val found = mutableMapOf<String, Int>()
+    val propertyPatterns = properties.map { property ->
+        property to Regex("""[(\s]${Regex.escape(property)}=true[,)]""")
+    }
 
     types.forEachIndexed { index, type ->
         if (type != Boolean::class.javaPrimitiveType) return@forEachIndexed
         val args = Array(types.size) { defaultArg(types[it]) }
         args[index] = true
         val text = ctor.newInstance(*args).toString()
-        properties.forEach { property ->
-            if (Regex("""[(\s]${Regex.escape(property)}=true[,)]""").containsMatchIn(text)) {
+        propertyPatterns.forEach { (property, pattern) ->
+            if (pattern.containsMatchIn(text)) {
                 if (found.put(property, index) != null) {
                     throw Exception("$property matched more than one constructor argument")
                 }

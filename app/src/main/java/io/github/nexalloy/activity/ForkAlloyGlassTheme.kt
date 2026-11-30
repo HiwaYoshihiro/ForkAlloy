@@ -3,6 +3,7 @@ package io.github.nexalloy.activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import io.github.neoruaa.glasmio.core.GlasmioShapes
 import io.github.neoruaa.glasmio.core.GlasmioSpacing
 import io.github.neoruaa.glasmio.core.GlasmioTheme
@@ -34,15 +35,18 @@ private val ForkAlloyIconResolver = GlasmioIconResolver { systemName ->
 
 /**
  * Memoizes every default theme token so Compose can skip unchanged subtrees cleanly while still
- * reacting immediately when light/dark mode or [GlassAppearance] changes.
+ * reacting immediately when light/dark mode, [GlassAppearance], or custom accent changes.
  */
 @Composable
 internal fun ForkAlloyGlassTheme(
     isDark: Boolean = isSystemInDarkTheme(),
     appearance: GlassAppearance = remember { GlassAppearance() },
+    customAccent: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = remember(isDark) { glasmioColorScheme(isDark) }
+    val colorScheme = remember(isDark, customAccent) {
+        if (customAccent != null) glasmioColorScheme(isDark, customAccent) else glasmioColorScheme(isDark)
+    }
     val typography = remember { glasmioTypography() }
     val colors = remember(isDark, colorScheme) { defaultGlassColors(isDark, colorScheme.primary) }
     val dimensions = remember { GlassDimensions() }

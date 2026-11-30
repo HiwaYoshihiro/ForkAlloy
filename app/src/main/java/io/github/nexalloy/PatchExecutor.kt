@@ -6,6 +6,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.Context.MODE_PRIVATE
+import android.content.SharedPreferences
+import android.content.pm.PackageInfo
 import android.os.Build
 import android.os.Bundle
 import android.webkit.WebView
@@ -33,8 +35,40 @@ import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Member
 import java.lang.reflect.Method
+import java.util.concurrent.Executors
 import kotlin.reflect.KProperty0
 import kotlin.system.measureTimeMillis
+
+private val EMPTY_PARAM_CLASSES = emptyArray<Any?>()
+
+internal object DexKitNative {
+    @Volatile
+    private var loaded = false
+
+    fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) {
+            if (!loaded) {
+                System.loadLibrary("dexkit")
+                loaded = true
+            }
+        }
+    }
+}
+
+private object DiagnosticsWriter {
+    private val executor by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "forkalloy-diagnostics").apply { isDaemon = true }
+        }
+    }
+
+    fun submit(task: () -> Unit) {
+        executor.execute {
+            runCatching(task).onFailure { XposedBridge.log(it) }
+        }
+    }
+}
 
 typealias FindFunc = DexKitBridge.() -> Any
 typealias FindClassFunc = DexKitBridge.() -> ClassData
@@ -97,22 +131,31 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         }
     }
 
+    private fun DexMethod.resolveParamClasses(): Array<Any?> {
+        if (paramTypeNames.isEmpty()) return EMPTY_PARAM_CLASSES
+        return Array(paramTypeNames.size) { index ->
+            XposedHelpers.findClass(paramTypeNames[index], classLoader)
+        }
+    }
+
     fun DexClass.toClass() = getInstance(classLoader)
     fun DexMethod.toMethod(): Method {
-        var clz = classLoader.loadClass(className)
-        do {
-            return XposedHelpers.findMethodExactIfExists(clz, name, *paramTypeNames.toTypedArray())
-                ?: continue
-        } while (clz.superclass.also { clz = it } != null)
+        var clz: Class<*>? = classLoader.loadClass(className)
+        val paramClasses = resolveParamClasses()
+        while (clz != null) {
+            XposedHelpers.findMethodExactIfExists(clz, name, *paramClasses)?.let { return it }
+            clz = clz.superclass
+        }
         throw NoSuchMethodException("Method $this not found")
     }
 
     fun DexMethod.toConstructor(): Constructor<*> {
-        var clz = classLoader.loadClass(className)
-        do {
-            return XposedHelpers.findConstructorExactIfExists(clz, *paramTypeNames.toTypedArray())
-                ?: continue
-        } while (clz.superclass.also { clz = it } != null)
+        var clz: Class<*>? = classLoader.loadClass(className)
+        val paramClasses = resolveParamClasses()
+        while (clz != null) {
+            XposedHelpers.findConstructorExactIfExists(clz, *paramClasses)?.let { return it }
+            clz = clz.superclass
+        }
         throw NoSuchMethodException("Method $this not found")
     }
 
@@ -130,44 +173,81 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
 }
 
 @Suppress("UNCHECKED_CAST")
-class SharedPrefCache(app: Application) : DexKitCacheBridge.Cache {
-    val pref = app.getSharedPreferences("xpmorphe", MODE_PRIVATE)!!
+class SharedPrefCache(
+    val pref: SharedPreferences,
+    private val onCacheMiss: () -> Unit = {},
+) : DexKitCacheBridge.Cache {
+    constructor(app: Application, onCacheMiss: () -> Unit = {}) : this(
+        app.getSharedPreferences("xpmorphe", MODE_PRIVATE)!!,
+        onCacheMiss,
+    )
+
     private val map = mutableMapOf<String, String>().apply {
-        putAll(pref.all as Map<String, String>)
+        pref.all.forEach { (k, v) ->
+            if (v is String) put(k, v)
+        }
     }
+
+    @Volatile
+    var dirty: Boolean = false
+        private set
 
     override fun clearAll() {
-        map.clear()
+        if (map.isNotEmpty()) {
+            map.clear()
+            dirty = true
+        }
     }
 
-    override fun getString(key: String, default: String?): String? = map.getOrDefault(key, default)
+    override fun getString(key: String, default: String?): String? {
+        val value = map[key]
+        if (value != null) return value
+        onCacheMiss()
+        return default
+    }
 
     override fun getAllKeys(): Collection<String> = map.keys
 
     override fun getStringList(
         key: String, default: List<String>?
-    ): List<String>? =
-        map.getOrDefault(key, null)?.takeIf(String::isNotBlank)?.split('|') ?: default
+    ): List<String>? {
+        val value = map[key]
+        if (value != null) {
+            return value.takeIf(String::isNotBlank)?.split('|') ?: default
+        }
+        onCacheMiss()
+        return default
+    }
 
     override fun putString(key: String, value: String) {
-        map.put(key, value)
+        if (map.put(key, value) != value) {
+            dirty = true
+        }
     }
 
     override fun putStringList(key: String, value: List<String>) {
-        map.put(key, value.joinToString("|"))
+        val joined = value.joinToString("|")
+        if (map.put(key, joined) != joined) {
+            dirty = true
+        }
     }
 
     override fun remove(key: String) {
-        map.remove(key)
+        if (map.remove(key) != null) {
+            dirty = true
+        }
     }
 
-    fun saveCache() {
+    fun saveCache(): Boolean {
+        if (!dirty) return false
         val edit = pref.edit()
         edit.clear()
         map.forEach { (k, v) ->
             edit.putString(k, v)
         }
-        edit.commit()
+        edit.apply()
+        dirty = false
+        return true
     }
 }
 
@@ -207,11 +287,13 @@ class PatchExecutor(
 
     // cache
     private val moduleRel = BuildConfig.COMMIT_HASH
-    private var cache = SharedPrefCache(appContext)
+    private val hostPackageInfo: PackageInfo by lazy(LazyThreadSafetyMode.NONE) {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+    }
+    private var cache = SharedPrefCache(appContext) { DexKitNative.ensureLoaded() }
     private val dexSource: DexSource = dexSourceByPackage[lpparam.packageName] ?: DexSource.APK_PATH
 
     init {
-        System.loadLibrary("dexkit")
         DexKitCacheBridge.init(cache)
     }
 
@@ -227,12 +309,13 @@ class PatchExecutor(
             }
     }
 
-    private var dexkit = openDexKit()
-    
+    private var dexkitBridge: DexKitCacheBridge.RecyclableBridge? = null
+    private val dexkit: DexKitCacheBridge.RecyclableBridge
+        get() = dexkitBridge ?: openDexKit().also { dexkitBridge = it }
+
     fun applyPatches(patches: Array<Patch>) {
         this.patches = patches
         if (dexSource == DexSource.CLASS_LOADER) {
-            runCatching { dexkit.close() }
             dexGate = KatanaDexGate(this).also { it.start() }
             return
         }
@@ -243,7 +326,10 @@ class PatchExecutor(
                 finalizePatching()
                 logDebugInfo()
             } finally {
-                dexkit.close()
+                dexkitBridge?.let { bridge ->
+                    runCatching { bridge.close() }
+                    dexkitBridge = null
+                }
             }
         }
         Logger.printDebug { "${lpparam.packageName} handleLoadPackage: ${t}ms" }
@@ -268,7 +354,7 @@ class PatchExecutor(
             return false
         }
         try {
-            dexkit = bridge
+            dexkitBridge = bridge
             if (!cacheChecked) {
                 loadCacheIfValid()
                 cacheChecked = true
@@ -286,6 +372,7 @@ class PatchExecutor(
             return done
         } finally {
             runCatching { bridge.close() }
+            dexkitBridge = null
         }
     }
     
@@ -293,7 +380,7 @@ class PatchExecutor(
     private fun loadCacheIfValid() {
         // cache by host update time + module version
         // also no cache if is DEBUG
-        val packageInfo = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        val packageInfo = hostPackageInfo
 
         val id = "${packageInfo.lastUpdateTime}-$moduleRel"
         val cachedId = cache.getString("id", null)
@@ -304,6 +391,7 @@ class PatchExecutor(
         Logger.printInfo { "Using cached keys: $isCached" }
 
         if (!isCached) {
+            DexKitNative.ensureLoaded()
             cache.clearAll()
             cache.putString("id", id)
             Utils.showToastLong("ForkAlloy is initializing, please wait...")
@@ -348,29 +436,38 @@ class PatchExecutor(
      * Path: /data/data/<target>/files/forkalloy-report.txt
      */
     private fun writeDiagnostics() {
-        runCatching {
-            val applied = patches.filter { it !in failedPatches }
-            val lines = buildList {
-                add("ForkAlloy ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})")
-                add("target : ${lpparam.applicationInfo.packageName} ${getAppVersion()}")
-                add("")
-                add("applied: ${applied.size} / ${patches.size}")
-                applied.forEach { add("  ok      ${it.name}") }
-                failedPatches.forEach { add("  FAILED  ${it.name}") }
-                if (hookFailures.isNotEmpty()) {
-                    add("")
-                    add("why each patch aborted:")
-                    hookFailures.toSortedMap().forEach { (name, why) -> add("  $name -> $why") }
+        val targetPackage = lpparam.applicationInfo.packageName
+        val targetVersion = getAppVersion()
+        val patchList = patches
+        val failedSnapshot = failedPatches.toHashSet()
+        val failuresSnapshot = hookFailures.toSortedMap()
+        val missesSnapshot = hookMisses.toList().sorted()
+        val filesDir = appContext.filesDir
+        DiagnosticsWriter.submit {
+            val applied = patchList.filter { it !in failedSnapshot }
+            val text = buildString(1024) {
+                append("ForkAlloy ").append(BuildConfig.VERSION_NAME)
+                    .append(" (").append(BuildConfig.COMMIT_HASH).append(")\n")
+                append("target : ").append(targetPackage).append(' ').append(targetVersion).append('\n')
+                append('\n')
+                append("applied: ").append(applied.size).append(" / ").append(patchList.size).append('\n')
+                applied.forEach { append("  ok      ").append(it.name).append('\n') }
+                patchList.filter { it in failedSnapshot }.forEach { append("  FAILED  ").append(it.name).append('\n') }
+                if (failuresSnapshot.isNotEmpty()) {
+                    append('\n')
+                    append("why each patch aborted:\n")
+                    failuresSnapshot.forEach { (name, why) ->
+                        append("  ").append(name).append(" -> ").append(why).append('\n')
+                    }
                 }
-                add("")
-                add("hook misses on this build:")
-                val missed = hookMisses.toList().sorted()
-                if (missed.isEmpty()) add("  none") else missed.forEach { add("  - $it") }
+                append('\n')
+                append("hook misses on this build:\n")
+                if (missesSnapshot.isEmpty()) append("  none\n")
+                else missesSnapshot.forEach { append("  - ").append(it).append('\n') }
             }
-            val dir = appContext.filesDir
-            dir.mkdirs()
-            java.io.File(dir, "forkalloy-report.txt").writeText(lines.joinToString("\n") + "\n")
-        }.onFailure { XposedBridge.log(it) }
+            filesDir.mkdirs()
+            java.io.File(filesDir, "forkalloy-report.txt").writeText(text)
+        }
     }
 
     private fun logDebugInfo() {
@@ -384,7 +481,7 @@ class PatchExecutor(
     }
 
     private fun getAppVersion(): String {
-        val packageInfo = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        val packageInfo = hostPackageInfo
         val versionName = packageInfo.versionName
         val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             packageInfo.longVersionCode

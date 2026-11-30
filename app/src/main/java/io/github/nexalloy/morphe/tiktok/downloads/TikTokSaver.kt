@@ -32,6 +32,7 @@ internal object TikTokSaver {
 
     private val executor = Executors.newFixedThreadPool(2) { r -> Thread(r, "NexAlloy-TT-DL").apply { isDaemon = true } }
     private val inFlight = AtomicInteger()
+    private val GEAR_HEIGHT_REGEX = Regex("(?<![0-9])(2160|1440|1080|960|720|640|576|540|480|360|240)(?![0-9])")
 
     fun isStory(aweme: Any?): Boolean {
         aweme ?: return false
@@ -69,7 +70,7 @@ internal object TikTokSaver {
         val h = (Model.field(addr, "height") as? Number)?.toInt() ?: 0
         if (w > 0 && h > 0) return minOf(w, h)
         val name = Model.field(gear, "gearName") as? String ?: return maxOf(w, h)
-        return Regex("(?<![0-9])(2160|1440|1080|960|720|640|576|540|480|360|240)(?![0-9])").find(name)?.value?.toInt() ?: maxOf(w, h)
+        return GEAR_HEIGHT_REGEX.find(name)?.value?.toInt() ?: maxOf(w, h)
     }
 
     private val hevcHardware: Boolean by lazy {

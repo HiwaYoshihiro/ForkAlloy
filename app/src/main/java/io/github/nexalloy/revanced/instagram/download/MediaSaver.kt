@@ -40,6 +40,9 @@ internal object MediaSaver {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
+    private val TIMESTAMP_FORMAT = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+    }
 
     fun toast(ctx: Context, text: String) {
         if (text.isEmpty()) return
@@ -57,7 +60,7 @@ internal object MediaSaver {
         val sb = StringBuilder(u).append('_').append(type).append('_').append(id)
         if (index >= 0) sb.append('_').append(index + 1)
         if (FeatureFlags.downloaderAddTimestamp) {
-            sb.append('_').append(SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()))
+            sb.append('_').append(TIMESTAMP_FORMAT.get()!!.format(Date()))
         }
         return sb.append(if (isVideo) ".mp4" else ".jpg").toString()
     }

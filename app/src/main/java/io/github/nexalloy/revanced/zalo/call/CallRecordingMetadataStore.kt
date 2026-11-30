@@ -12,6 +12,13 @@ object CallRecordingMetadataStore {
     private val PHONE: Pattern = Pattern.compile(
         "(?<!\\d)(\\+?\\d[\\d .()\\-]{6,}\\d)(?!\\d)"
     )
+    private val TRIM_EDGE_PUNCT = Regex("^[\\s:\u2013\u2014-]+|[\\s:\u2013\u2014-]+$")
+    private val UID_PATTERN: Pattern = Pattern.compile("(?<!\\d)(\\d{5,20})(?!\\d)")
+
+    @Volatile
+    private var personGetKeyMethod: java.lang.reflect.Method? = null
+    @Volatile
+    private var personGetUriMethod: java.lang.reflect.Method? = null
 
     @Volatile
     private var latest: Snapshot = Snapshot.empty()
@@ -77,7 +84,7 @@ object CallRecordingMetadataStore {
             if (value.isEmpty() || value == phoneNumber || generic(value)) continue
             val matcher = PHONE.matcher(value)
             value = matcher.replaceAll("")
-                .replace(Regex("^[\\s:\u2013\u2014-]+|[\\s:\u2013\u2014-]+$"), "")
+                .replace(TRIM_EDGE_PUNCT, "")
                 .trim()
             if (value.isNotEmpty() && !generic(value)) return value
         }
@@ -100,7 +107,12 @@ object CallRecordingMetadataStore {
         if (!matcher.find()) return ""
         val raw = matcher.group(1)?.trim() ?: return ""
         val plus = raw.startsWith("+")
-        val digits = raw.replace(Regex("\\D"), "")
+        val sb = StringBuilder(raw.length)
+        for (i in 0 until raw.length) {
+            val c = raw[i]
+            if (c in '0'..'9') sb.append(c)
+        }
+        val digits = sb.toString()
         if (digits.length < 8 || digits.length > 15) return ""
         return if (plus) "+$digits" else digits
     }
@@ -135,9 +147,14 @@ object CallRecordingMetadataStore {
     private fun personUid(value: Any?): String {
         if (value == null || value.javaClass.name != "android.app.Person") return ""
         return try {
-            val uid = numericUid(value.javaClass.getMethod("getKey").invoke(value))
+            val cls = value.javaClass
+            val getKey = personGetKeyMethod ?: cls.getMethod("getKey").also { personGetKeyMethod = it }
+            val uid = numericUid(getKey.invoke(value))
             if (uid.isNotEmpty()) uid
-            else numericUid(value.javaClass.getMethod("getUri").invoke(value))
+            else {
+                val getUri = personGetUriMethod ?: cls.getMethod("getUri").also { personGetUriMethod = it }
+                numericUid(getUri.invoke(value))
+            }
         } catch (ignored: Throwable) {
             ""
         }
@@ -145,8 +162,7 @@ object CallRecordingMetadataStore {
 
     private fun numericUid(value: Any?): String {
         if (value == null) return ""
-        val matcher = Pattern.compile("(?<!\\d)(\\d{5,20})(?!\\d)")
-            .matcher(value.toString())
+        val matcher = UID_PATTERN.matcher(value.toString())
         return if (matcher.find()) matcher.group(1) ?: "" else ""
     }
 

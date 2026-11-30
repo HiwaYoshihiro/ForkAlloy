@@ -59,6 +59,10 @@ const val REPO = "ForkAlloy"
 const val currentVersionCode = BuildConfig.VERSION_CODE
 
 class UpdateChecker() : CoroutineScope {
+    companion object {
+        private val gson = Gson()
+    }
+
     override val coroutineContext: CoroutineContext
         get() = Dispatchers.IO + CoroutineExceptionHandler { _, err ->
             Logger.printException({ "coroutineContext error" }, err)
@@ -113,7 +117,7 @@ class UpdateChecker() : CoroutineScope {
 
                 val content = response.source.readString()
                 Logger.printDebug { content }
-                latestRelease = Gson().fromJson(content, ReleaseInfo::class.java)
+                latestRelease = gson.fromJson(content, ReleaseInfo::class.java)
                 latestVersionInfo = VersionInfo.fromTagName(latestRelease.tagName)
                 Logger.printDebug { "$latestVersionInfo" }
                 if (latestVersionInfo.versionCode > currentVersionCode) {
@@ -144,7 +148,7 @@ class UpdateChecker() : CoroutineScope {
             val content = response.source.readString()
             Logger.printDebug { content }
 
-            latestRelease = Gson().fromJson(content, ReleaseInfo::class.java)
+            latestRelease = gson.fromJson(content, ReleaseInfo::class.java)
             latestVersionInfo = VersionInfo.fromTagName(latestRelease.tagName)
             showUpdateDialog()
         }

@@ -130,14 +130,29 @@ object CallRecordingContacts {
 
     private fun cleanPhone(value: String?): String {
         if (value == null) return ""
-        val plus = value.trim().startsWith("+")
-        val digits = value.replace(Regex("\\D"), "")
+        val trimmed = value.trim()
+        val plus = trimmed.startsWith("+")
+        val digits = extractDigits(value)
         if (digits.length < 8 || digits.length > 15) return ""
         return if (plus) "+$digits" else digits
     }
 
-    private fun validUid(value: String?): Boolean =
-        value != null && value.matches(Regex("\\d{5,20}"))
+    private fun extractDigits(value: String): String {
+        val sb = StringBuilder(value.length)
+        for (i in 0 until value.length) {
+            val c = value[i]
+            if (c in '0'..'9') sb.append(c)
+        }
+        return sb.toString()
+    }
+
+    private fun validUid(value: String?): Boolean {
+        if (value == null || value.length !in 5..20) return false
+        for (i in 0 until value.length) {
+            if (value[i] !in '0'..'9') return false
+        }
+        return true
+    }
 
     private fun genericName(value: String?): Boolean =
         value == null || value.isEmpty() || value == "Zalo contact"
