@@ -1917,18 +1917,23 @@ private fun shouldTraverseAudienceNetworkObject(value: Any, isRootActivity: Bool
            cn.contains("fullscreen") || cn.contains("listener") || cn.contains(".ads.")
 }
 
-private fun audienceNetworkFieldsFor(type: Class<*>): List<Field> {
+private val audienceNetworkFieldCache = ConcurrentHashMap<Class<*>, List<Field>>()
+private val audienceNetworkMethodCache = ConcurrentHashMap<Class<*>, List<Method>>()
+
+private fun audienceNetworkFieldsFor(type: Class<*>): List<Field> = audienceNetworkFieldCache.getOrPut(type) {
     val list = ArrayList<Field>(); var cur: Class<*>? = type
     while (cur != null && cur != Any::class.java && cur != Activity::class.java && list.size < 48) {
         cur.declaredFields.forEach { f -> if (!f.isStatic && list.size < 48) { f.isAccessible = true; list.add(f) } }; cur = cur.superclass
-    }; return list
+    }
+    list
 }
 
-private fun audienceNetworkMethodsFor(type: Class<*>): List<Method> {
+private fun audienceNetworkMethodsFor(type: Class<*>): List<Method> = audienceNetworkMethodCache.getOrPut(type) {
     val map = LinkedHashMap<String, Method>(); var cur: Class<*>? = type
     while (cur != null && cur != Any::class.java && cur != Activity::class.java) {
         cur.declaredMethods.forEach { m -> if (!m.isStatic) { m.isAccessible = true; map.putIfAbsent("${cur.name}.${m.name}/${m.parameterCount}", m) } }; cur = cur.superclass
-    }; return map.values.toList()
+    }
+    map.values.toList()
 }
 
 private val GAME_AD_WEBVIEW_HIDE_SCRIPT = """
@@ -2425,12 +2430,43 @@ fun filterAdItems(list: MutableList<Any?>, inspector: AdStoryInspector): Int {
     while (it.hasNext()) { if (inspector.containsAdStory(it.next())) { it.remove(); removed++ } }; return removed
 }
 
+private val immutableListCopyOfCache = ConcurrentHashMap<ClassLoader, java.util.Optional<Method>>()
+private val feedResultLayoutCache = ConcurrentHashMap<Class<*>, java.util.Optional<FeedResultLayout>>()
+
+private class FeedResultLayout(
+    val listField: Field,
+    val intArrayField: Field,
+    val intFields: List<Field>,
+    val ctor: java.lang.reflect.Constructor<*>,
+)
+
+private fun feedResultLayoutFor(type: Class<*>): FeedResultLayout? = feedResultLayoutCache.getOrPut(type) {
+    val fields = runCatching { type.declaredFields.onEach { it.isAccessible = true } }.getOrNull()
+        ?: return@getOrPut java.util.Optional.empty()
+    val listField = fields.firstOrNull { !it.isStatic && Iterable::class.java.isAssignableFrom(it.type) }
+        ?: return@getOrPut java.util.Optional.empty()
+    val intArrayField = fields.firstOrNull { !it.isStatic && it.type == IntArray::class.java }
+        ?: return@getOrPut java.util.Optional.empty()
+    val intFields = fields.filter { !it.isStatic && it.type == Int::class.javaPrimitiveType }
+    if (intFields.size < 3) return@getOrPut java.util.Optional.empty()
+    val ctor = type.declaredConstructors.firstOrNull { c ->
+        c.parameterCount == 5 && c.parameterTypes.getOrNull(0)?.name == "com.google.common.collect.ImmutableList" &&
+            c.parameterTypes.getOrNull(1) == IntArray::class.java && c.parameterTypes.drop(2).all { it == Int::class.javaPrimitiveType }
+    } ?: return@getOrPut java.util.Optional.empty()
+    ctor.isAccessible = true
+    java.util.Optional.of(FeedResultLayout(listField, intArrayField, intFields, ctor))
+}.orElse(null)
+
 fun buildImmutableListLike(sample: Any?, items: List<Any?>): Any? {
-    if (sample == null) return null
-    return runCatching {
-        val cl = sample.javaClass.classLoader!!.loadClass("com.google.common.collect.ImmutableList")
-        cl.getDeclaredMethod("copyOf", Iterable::class.java).invoke(null, items)
-    }.getOrNull()
+    val loader = sample?.javaClass?.classLoader ?: return null
+    val copyOf = immutableListCopyOfCache.getOrPut(loader) {
+        val m = runCatching {
+            loader.loadClass("com.google.common.collect.ImmutableList")
+                .getDeclaredMethod("copyOf", Iterable::class.java)
+        }.getOrNull()
+        java.util.Optional.ofNullable(m)
+    }.orElse(null) ?: return null
+    return runCatching { copyOf.invoke(null, items) }.getOrNull()
 }
 
 fun replaceFeedItemsInResult(param: XC_MethodHook.MethodHookParam, items: List<Any?>): Boolean {
@@ -2440,22 +2476,12 @@ fun replaceFeedItemsInResult(param: XC_MethodHook.MethodHookParam, items: List<A
 }
 
 private fun rebuildFeedResult(result: Any, items: List<Any?>): Any? {
-    val type = result.javaClass
-    val fields = runCatching { type.declaredFields.onEach { it.isAccessible = true } }.getOrNull() ?: return null
-    val listField    = fields.firstOrNull { !it.isStatic && Iterable::class.java.isAssignableFrom(it.type) } ?: return null
-    val intArrayField = fields.firstOrNull { !it.isStatic && it.type == IntArray::class.java } ?: return null
-    val intFields    = fields.filter { !it.isStatic && it.type == Int::class.javaPrimitiveType }
-    if (intFields.size < 3) return null
-    val originalList = runCatching { listField.get(result) }.getOrNull()
+    val layout = feedResultLayoutFor(result.javaClass) ?: return null
+    val originalList = runCatching { layout.listField.get(result) }.getOrNull()
     val rebuiltList  = buildImmutableListLike(originalList, items) ?: return null
-    val stats        = runCatching { intArrayField.get(result) as? IntArray }.getOrNull()?.clone() ?: return null
-    val ints         = intFields.map { f -> runCatching { f.getInt(result) }.getOrNull() ?: return null }
-    val ctor = type.declaredConstructors.firstOrNull { c ->
-        c.parameterCount == 5 && c.parameterTypes.getOrNull(0)?.name == "com.google.common.collect.ImmutableList" &&
-        c.parameterTypes.getOrNull(1) == IntArray::class.java && c.parameterTypes.drop(2).all { it == Int::class.javaPrimitiveType }
-    } ?: return null
-    ctor.isAccessible = true
-    return runCatching { ctor.newInstance(rebuiltList, stats, ints[0], ints[1], ints[2]) }.getOrNull()
+    val stats        = runCatching { layout.intArrayField.get(result) as? IntArray }.getOrNull()?.clone() ?: return null
+    val ints         = layout.intFields.map { f -> runCatching { f.getInt(result) }.getOrNull() ?: return null }
+    return runCatching { layout.ctor.newInstance(rebuiltList, stats, ints[0], ints[1], ints[2]) }.getOrNull()
 }
 
 fun extractFeedItemsFromResult(result: Any?): Iterable<*>? {

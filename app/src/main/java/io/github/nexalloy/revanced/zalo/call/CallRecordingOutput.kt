@@ -27,10 +27,15 @@ object CallRecordingOutput {
     private val PART_NAME: Pattern = Pattern.compile(
         "zalo-call-(\\d{13})-(incoming|outgoing|unknown)-([0-9a-f]{8})\\.part"
     )
+    private val TIMESTAMP_FORMAT = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US)
+    }
     private val FINALIZER: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "NexAlloyCallFinalizer").apply { isDaemon = true }
     }
     private val QUEUED: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val INVALID_FILENAME_CHARS = Regex("[\\p{Cntrl}/\\\\:*?\"<>|]")
+    private val WHITESPACE_RUN = Regex("\\s+")
 
     interface StatusListener {
         fun onSaved()
@@ -177,7 +182,7 @@ object CallRecordingOutput {
         displayName: String?,
         phoneNumber: String?,
     ): String {
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US)
+        val timestamp = TIMESTAMP_FORMAT.get()!!
             .format(Date(if (startedAt > 0L) startedAt else System.currentTimeMillis()))
         val name = StringBuilder(timestamp).append(" - ")
             .append(sanitizeFilename(safeDisplayName(displayName)))
@@ -189,8 +194,8 @@ object CallRecordingOutput {
     }
 
     private fun sanitizeFilename(value: String?): String {
-        var clean = value?.replace(Regex("[\\p{Cntrl}/\\\\:*?\"<>|]"), "_")
-            ?.replace(Regex("\\s+"), " ")?.trim() ?: ""
+        var clean = value?.replace(INVALID_FILENAME_CHARS, "_")
+            ?.replace(WHITESPACE_RUN, " ")?.trim() ?: ""
         while (clean.endsWith(".")) {
             clean = clean.substring(0, clean.length - 1).trim()
         }
@@ -204,7 +209,12 @@ object CallRecordingOutput {
     private fun safePhone(value: String?): String {
         if (value == null) return ""
         val plus = value.trim().startsWith("+")
-        val digits = value.replace(Regex("\\D"), "")
+        val sb = StringBuilder(value.length)
+        for (i in 0 until value.length) {
+            val c = value[i]
+            if (c in '0'..'9') sb.append(c)
+        }
+        val digits = sb.toString()
         if (digits.length < 8 || digits.length > 15) return ""
         return if (plus) "+$digits" else digits
     }

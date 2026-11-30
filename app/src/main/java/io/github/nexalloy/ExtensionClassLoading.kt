@@ -15,6 +15,8 @@ import de.robv.android.xposed.XposedHelpers
 import java.lang.reflect.Constructor
 import java.util.concurrent.ConcurrentHashMap
 
+private const val EXTENSION_PREFIX = "app.morphe.extension."
+
 /**
  * Resolve module classes at framework inflation entry points. Changing the host's parent
  * ClassLoader would make ART fall back to Java class lookup for the entire application.
@@ -35,9 +37,19 @@ fun hookExtensionClassLoading(moduleLoader: ClassLoader) {
     createView.hookMethod {
         before { param ->
             val offset = if (hasViewContext) 1 else 0
+            val rawName = param.args[offset] as String
             val prefix = param.args[offset + 1] as String?
-            val name = prefix.orEmpty() + (param.args[offset] as String)
-            if (!name.startsWith("app.morphe.extension.")) return@before
+            val name = if (prefix == null) {
+                if (!rawName.startsWith(EXTENSION_PREFIX)) return@before
+                rawName
+            } else {
+                if (!prefix.startsWith(EXTENSION_PREFIX) && !EXTENSION_PREFIX.startsWith(prefix)) {
+                    return@before
+                }
+                val combined = prefix + rawName
+                if (!combined.startsWith(EXTENSION_PREFIX)) return@before
+                combined
+            }
             val inflater = param.thisObject as LayoutInflater
             val context = if (offset == 1) param.args[0] as Context else {
                 (inflater.getObjectField("mConstructorArgs") as Array<*>)[0] as? Context

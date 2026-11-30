@@ -59,6 +59,12 @@ internal object CopyIds {
 
     private class Target(val label: String, val text: String, val toast: String)
 
+    private val listenerInfoField by lazy(LazyThreadSafetyMode.NONE) {
+        runCatching { View::class.java.getDeclaredField("mListenerInfo").apply { isAccessible = true } }.getOrNull()
+    }
+    @Volatile
+    private var longClickField: java.lang.reflect.Field? = null
+
     fun onBio(view: TextView, bio: String?) {
         bios[view] = bio
         view.post { install(view) }
@@ -82,8 +88,11 @@ internal object CopyIds {
     }
 
     private fun longClickListener(view: View): View.OnLongClickListener? = runCatching {
-        val info = View::class.java.getDeclaredField("mListenerInfo").apply { isAccessible = true }.get(view) ?: return null
-        info.javaClass.getDeclaredField("mOnLongClickListener").apply { isAccessible = true }.get(info) as? View.OnLongClickListener
+        val info = listenerInfoField?.get(view) ?: return null
+        val field = longClickField ?: info.javaClass.getDeclaredField("mOnLongClickListener")
+            .apply { isAccessible = true }
+            .also { longClickField = it }
+        field.get(info) as? View.OnLongClickListener
     }.getOrNull()
 
     private fun targets(pkg: Any?): List<Target> {

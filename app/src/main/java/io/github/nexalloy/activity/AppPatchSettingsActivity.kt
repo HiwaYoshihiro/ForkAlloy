@@ -20,8 +20,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.core.view.WindowCompat
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.core.GlassAppearance
@@ -59,8 +59,13 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         uiPrefs = loadedPrefs
         val systemDarkInitial =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        appDarkAppearance = loadedPrefs.resolveDark(systemDarkInitial)
+        val initialDark = loadedPrefs.resolveDark(systemDarkInitial)
+        appDarkAppearance = initialDark
         configureGlassDynamicRange(window, loadedPrefs.hdrOutput)
+        if (loadedPrefs.surfaceStyle.usesWallpaper) {
+            val dm = resources.displayMetrics
+            ForkAlloyWallpaperCache.warmUpAsync(applicationContext, initialDark, dm.widthPixels, dm.heightPixels)
+        }
 
         val systemBarStyle = SystemBarStyle.auto(
             android.graphics.Color.TRANSPARENT,
@@ -100,7 +105,11 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                 )
             }
 
-            ForkAlloyGlassTheme(isDark = isDark, appearance = appearance) {
+            ForkAlloyGlassTheme(
+                isDark = isDark,
+                appearance = appearance,
+                customAccent = uiPrefs.resolveAccent(),
+            ) {
                 val listState = rememberLazyListState()
                 val collapseState = rememberGlasmioHeaderCollapseState(listState)
                 val edgeProgress = rememberGlasmioHeaderScrollEdge(listState)
@@ -108,17 +117,17 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                 var menuExpanded by remember { mutableStateOf(false) }
                 val menuAnchor = rememberGlasmioMenuAnchorState()
 
-                val pageBody: @Composable (
-                    wallpaper: io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop?,
-                ) -> Unit = { wallpaper ->
+                val pageBody: @Composable (hasWallpaper: Boolean) -> Unit = { hasWallpaper ->
                     GlasmioPinnedPage(
                         title = info.appName,
                         modifier = Modifier.fillMaxSize(),
                         onNavigateBack = { finish() },
                         collapseProgress = collapseState.value,
                         topBarBlurProgress = edgeProgress,
-                        background = wallpaper?.let { source ->
-                            { Box(Modifier.fillMaxSize().drawWithContent { drawLayer(source.graphicsLayer) }) }
+                        backgroundColor = if (hasWallpaper) {
+                            Color.Transparent
+                        } else {
+                            LocalGlassColors.current.groupedBackground
                         },
                         actions = {
                             GlasmioIconButton(onClick = { showDetailsSheet = true }) {
@@ -163,17 +172,22 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                         },
                         overlayContent = { source ->
                             CompositionLocalProvider(LocalBlurBackdrop provides source) {
-                                pageBody(source)
+                                pageBody(true)
                             }
                         },
                     )
                 } else {
+                    val groupedBg = LocalGlassColors.current.groupedBackground
+                    val solidBackdrop = remember(groupedBg) { SolidColorBackdrop(groupedBg) }
                     GlasmioBackdropHost(
-                        sampledColor = LocalGlassColors.current.groupedBackground,
+                        sampledColor = groupedBg,
                         modifier = Modifier.fillMaxSize(),
-                        overlayContent = { source ->
-                            CompositionLocalProvider(LocalBlurBackdrop provides source) {
-                                pageBody(null)
+                        overlayContent = { blurSource ->
+                            CompositionLocalProvider(
+                                io.github.neoruaa.glasmio.glass.LocalGlassBackdrop provides solidBackdrop,
+                                LocalBlurBackdrop provides blurSource,
+                            ) {
+                                pageBody(false)
                             }
                         },
                     )

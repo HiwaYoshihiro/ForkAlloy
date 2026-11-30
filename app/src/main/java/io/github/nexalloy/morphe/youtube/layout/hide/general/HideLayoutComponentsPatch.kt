@@ -601,7 +601,7 @@ val HideLayoutComponents = patch(
     ::moreCommentsIconMethods.dexMethodList.forEach { method ->
         method.hookMethod(scopedHook(findViewById) {
             after {
-                if (it.args[0] == moreCommentsIcon) {
+                if ((it.args[0] as Int) == moreCommentsIcon) {
                     CommentsFilter.hideLiveChatScrollToBottomButton(it.result as? View)
                 }
             }

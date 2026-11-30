@@ -2,6 +2,7 @@ package io.github.nexalloy.revanced.instagram.profile
 
 import android.content.Context
 import app.morphe.extension.shared.Logger
+import io.github.nexalloy.DexKitNative
 import org.luckypray.dexkit.DexKitBridge
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -47,6 +48,7 @@ internal class ScreenAnswer private constructor(
             prefs.getString(key, null)?.let { parse(it, classLoader)?.let { a -> loaded = a; return } }
             thread(name = "nexalloy-screen-answer", isDaemon = true) {
                 runCatching {
+                    DexKitNative.ensureLoaded()
                     val value = DexKitBridge.create(context.applicationInfo.sourceDir).use { it.screenAnswerValue() }
                     prefs.edit().apply { prefs.all.keys.filter { it.startsWith("screen_answer:") }.forEach { remove(it) } }
                         .putString(key, value).apply()

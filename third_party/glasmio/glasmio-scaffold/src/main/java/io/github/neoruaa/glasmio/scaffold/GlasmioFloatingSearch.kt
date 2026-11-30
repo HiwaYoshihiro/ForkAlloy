@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.conditionalLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -227,10 +228,16 @@ fun GlasmioFloatingSearch(
         )) { content() }
         // Record the fading results alone. The toolbar remains a sibling and can never
         // feed its own glass pixels back into the sampled source.
+        val captureResults by remember(usesBackdrop, active, morph) {
+            derivedStateOf { usesBackdrop && (active || morph.progressState.value > 0f) }
+        }
         Box(
             Modifier.matchParentSize().glasmioAdaptiveContent().padding(top = resultsHeaderInset).then(
-                if (usesBackdrop) Modifier.layerBackdrop(resultsBackdrop).trackBackdropPosition(resultsBackdrop)
-                else Modifier,
+                if (usesBackdrop) {
+                    Modifier
+                        .conditionalLayerBackdrop(resultsBackdrop, captureEnabled = captureResults)
+                        .trackBackdropPosition(resultsBackdrop)
+                } else Modifier,
             ),
         ) {
             AnimatedVisibility(visible = active, enter = fadeIn(), exit = fadeOut()) {

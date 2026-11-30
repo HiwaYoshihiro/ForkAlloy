@@ -948,10 +948,11 @@ private class ShadowStore(
         items.forEach(::save)
     }
 
-    private fun safeName(s: String) = s.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+    private fun safeName(s: String) = s.replace(SAFE_NAME_REGEX, "_")
 
     private companion object {
         const val MAX_PENDING = 200
+        val SAFE_NAME_REGEX = Regex("[^A-Za-z0-9_.-]")
     }
 }
 

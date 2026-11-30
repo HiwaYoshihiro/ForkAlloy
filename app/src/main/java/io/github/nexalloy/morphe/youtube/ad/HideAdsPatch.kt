@@ -110,20 +110,21 @@ val HideAds = patch(
 
     // Hide ad views
     val adAttributionId = ResourceUtils.getIdIdentifier("ad_attribution")
-
-    XposedHelpers.findAndHookMethod(
-        View::class.java.name,
-        lpparam.classLoader,
-        "findViewById",
-        Int::class.java.name,
-        object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                if (param.args[0] == adAttributionId) {
-                    Logger.printDebug { "Hide Ad Attribution View" }
-                    AdsFilter.hideAdAttributionView(param.result as View)
+    if (adAttributionId != 0) {
+        XposedHelpers.findAndHookMethod(
+            View::class.java.name,
+            lpparam.classLoader,
+            "findViewById",
+            Int::class.java.name,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if ((param.args[0] as Int) == adAttributionId) {
+                        Logger.printDebug { "Hide Ad Attribution View" }
+                        AdsFilter.hideAdAttributionView(param.result as View)
+                    }
                 }
-            }
-        })
+            })
+    }
 
     // TODO Hide paid promotion label in miniplayer
 

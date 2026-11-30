@@ -1,0 +1,150 @@
+package io.github.nexalloy
+
+import androidx.compose.ui.graphics.Color
+import io.github.nexalloy.activity.ForkAlloyCatalogFilter
+import io.github.nexalloy.activity.ForkAlloyCatalogSort
+import io.github.nexalloy.activity.ForkAlloySurfaceStyle
+import io.github.nexalloy.activity.ForkAlloyUiPreferences
+import io.github.nexalloy.activity.ROUTE_APPS
+import io.github.nexalloy.activity.ROUTE_MODULE
+import io.github.nexalloy.activity.appDetailName
+import io.github.nexalloy.activity.appDetailPatch
+import io.github.nexalloy.activity.appRoute
+import io.github.nexalloy.activity.entryKey
+import io.github.nexalloy.activity.entryLevel
+import io.github.nexalloy.activity.entryTabKey
+import io.github.nexalloy.activity.groupedListAlphaFor
+import io.github.nexalloy.activity.isAppDetailRoute
+import io.github.nexalloy.activity.routeName
+import io.github.nexalloy.activity.sortAndFilterCatalog
+import io.github.nexalloy.activity.usesTabTransition
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class UiNavigationAndCatalogTest {
+
+    private data class FakeApp(val name: String, val pkg: String, val patches: Int)
+
+    @Test
+    fun `tab entry keys encode route tab and hierarchy level cleanly`() {
+        val appsRoot = entryKey(ROUTE_APPS, tab = ROUTE_APPS, level = 0, id = "root-a")
+        val detail = entryKey(appRoute("YouTube", "Hide Ads"), tab = ROUTE_APPS, level = 1, id = "yt-1")
+        val moduleRoot = entryKey(ROUTE_MODULE, tab = ROUTE_MODULE, level = 0, id = "mod-a")
+
+        assertEquals(ROUTE_APPS, appsRoot.routeName())
+        assertEquals(ROUTE_APPS, appsRoot.entryTabKey())
+        assertEquals(0, appsRoot.entryLevel())
+
+        assertTrue(detail.routeName().isAppDetailRoute())
+        assertEquals("YouTube", detail.routeName().appDetailName())
+        assertEquals("Hide Ads", detail.routeName().appDetailPatch())
+        assertEquals(ROUTE_APPS, detail.entryTabKey())
+        assertEquals(1, detail.entryLevel())
+
+        assertNull(entryKey(appRoute("Reddit"), tab = ROUTE_APPS, level = 1, id = "r-1").routeName().appDetailPatch())
+
+        // Tab switch uses cross-fade tab transition even when leaving a nested detail page.
+        assertTrue(usesTabTransition(appsRoot, moduleRoot))
+        assertTrue(usesTabTransition(detail, moduleRoot))
+        // Push & Pop inside same tab keep native iOS horizontal slide transition.
+        assertFalse(usesTabTransition(appsRoot, detail))
+        assertFalse(usesTabTransition(detail, appsRoot))
+    }
+
+    @Test
+    fun `sortAndFilterCatalog orders by installed status alphabet and patch count`() {
+        val yt = FakeApp("YouTube", "com.google.android.youtube", 42)
+        val ig = FakeApp("Instagram", "com.instagram.android", 11)
+        val zalo = FakeApp("Zalo", "com.zing.zalo", 21)
+        val apps = listOf(zalo, ig, yt)
+        val installed = mapOf("com.instagram.android" to "350.0", "com.zing.zalo" to "24.10")
+
+        val byInstalledFirst = sortAndFilterCatalog(
+            items = apps,
+            packageName = { it.pkg },
+            appName = { it.name },
+            patchCount = { it.patches },
+            installedVersions = installed,
+            sort = ForkAlloyCatalogSort.InstalledFirst,
+            filter = ForkAlloyCatalogFilter.All,
+        )
+        assertEquals(listOf("Instagram", "Zalo", "YouTube"), byInstalledFirst.map { it.name })
+
+        val byAlpha = sortAndFilterCatalog(
+            items = apps,
+            packageName = { it.pkg },
+            appName = { it.name },
+            patchCount = { it.patches },
+            installedVersions = installed,
+            sort = ForkAlloyCatalogSort.Alphabetical,
+            filter = ForkAlloyCatalogFilter.All,
+        )
+        assertEquals(listOf("Instagram", "YouTube", "Zalo"), byAlpha.map { it.name })
+
+        val byMostPatches = sortAndFilterCatalog(
+            items = apps,
+            packageName = { it.pkg },
+            appName = { it.name },
+            patchCount = { it.patches },
+            installedVersions = installed,
+            sort = ForkAlloyCatalogSort.MostPatches,
+            filter = ForkAlloyCatalogFilter.All,
+        )
+        assertEquals(listOf("YouTube", "Zalo", "Instagram"), byMostPatches.map { it.name })
+
+        val installedOnly = sortAndFilterCatalog(
+            items = apps,
+            packageName = { it.pkg },
+            appName = { it.name },
+            patchCount = { it.patches },
+            installedVersions = installed,
+            sort = ForkAlloyCatalogSort.Alphabetical,
+            filter = ForkAlloyCatalogFilter.Installed,
+        )
+        assertEquals(listOf("Instagram", "Zalo"), installedOnly.map { it.name })
+
+        val availableOnly = sortAndFilterCatalog(
+            items = apps,
+            packageName = { it.pkg },
+            appName = { it.name },
+            patchCount = { it.patches },
+            installedVersions = installed,
+            sort = ForkAlloyCatalogSort.InstalledFirst,
+            filter = ForkAlloyCatalogFilter.Uninstalled,
+        )
+        assertEquals(listOf("YouTube"), availableOnly.map { it.name })
+    }
+
+    @Test
+    fun `ForkAlloyUiPreferences defaults installedFirst to true and preserves copy semantics`() {
+        val defaults = ForkAlloyUiPreferences()
+        assertTrue(defaults.installedFirst)
+        assertTrue(defaults.gridLayout)
+        assertTrue(defaults.separateSearchItem)
+        assertEquals(ForkAlloySurfaceStyle.Regular, defaults.surfaceStyle)
+        assertEquals(0L, defaults.accentArgb)
+        assertNull(defaults.resolveAccent())
+
+        val updated = defaults.copy(installedFirst = false, accentArgb = 0xFF0A84FFL)
+        assertFalse(updated.installedFirst)
+        assertEquals(defaults.gridLayout, updated.gridLayout)
+        val resolvedAccent = updated.resolveAccent()
+        assertNotNull(resolvedAccent)
+        assertEquals(Color(0xFF0A84FF), resolvedAccent)
+    }
+
+    @Test
+    fun `ForkAlloySurfaceStyle and groupedListAlphaFor scale translucency consistently`() {
+        assertEquals(ForkAlloySurfaceStyle.Regular, ForkAlloySurfaceStyle.fromKey("unknown-style"))
+        assertEquals(1f, groupedListAlphaFor(ForkAlloySurfaceStyle.Clean, isDark = false))
+        assertEquals(1f, groupedListAlphaFor(ForkAlloySurfaceStyle.Clean, isDark = true))
+        assertEquals(0.78f, groupedListAlphaFor(ForkAlloySurfaceStyle.Regular, isDark = false))
+        assertEquals(0.66f, groupedListAlphaFor(ForkAlloySurfaceStyle.Regular, isDark = true))
+        assertEquals(0.56f, groupedListAlphaFor(ForkAlloySurfaceStyle.Clear, isDark = false))
+        assertEquals(0.46f, groupedListAlphaFor(ForkAlloySurfaceStyle.Clear, isDark = true))
+    }
+}
