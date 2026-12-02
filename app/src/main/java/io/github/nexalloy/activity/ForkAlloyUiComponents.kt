@@ -80,7 +80,7 @@ internal const val ROUTE_SEARCH = "SearchTab"
 internal const val ROUTE_ADAPTIVE_GLASS = "AdaptiveGlass"
 internal const val ROUTE_APP_PREFIX = "App:"
 
-internal val topLevelRoutes = listOf(ROUTE_APPS, ROUTE_MATERIALS, ROUTE_MODULE, ROUTE_ABOUT)
+internal val topLevelRoutes = listOf(ROUTE_APPS, ROUTE_MODULE, ROUTE_ABOUT)
 
 internal fun appRoute(appName: String, highlightPatch: String? = null): String =
     if (highlightPatch.isNullOrBlank()) "$ROUTE_APP_PREFIX$appName"
@@ -511,7 +511,7 @@ internal fun rememberSelfAppIcon(): ImageBitmap? {
         val loaded = withContext(Dispatchers.IO) {
             SelfAppIconCache.bitmap ?: runCatching {
                 val drawable = context.packageManager.getApplicationIcon(context.applicationInfo)
-                drawable.toBitmap(width = 192, height = 192, config = Bitmap.Config.ARGB_8888)
+                drawable.toBitmap(width = 128, height = 128, config = Bitmap.Config.ARGB_8888)
                     .apply { prepareToDraw() }
                     .asImageBitmap()
             }.getOrNull()?.also { SelfAppIconCache.bitmap = it }

@@ -74,6 +74,7 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGroupedListBackgroundAlpha
 import io.github.neoruaa.glasmio.core.segmentedControlBackground
@@ -154,20 +155,20 @@ private object AppIconCache {
     fun get(context: Context, pkg: String): ImageBitmap? {
         cache[pkg]?.let { cached -> return cached as? ImageBitmap }
         val loaded = runCatching {
+            val targetSize = if (ForkAlloyDeviceTier.isLowEndDevice(context)) 96 else 128
             val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
             val bitmap = when (drawable) {
                 is BitmapDrawable -> {
                     val src = drawable.bitmap
-                    if (src.width > 192 || src.height > 192) {
-                        Bitmap.createScaledBitmap(src, 128, 128, true)
+                    if (src.width > targetSize || src.height > targetSize) {
+                        Bitmap.createScaledBitmap(src, targetSize, targetSize, true)
                     } else {
                         src
                     }
                 }
                 else -> {
-                    val size = 128
-                    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bmp ->
-                        drawable.setBounds(0, 0, size, size)
+                    Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
+                        drawable.setBounds(0, 0, targetSize, targetSize)
                         drawable.draw(android.graphics.Canvas(bmp))
                     }
                 }
@@ -211,15 +212,39 @@ internal fun rememberAppIcon(context: Context, pkg: String): ImageBitmap? {
     return loaded
 }
 
-internal fun installedVersionName(context: Context, packageName: String): String? = runCatching {
-    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-    } else {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(packageName, 0)
+private object InstalledVersionCache {
+    private val missing = Any()
+    private val cache = ConcurrentHashMap<String, Any>()
+
+    fun getCached(pkg: String): String? = cache[pkg] as? String
+
+    fun hasEntry(pkg: String): Boolean = cache.containsKey(pkg)
+
+    fun put(pkg: String, version: String?) {
+        cache[pkg] = version ?: missing
     }
-    info.versionName ?: info.longVersionCode.toString()
-}.getOrNull()
+
+    fun clear() = cache.clear()
+}
+
+internal fun clearInstalledVersionCache() = InstalledVersionCache.clear()
+
+internal fun installedVersionName(context: Context, packageName: String): String? {
+    if (InstalledVersionCache.hasEntry(packageName)) {
+        return InstalledVersionCache.getCached(packageName)
+    }
+    val resolved = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, 0)
+        }
+        info.versionName ?: info.longVersionCode.toString()
+    }.getOrNull()
+    InstalledVersionCache.put(packageName, resolved)
+    return resolved
+}
 
 internal fun openAndroidAppInfo(context: Context, packageName: String) {
     runCatching {
@@ -313,6 +338,7 @@ internal fun ForkAlloyLargeTitle(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
+    val reduceTransparency = LocalGlassAppearance.current.reduceTransparency
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -323,13 +349,16 @@ internal fun ForkAlloyLargeTitle(
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0.5f)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (!reduceTransparency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val blurPx = 6.dp.toPx() * collapseProgress
                     val shouldBlur = alpha > 0.001f && blurPx >= 0.5f
                     clip = shouldBlur
                     renderEffect = if (shouldBlur) {
                         createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size)
                     } else null
+                } else {
+                    clip = false
+                    renderEffect = null
                 }
             }
             .offset(y = (-8).dp)
@@ -396,9 +425,12 @@ internal fun PatchEditorContent(
     val colors = LocalGlassColors.current
     val patches = remember(info.packageName) { visiblePatches(info) }
     val appIcon = rememberAppIcon(context, info.packageName)
-    val installedVersion by produceState<String?>(initialValue = null, info.packageName) {
-        value = withContext(Dispatchers.IO) {
-            installedVersionName(context.applicationContext ?: context, info.packageName)
+    val cachedVersion = remember(info.packageName) { InstalledVersionCache.getCached(info.packageName) }
+    val installedVersion by produceState(initialValue = cachedVersion, info.packageName) {
+        if (!InstalledVersionCache.hasEntry(info.packageName)) {
+            value = withContext(Dispatchers.IO) {
+                installedVersionName(context.applicationContext ?: context, info.packageName)
+            }
         }
     }
     val isInstalled = installedVersion != null
@@ -516,9 +548,8 @@ internal fun PatchEditorContent(
             if (idx >= 0) {
                 filterIndex = 0
                 searchQuery = ""
-                val headerItems = 1 +
+                val headerItems = 1 + // patch-large-title
                     1 + // app-summary-card
-                    (if (service == null) 1 else 0) +
                     (if (showPendingBanner) 1 else 0) +
                     (if (patches.size >= 6) 1 else 0) +
                     (if (patches.size >= 4) 1 else 0) +
@@ -528,9 +559,16 @@ internal fun PatchEditorContent(
         }
     }
 
-    val subtitle = remember(info.packageName, isInstalled, enabledCount, patches.size) {
-        if (isInstalled) "${info.packageName} · $enabledCount of ${patches.size} on"
-        else "${info.packageName} · Not installed"
+    val subtitle = remember(info.packageName, isInstalled, installedVersion) {
+        if (isInstalled) "${info.packageName} · v$installedVersion"
+        else info.packageName
+    }
+    val filterSegmentItems = remember(patches.size, enabledCount) {
+        listOf(
+            0 to "All (${patches.size})",
+            1 to "On ($enabledCount)",
+            2 to "Off (${patches.size - enabledCount})",
+        )
     }
 
     val groupedAlpha = groupedListAlphaFor(surfaceStyle, colors.isDark)
@@ -567,21 +605,6 @@ internal fun PatchEditorContent(
                     onOpenAppInfo = { openAndroidAppInfo(context, info.packageName) },
                     modifier = Modifier.padding(bottom = 14.dp),
                 )
-            }
-
-            if (service == null) {
-                item(key = "lsposed-preview-banner", contentType = "preview-banner") {
-                    Box(Modifier.padding(bottom = 14.dp)) {
-                        GlasmioGroupedList {
-                            GlasmioListRow(
-                                title = "Preview Mode",
-                                subtitle = context.getString(R.string.module_not_activated_summary),
-                                systemName = "exclamationmark.triangle",
-                                showTopSeparator = false,
-                            )
-                        }
-                    }
-                }
             }
 
             if (showPendingBanner) {
@@ -640,11 +663,7 @@ internal fun PatchEditorContent(
                 item(key = "patch-filter-segment", contentType = "filter-segment") {
                     Box(Modifier.padding(bottom = 14.dp)) {
                         GlasmioSegmentedControl(
-                            items = listOf(
-                                0 to "All (${patches.size})",
-                                1 to "On ($enabledCount)",
-                                2 to "Off (${patches.size - enabledCount})",
-                            ),
+                            items = filterSegmentItems,
                             selected = filterIndex,
                             onSelected = { filterIndex = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -706,18 +725,6 @@ internal fun PatchEditorContent(
                             context.getString(R.string.force_stop_to_apply_summary)
                         },
                     )
-                }
-            }
-
-            if (isInstalled) {
-                item(key = "open-app-info-action", contentType = "action-button") {
-                    GlasmioButton(
-                        onClick = { openAndroidAppInfo(context, info.packageName) },
-                        modifier = Modifier.fillMaxWidth(),
-                        size = GlasmioButtonSize.Large,
-                    ) {
-                        Text("Open App Info")
-                    }
                 }
             }
         }
@@ -978,16 +985,19 @@ private fun AppSummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
-    val shape = remember { ContinuousRoundedRectangle(26.dp) }
+    val reduceTransparency = LocalGlassAppearance.current.reduceTransparency
+    val shape = remember { ContinuousRoundedRectangle(24.dp) }
+    val progressShape = remember { Capsule() }
     val isInstalled = installedVersion != null
     val green = if (colors.isDark) Color(0xFF32D74B) else Color(0xFF28A745)
     val amber = if (colors.isDark) Color(0xFFFFB340) else Color(0xFFD97706)
+    val progress = if (totalCount > 0) (enabledCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
 
     val cardInner: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -995,70 +1005,83 @@ private fun AppSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                AppIconBadge(info.appName, appIcon, size = 48.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = info.appName,
-                        style = IosTypography.headline.copy(fontWeight = FontWeight(650)),
-                        color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = info.packageName,
-                        style = IosTypography.caption1,
-                        color = colors.secondaryContent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                AppIconBadge(info.appName, appIcon, size = 44.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "$enabledCount / $totalCount enabled",
+                            style = IosTypography.headline.copy(fontWeight = FontWeight(640)),
+                            color = colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!serviceConnected) {
+                            StatusBadgePill(
+                                text = "Preview",
+                                containerColor = amber.copy(alpha = 0.14f),
+                                contentColor = amber,
+                                dotColor = amber,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.5.dp)
+                                .clip(progressShape)
+                                .background(if (isInstalled) green else colors.tertiaryContent),
+                        )
+                        Text(
+                            text = if (isInstalled) {
+                                "Installed · ${info.dexSource.displayLabel()}"
+                            } else {
+                                "Not installed · ${info.dexSource.displayLabel()}"
+                            },
+                            style = IosTypography.caption1,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (isInstalled) {
                     GlasmioButton(
                         onClick = onOpenAppInfo,
                         size = GlasmioButtonSize.Small,
-                        sampleBackdrop = surfaceStyle.usesWallpaper,
+                        sampleBackdrop = surfaceStyle.usesWallpaper && !reduceTransparency,
                     ) {
                         Text("App Info")
                     }
                 }
             }
 
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(4.dp)
+                    .clip(progressShape)
+                    .background(colors.segmentedControlBackground),
             ) {
-                StatusBadgePill(
-                    text = if (isInstalled) "v$installedVersion" else "Not installed",
-                    containerColor = if (isInstalled) green.copy(alpha = 0.14f) else colors.segmentedControlBackground,
-                    contentColor = if (isInstalled) green else colors.secondaryContent,
-                    dotColor = if (isInstalled) green else null,
-                )
-                StatusBadgePill(
-                    text = "$enabledCount / $totalCount Active",
-                    containerColor = colors.accent.copy(alpha = 0.13f),
-                    contentColor = colors.accent,
-                    systemName = "slider.horizontal.3",
-                )
-                StatusBadgePill(
-                    text = info.dexSource.displayLabel(),
-                    containerColor = colors.segmentedControlBackground,
-                    contentColor = colors.secondaryContent,
-                )
-                if (!serviceConnected) {
-                    StatusBadgePill(
-                        text = "Preview",
-                        containerColor = amber.copy(alpha = 0.14f),
-                        contentColor = amber,
-                        dotColor = amber,
+                if (progress > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(4.dp)
+                            .clip(progressShape)
+                            .background(colors.accent),
                     )
                 }
             }
         }
     }
 
-    if (surfaceStyle.usesWallpaper) {
+    if (surfaceStyle.usesWallpaper && !reduceTransparency) {
         GlassSurface(
             modifier = modifier.fillMaxWidth(),
             shape = shape,

@@ -88,15 +88,34 @@ internal object ForkAlloyWallpaperCache {
         return if (existing.matches(width, height)) existing.bitmap else null
     }
 
-    fun warmUpAsync(context: Context?, isDark: Boolean, widthPx: Int, heightPx: Int) {
+    fun warmUpAsync(
+        context: Context?,
+        isDark: Boolean,
+        widthPx: Int,
+        heightPx: Int,
+        lowMemory: Boolean = false,
+    ) {
         if (getCached(isDark, widthPx, heightPx) != null) return
         val appContext = context?.applicationContext ?: context
         warmupScope.launch {
-            get(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+            get(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx, lowMemory = lowMemory)
         }
     }
 
-    fun get(context: Context?, isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap {
+    fun clear() {
+        synchronized(this) {
+            light = null
+            dark = null
+        }
+    }
+
+    fun get(
+        context: Context?,
+        isDark: Boolean,
+        widthPx: Int,
+        heightPx: Int,
+        lowMemory: Boolean = false,
+    ): ImageBitmap {
         val existing = if (isDark) dark else light
         if (existing != null && existing.isStaticAsset) return existing.bitmap
         val (width, height) = normalizedDimensions(widthPx, heightPx)
@@ -116,8 +135,12 @@ internal object ForkAlloyWallpaperCache {
                         ctx.resources,
                         resId,
                         BitmapFactory.Options().apply {
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                            // Opaque silk wallpaper needs no alpha channel; RGB_565 halves GPU texture RAM.
+                            inPreferredConfig = Bitmap.Config.RGB_565
                             inScaled = false
+                            if (lowMemory || minOf(widthPx, heightPx) <= 720) {
+                                inSampleSize = 2
+                            }
                         },
                     )?.apply { prepareToDraw() }?.asImageBitmap()
                 }.getOrNull()
@@ -360,11 +383,18 @@ internal fun ForkAlloyWallpaper(
     val dm = context.resources.displayMetrics
     val widthPx = dm.widthPixels
     val heightPx = dm.heightPixels
+    val lowMemory = ForkAlloyDeviceTier.isLowEndDevice(context)
     val cached = ForkAlloyWallpaperCache.getCached(isDark = isDark, widthPx = widthPx, heightPx = heightPx)
     val bitmap by produceState(initialValue = cached, context, isDark) {
         if (value == null) {
             value = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                ForkAlloyWallpaperCache.get(context = context, isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+                ForkAlloyWallpaperCache.get(
+                    context = context,
+                    isDark = isDark,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    lowMemory = lowMemory,
+                )
             }
         }
     }

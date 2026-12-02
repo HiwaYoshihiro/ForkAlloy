@@ -3,7 +3,7 @@ package io.github.nexalloy.morphe.youtube.layout.buttons.action
 import app.morphe.extension.youtube.innertube.NextResponseOuterClass
 import app.morphe.extension.youtube.patches.components.QuickActionButtonsFilter
 import app.morphe.extension.youtube.patches.components.VideoActionButtonsFilter
-import io.github.nexalloy.callMethod
+import de.robv.android.xposed.XposedHelpers
 import io.github.nexalloy.morphe.shared.misc.litho.filter.addLithoFilter
 import io.github.nexalloy.morphe.shared.misc.litho.node.hookTreeNodeResult
 import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceCategory
@@ -15,6 +15,11 @@ import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.shared.WatchNextResponseParserFingerprint
 import io.github.nexalloy.morphe.youtube.video.information.VideoInformationPatch
 import io.github.nexalloy.patch
+import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
+
+private val watchNextToByteArrayMethods = ConcurrentHashMap<Class<*>, Method>()
+private val EMPTY_PARAM_TYPES = emptyArray<Class<*>>()
 
 val HideVideoActionButtons = patch(
     name = "Hide video action buttons",
@@ -87,10 +92,13 @@ val HideVideoActionButtons = patch(
 
     WatchNextResponseParserFingerprint.hookMethod {
         before {
-            val messageLite = it.args[0]
+            val messageLite = it.args[0] ?: return@before
+            val toByteArray = watchNextToByteArrayMethods.computeIfAbsent(messageLite.javaClass) { clazz ->
+                XposedHelpers.findMethodBestMatch(clazz, "toByteArray", *EMPTY_PARAM_TYPES)
+            }
 
             val nextResponse =
-                NextResponseOuterClass.NextResponse.parseFrom(messageLite.callMethod("toByteArray") as ByteArray)
+                NextResponseOuterClass.NextResponse.parseFrom(toByteArray.invoke(messageLite) as ByteArray)
 
             if (!nextResponse.hasPrimaryContents()) {
                 return@before

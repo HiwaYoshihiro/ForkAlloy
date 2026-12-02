@@ -3,8 +3,6 @@ package io.github.neoruaa.glasmio.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -14,7 +12,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,16 +21,9 @@ import kotlin.math.roundToInt
 @RunWith(AndroidJUnit4::class)
 class MessageBubbleRenderingTest {
 
-    @Test fun everyNativeTapbackDecodesAsAnAnimatedImageAtItsOriginalResolution() {
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+    @Test fun everyTapbackMapsToANonBlankSymbolName() {
         for (artwork in GlasmioMessageReactionArtwork.entries) {
-            val decoded = ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, tapbackArtworkResource(artwork)))
-            assertTrue("$artwork remains animated after packaging", decoded is AnimatedImageDrawable)
-            assertEquals(132, decoded.intrinsicWidth)
-            assertEquals(132, decoded.intrinsicHeight)
-            (decoded as AnimatedImageDrawable).repeatCount = 0
-            assertEquals(0, decoded.repeatCount)
-            decoded.stop()
+            assertTrue("$artwork resolves a vector symbol", tapbackSymbolName(artwork).isNotBlank())
         }
     }
 

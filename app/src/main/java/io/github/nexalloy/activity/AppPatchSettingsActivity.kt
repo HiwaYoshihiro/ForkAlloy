@@ -57,14 +57,24 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         super.onCreate(savedInstanceState)
         val loadedPrefs = GlassPrefs.load(this)
         uiPrefs = loadedPrefs
+        val deviceLowEnd = ForkAlloyDeviceTier.isLowEndDevice(this)
+        val powerSaveInitial = ForkAlloyDeviceTier.isPowerSaveMode(this)
+        val initialLite = loadedPrefs.isLiteActive(deviceLowEnd, powerSaveInitial)
+        val initialSurface = loadedPrefs.effectiveSurfaceStyle(deviceLowEnd, powerSaveInitial)
         val systemDarkInitial =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val initialDark = loadedPrefs.resolveDark(systemDarkInitial)
         appDarkAppearance = initialDark
-        configureGlassDynamicRange(window, loadedPrefs.hdrOutput)
-        if (loadedPrefs.surfaceStyle.usesWallpaper) {
+        configureGlassDynamicRange(window, loadedPrefs.effectiveHdrOutput(deviceLowEnd, powerSaveInitial))
+        if (initialSurface.usesWallpaper) {
             val dm = resources.displayMetrics
-            ForkAlloyWallpaperCache.warmUpAsync(applicationContext, initialDark, dm.widthPixels, dm.heightPixels)
+            ForkAlloyWallpaperCache.warmUpAsync(
+                applicationContext,
+                initialDark,
+                dm.widthPixels,
+                dm.heightPixels,
+                lowMemory = deviceLowEnd,
+            )
         }
 
         val systemBarStyle = SystemBarStyle.auto(
@@ -76,9 +86,11 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
             )
         }
         enableEdgeToEdge(statusBarStyle = systemBarStyle, navigationBarStyle = systemBarStyle)
-        // Match SettingsActivity: without a request the platform keeps this screen on 60 Hz.
-        display?.supportedModes?.maxByOrNull { it.refreshRate }?.takeIf { it.refreshRate > 0f }?.let { mode ->
-            window.attributes = window.attributes.apply { preferredRefreshRate = mode.refreshRate }
+        // Only request high refresh rate when not in Lite / Battery Saver mode.
+        if (!initialLite) {
+            display?.supportedModes?.maxByOrNull { it.refreshRate }?.takeIf { it.refreshRate > 0f }?.let { mode ->
+                window.attributes = window.attributes.apply { preferredRefreshRate = mode.refreshRate }
+            }
         }
 
         val appName = intent.getStringExtra(ARGUMENT_APP_NAME)
@@ -100,11 +112,11 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                 }
             }
 
-            val appearance = remember(uiPrefs.reduceTransparency, uiPrefs.adaptiveGlass) {
-                GlassAppearance(
-                    reduceTransparency = uiPrefs.reduceTransparency,
-                    adaptiveColorScheme = uiPrefs.adaptiveGlass,
-                )
+            val appearance = remember(uiPrefs, deviceLowEnd, powerSaveInitial) {
+                uiPrefs.toGlassAppearance(deviceLowEnd, powerSaveInitial)
+            }
+            val effectiveSurface = remember(uiPrefs, deviceLowEnd, powerSaveInitial) {
+                uiPrefs.effectiveSurfaceStyle(deviceLowEnd, powerSaveInitial)
             }
 
             ForkAlloyGlassTheme(
@@ -148,7 +160,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                         PatchEditorContent(
                             info = info,
                             service = service,
-                            surfaceStyle = uiPrefs.surfaceStyle,
+                            surfaceStyle = effectiveSurface,
                             listState = listState,
                             contentPadding = padding,
                             collapseProgress = collapseState,
@@ -161,7 +173,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                     }
                 }
 
-                if (uiPrefs.surfaceStyle.usesWallpaper) {
+                if (effectiveSurface.usesWallpaper) {
                     GlasmioBackdropHost(
                         modifier = Modifier.fillMaxSize(),
                         sampledContentClipped = true,

@@ -12,9 +12,9 @@ import app.morphe.extension.youtube.innertube.GuideResponseOuterClass.PivotBarIt
 import app.morphe.extension.youtube.innertube.GuideResponseOuterClass.PivotBarItemRenderer
 import app.morphe.extension.youtube.patches.ClassicSubscriptionsLayoutPatch
 import app.morphe.extension.youtube.patches.NavigationBarPatch
+import de.robv.android.xposed.XposedHelpers
 import io.github.nexalloy.HookDsl
 import io.github.nexalloy.IScopedHookCallback
-import io.github.nexalloy.callMethod
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.setExtensionIsPatchIncluded
 import io.github.nexalloy.morphe.shared.misc.settings.preference.ListPreference
@@ -42,6 +42,26 @@ import io.github.nexalloy.scopedHook
 import org.luckypray.dexkit.wrap.DexMethod
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
+
+private val navToByteArrayMethods = ConcurrentHashMap<Class<*>, Method>()
+private val navOrElseMethods = ConcurrentHashMap<Class<*>, Method>()
+
+private val EMPTY_PARAM_TYPES = emptyArray<Class<*>>()
+
+private fun invokeToByteArray(message: Any): ByteArray {
+    val method = navToByteArrayMethods.computeIfAbsent(message.javaClass) {
+        XposedHelpers.findMethodBestMatch(it, "toByteArray", *EMPTY_PARAM_TYPES)
+    }
+    return method.invoke(message) as ByteArray
+}
+
+private fun invokeOrElseNull(optional: Any): Any? {
+    val method = navOrElseMethods.computeIfAbsent(optional.javaClass) {
+        XposedHelpers.findMethodBestMatch(it, "orElse", Any::class.java)
+    }
+    return method.invoke(optional, null)
+}
 
 private lateinit var navigationBarPaddingField: Field
 private lateinit var navigationBarUpdateHeightMethod: Method
@@ -56,15 +76,15 @@ fun setNavigationBarSystemButtonsRoom(view: View, room: Int) {
 }
 
 fun getBrowseTabRenderer(tab: Any): TabRenderer =
-    BrowseTab.parseFrom(tab.callMethod("toByteArray") as ByteArray).tabRenderer
+    BrowseTab.parseFrom(invokeToByteArray(tab)).tabRenderer
 
 fun getPivotBarItemProto(item: Any): PivotBarItemBytes =
-    PivotBarItemBytes.parseFrom(item.callMethod("toByteArray") as ByteArray)
+    PivotBarItemBytes.parseFrom(invokeToByteArray(item))
 
 fun getPivotBarItemRenderer(item: Any): PivotBarItemRenderer? {
     val message = pivotBarMessageField.get(item)
     if (pivotBarRendererClass.isInstance(message)) {
-        return PivotBarItemRenderer.parseFrom(message!!.callMethod("toByteArray") as ByteArray)
+        return PivotBarItemRenderer.parseFrom(invokeToByteArray(message!!))
     }
     return null
 }
@@ -338,7 +358,7 @@ val NavigationBar = patch(
                         null, "FEsubscriptions", ClassicSubscriptionsLayoutPatch.getSubscriptionsLabel(), icon, false
                     )
                     val optional = renderItem.invoke(null, proto)!!
-                    val item = optional.callMethod("orElse", null)
+                    val item = invokeOrElseNull(optional)
                     val updated = ClassicSubscriptionsLayoutPatch.addSubscriptionsPivotBarItem(items, item)
                     // NexAlloy: the field requires the host's immutable list, not an ArrayList.
                     if (updated !== items) it.result = listBuilder.invoke(null, updated)

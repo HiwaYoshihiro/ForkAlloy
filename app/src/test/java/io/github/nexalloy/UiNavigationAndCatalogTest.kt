@@ -3,10 +3,15 @@ package io.github.nexalloy
 import androidx.compose.ui.graphics.Color
 import io.github.nexalloy.activity.ForkAlloyCatalogFilter
 import io.github.nexalloy.activity.ForkAlloyCatalogSort
+import io.github.nexalloy.activity.ForkAlloyDeviceTier
+import io.github.nexalloy.activity.ForkAlloyPerformanceMode
 import io.github.nexalloy.activity.ForkAlloySurfaceStyle
 import io.github.nexalloy.activity.ForkAlloyUiPreferences
+import io.github.nexalloy.activity.ROUTE_ABOUT
 import io.github.nexalloy.activity.ROUTE_APPS
+import io.github.nexalloy.activity.ROUTE_MATERIALS
 import io.github.nexalloy.activity.ROUTE_MODULE
+import io.github.nexalloy.activity.topLevelRoutes
 import io.github.nexalloy.activity.appDetailName
 import io.github.nexalloy.activity.appDetailPatch
 import io.github.nexalloy.activity.appRoute
@@ -53,6 +58,14 @@ class UiNavigationAndCatalogTest {
         // Push & Pop inside same tab keep native iOS horizontal slide transition.
         assertFalse(usesTabTransition(appsRoot, detail))
         assertFalse(usesTabTransition(detail, appsRoot))
+
+        // Materials Studio lives inside the Module settings tab rather than the bottom navigation bar.
+        assertEquals(listOf(ROUTE_APPS, ROUTE_MODULE, ROUTE_ABOUT), topLevelRoutes)
+        assertFalse(ROUTE_MATERIALS in topLevelRoutes)
+        val materialsPage = entryKey(ROUTE_MATERIALS, tab = ROUTE_MODULE, level = 1, id = "mat-1")
+        assertFalse(usesTabTransition(moduleRoot, materialsPage))
+        assertFalse(usesTabTransition(materialsPage, moduleRoot))
+        assertTrue(usesTabTransition(appsRoot, materialsPage))
     }
 
     @Test
@@ -146,5 +159,51 @@ class UiNavigationAndCatalogTest {
         assertEquals(0.66f, groupedListAlphaFor(ForkAlloySurfaceStyle.Regular, isDark = true))
         assertEquals(0.56f, groupedListAlphaFor(ForkAlloySurfaceStyle.Clear, isDark = false))
         assertEquals(0.46f, groupedListAlphaFor(ForkAlloySurfaceStyle.Clear, isDark = true))
+    }
+
+    @Test
+    fun `ForkAlloyDeviceTier and performanceMode resolve Lite rendering safely for low-end devices`() {
+        // Low-RAM, <=4GB total RAM, <=4 cores, or Android 12 (API 32) classify as low-end.
+        assertTrue(ForkAlloyDeviceTier.isLowEndHardware(true, 8_000_000_000L, 512, 8, 35))
+        assertTrue(ForkAlloyDeviceTier.isLowEndHardware(false, 4_000_000_000L, 256, 8, 35))
+        assertTrue(ForkAlloyDeviceTier.isLowEndHardware(false, 8_000_000_000L, 192, 8, 35))
+        assertTrue(ForkAlloyDeviceTier.isLowEndHardware(false, 8_000_000_000L, 256, 4, 35))
+        assertTrue(ForkAlloyDeviceTier.isLowEndHardware(false, 8_000_000_000L, 256, 8, 32))
+        // Modern mid-range/flagship device (8GB RAM, 8 cores, Android 13+) does not trigger Lite in Auto mode.
+        assertFalse(ForkAlloyDeviceTier.isLowEndHardware(false, 8_000_000_000L, 256, 8, 33))
+
+        val autoPrefs = ForkAlloyUiPreferences(
+            surfaceStyle = ForkAlloySurfaceStyle.Regular,
+            performanceMode = ForkAlloyPerformanceMode.Auto,
+            adaptiveGlass = true,
+            hdrEffects = true,
+        )
+        // Auto on flagship (no battery saver) keeps full Liquid Glass.
+        assertFalse(autoPrefs.isLiteActive(deviceLowEnd = false, powerSaveMode = false))
+        assertEquals(ForkAlloySurfaceStyle.Regular, autoPrefs.effectiveSurfaceStyle(false, false))
+        assertTrue(autoPrefs.effectiveHdrOutput(false, false))
+        val flagshipAppearance = autoPrefs.toGlassAppearance(false, false)
+        assertTrue(flagshipAppearance.liquidGlassEnabled)
+        assertFalse(flagshipAppearance.reduceTransparency)
+        assertTrue(flagshipAppearance.adaptiveColorScheme)
+
+        // Auto on low-end device or Battery Saver engages Lite without mutating user surfaceStyle.
+        assertTrue(autoPrefs.isLiteActive(deviceLowEnd = true, powerSaveMode = false))
+        assertTrue(autoPrefs.isLiteActive(deviceLowEnd = false, powerSaveMode = true))
+        assertEquals(ForkAlloySurfaceStyle.Clean, autoPrefs.effectiveSurfaceStyle(true, false))
+        assertFalse(autoPrefs.effectiveHdrOutput(true, false))
+        val liteAppearance = autoPrefs.toGlassAppearance(true, false)
+        assertFalse(liteAppearance.liquidGlassEnabled)
+        assertTrue(liteAppearance.reduceTransparency)
+        assertFalse(liteAppearance.adaptiveColorScheme)
+
+        // Explicit Quality mode overrides low-end Auto detection; explicit Lite forces lightweight mode everywhere.
+        val qualityPrefs = autoPrefs.copy(performanceMode = ForkAlloyPerformanceMode.Quality)
+        assertFalse(qualityPrefs.isLiteActive(deviceLowEnd = true, powerSaveMode = true))
+        assertEquals(ForkAlloySurfaceStyle.Regular, qualityPrefs.effectiveSurfaceStyle(true, true))
+
+        val forcedLitePrefs = autoPrefs.copy(performanceMode = ForkAlloyPerformanceMode.Lite)
+        assertTrue(forcedLitePrefs.isLiteActive(deviceLowEnd = false, powerSaveMode = false))
+        assertEquals(ForkAlloySurfaceStyle.Clean, forcedLitePrefs.effectiveSurfaceStyle(false, false))
     }
 }

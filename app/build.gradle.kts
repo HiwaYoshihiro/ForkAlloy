@@ -40,11 +40,12 @@ android {
     }
     androidResources {
         additionalParameters += arrayOf("--allow-reserved-package-id", "--package-id", "0x4b")
+        localeFilters += listOf("en", "vi", "zh-rCN")
     }
     packaging.resources {
         excludes.addAll(
             arrayOf(
-                "META-INF/**", "**.bin"
+                "META-INF/**", "**.bin", "google/**"
             )
         )
     }
@@ -160,8 +161,6 @@ dependencies {
     implementation(libs.annotation)
     implementation(libs.gson)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.fuel)
-    implementation(platform(libs.okhttp.bom))
     testImplementation(kotlin("test-junit5"))
     testImplementation(libs.junit.jupiter.params)
     testImplementation(libs.jadx.core)
@@ -265,16 +264,25 @@ abstract class GenerateStringsTask @Inject constructor(
 
     // Subdirectories within each variant that contain resource files.
     private val subDirs = listOf("shared", "shared-youtube", "youtube", "music", "reddit", "sponsorblock")
+    // Keep only English (default), Vietnamese, and Simplified Chinese to avoid packing 80+ unused locales.
+    private val allowedVariants = mapOf(
+        "values" to "values",
+        "values-vi" to "values-vi",
+        "values-vi-rVN" to "values-vi",
+        "values-zh-rCN" to "values-zh-rCN",
+    )
 
     @TaskAction
     fun action() {
         val inputDir = inputDirectory.get().asFile
         val outputDir = outputDirectory.get().asFile
+        outputDir.deleteRecursively()
 
         runCatching {
-            // Process each variant directory (values, values-xx-rYY, ...)
+            // Process only allowed locale directories (values, values-vi, values-zh-rCN).
             inputDir.listFiles()?.filter { it.isDirectory }?.forEach { variant ->
-                val genResDir = File(outputDir, variant.name).apply { mkdirs() }
+                val targetName = allowedVariants[variant.name] ?: return@forEach
+                val genResDir = File(outputDir, targetName).apply { mkdirs() }
 
                 // Merge strings.xml from all subdirectories
                 val stringFiles = subDirs.map { File(variant, "$it/strings.xml") }

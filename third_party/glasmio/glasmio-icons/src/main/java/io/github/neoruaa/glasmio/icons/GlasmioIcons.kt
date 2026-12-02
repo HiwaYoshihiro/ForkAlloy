@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -106,6 +107,9 @@ object MaterialGlasmioIconResolver : GlasmioIconResolver {
         systemName.startsWith("folder") -> Icons.Default.Folder
         systemName.startsWith("globe") -> Icons.Default.Language
         systemName.startsWith("sparkles") -> Icons.Default.AutoAwesome
+        systemName.startsWith("bolt") -> Icons.Default.Bolt
+        systemName.startsWith("hand.thumbsup") -> Icons.Default.ThumbUp
+        systemName.startsWith("hand.thumbsdown") -> Icons.Default.ThumbDown
         else -> Icons.Default.Widgets
     }
 }
@@ -134,8 +138,10 @@ internal fun GlasmioResolvedIcon(
     size: Dp,
     mirrored: Boolean,
 ) {
-    val vector = LocalGlasmioIconResolver.current.resolve(systemName)
-        ?: MaterialGlasmioIconResolver.resolve(systemName)
+    val resolver = LocalGlasmioIconResolver.current
+    val vector = remember(resolver, systemName) {
+        resolver.resolve(systemName) ?: MaterialGlasmioIconResolver.resolve(systemName)
+    }
     Icon(vector, contentDescription,
         modifier.size(size).then(if (mirrored && !vector.autoMirror) Modifier.scale(-1f, 1f) else Modifier), tint)
 }

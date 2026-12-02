@@ -17,6 +17,7 @@ import io.github.nexalloy.morphe.tiktok.shared.Model
 import io.github.nexalloy.morphe.tiktok.shared.TikTokUi
 import io.github.nexalloy.patch
 import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
 
@@ -49,8 +50,8 @@ val CopyBioAndIds = patch(
 internal object CopyIds {
     private const val ROW_TAG = "nexalloy_copy_ids"
 
-    private val bios = WeakHashMap<View, String?>()
-    private val margins = WeakHashMap<View, Int>()
+    private val bios = Collections.synchronizedMap(WeakHashMap<View, String?>())
+    private val margins = Collections.synchronizedMap(WeakHashMap<View, Int>())
 
     @Volatile
     var sharePackage: WeakReference<Any?> = WeakReference(null)
@@ -67,8 +68,9 @@ internal object CopyIds {
 
     fun onBio(view: TextView, bio: String?) {
         bios[view] = bio
-        view.post { install(view) }
-        view.postDelayed({ install(view) }, 600)
+        val weakView = WeakReference(view)
+        view.post { weakView.get()?.let(::install) }
+        view.postDelayed({ weakView.get()?.takeIf { it.isAttachedToWindow }?.let(::install) }, 600)
     }
 
     private fun install(view: TextView) {
@@ -139,7 +141,14 @@ internal object CopyIds {
     }
 
     private fun showRow(panel: FrameLayout, targets: List<Target>) {
-        var row = (0 until panel.childCount).map(panel::getChildAt).firstOrNull { it.tag == ROW_TAG } as? LinearLayout
+        var row: LinearLayout? = null
+        for (i in 0 until panel.childCount) {
+            val child = panel.getChildAt(i)
+            if (child.tag == ROW_TAG) {
+                row = child as? LinearLayout
+                break
+            }
+        }
         if (targets.isEmpty()) {
             row?.visibility = View.GONE
             reserve(panel, row, 0)

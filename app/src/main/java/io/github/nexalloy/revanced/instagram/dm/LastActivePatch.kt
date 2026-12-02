@@ -10,6 +10,18 @@ import io.github.nexalloy.revanced.instagram.download.I18n
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+private class LastActiveTimeCache {
+    var locale: Locale? = null
+    var timeFormat: DateFormat? = null
+    val today: Calendar = Calendar.getInstance()
+    val then: Calendar = Calendar.getInstance()
+    val date: Date = Date()
+}
+
+private val lastActiveCache = ThreadLocal.withInitial { LastActiveTimeCache() }
 
 val ShowLastActive = patch(
     name = "Show when someone was last active",
@@ -37,11 +49,32 @@ val ShowLastActive = patch(
 private fun exact(res: Resources, at: Long): String? {
     val app = AndroidAppHelper.currentApplication() ?: return null
     val locale = res.configuration.locales[0]
-    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(at))
-    val today = Calendar.getInstance().apply { timeInMillis = System.currentTimeMillis() }
-    val then = Calendar.getInstance().apply { timeInMillis = at }
-    val sameDay = today.get(Calendar.YEAR) == then.get(Calendar.YEAR) && today.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    val cache = lastActiveCache.get()!!
+    val tz = TimeZone.getDefault()
+    if (cache.today.timeZone != tz) {
+        cache.today.timeZone = tz
+        cache.then.timeZone = tz
+        cache.timeFormat = null
+    }
+    val fmt = if (cache.locale == locale && cache.timeFormat != null) {
+        cache.timeFormat!!
+    } else {
+        DateFormat.getTimeInstance(DateFormat.SHORT, locale).also {
+            cache.locale = locale
+            cache.timeFormat = it
+        }
+    }
+    cache.date.time = at
+    val time = fmt.format(cache.date)
+    cache.today.timeInMillis = System.currentTimeMillis()
+    cache.then.timeInMillis = at
+    val sameDay = cache.today.get(Calendar.YEAR) == cache.then.get(Calendar.YEAR) &&
+        cache.today.get(Calendar.DAY_OF_YEAR) == cache.then.get(Calendar.DAY_OF_YEAR)
     val stamp = if (sameDay) time
-    else DateUtils.formatDateTime(app, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_ABBREV_MONTH) + ", " + time
+    else DateUtils.formatDateTime(
+        app,
+        at,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR or DateUtils.FORMAT_ABBREV_MONTH,
+    ) + ", " + time
     return I18n.t(app, R.string.ig_active_at, stamp).takeIf { it.isNotEmpty() }
 }

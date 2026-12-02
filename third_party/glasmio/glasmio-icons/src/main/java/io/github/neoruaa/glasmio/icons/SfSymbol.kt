@@ -164,8 +164,8 @@ fun SfIcon(
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val toolbar = LocalSfToolbarSymbols.current
-    val codePoint = SfSymbolCatalog.codePointOrNull(systemName)
     val glyphs = rememberSfGlyphCoverage(LocalGlasmioSymbolTypeface.current)
+    val codePoint = if (glyphs != null) SfSymbolCatalog.codePointOrNull(systemName) else null
     if (codePoint == null || glyphs == null || !glyphs.hasGlyph(codePoint)) {
         GlasmioResolvedIcon(systemName, contentDescription, modifier, tint, size,
             mirrored && layoutDirection == LayoutDirection.Rtl)

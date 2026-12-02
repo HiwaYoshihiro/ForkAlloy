@@ -316,6 +316,7 @@ fun GlasmioNavigationScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val backdrop = contentBackdrop
+    val usesBackdrop = LocalGlassAppearance.current.usesBackdrop
     val titles = remember { PageTitleRegistry() }
     val headerTop = WindowInsets.glasmioPageHeaderInsets.asPaddingValues().calculateTopPadding()
     val padding = remember(headerTop) {
@@ -323,7 +324,7 @@ fun GlasmioNavigationScaffold(
     }
     CompositionLocalProvider(LocalPageTitles provides titles) {
         Box(modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().layerBackdrop(backdrop, reuseContent = true).trackBackdropPosition(backdrop)
+            Box(Modifier.fillMaxSize().conditionalLayerBackdrop(backdrop, usesBackdrop, reuseContent = true).trackBackdropPosition(backdrop)
                 .background(LocalGlassColors.current.groupedBackground)) { content(padding) }
             GlasmioNavigationHeaderOverlay(
                 motion = motion,

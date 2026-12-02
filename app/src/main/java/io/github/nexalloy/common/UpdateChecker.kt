@@ -11,28 +11,38 @@ import android.text.method.LinkMovementMethod
 import android.widget.TextView
 import app.morphe.extension.shared.Logger
 import app.morphe.extension.shared.Utils
-import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
-import fuel.Fuel
-import fuel.get
 import io.github.nexalloy.BuildConfig
-import io.github.nexalloy.hookMethod
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.io.readString
+import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 
 data class ReleaseInfo(
-    @SerializedName("tag_name") val tagName: String,
-    @SerializedName("body_html") val releaseNoteHtml: String,
-    @SerializedName("html_url") val releaseUrl: String
+    val tagName: String,
+    val releaseNoteHtml: String,
+    val releaseUrl: String
 )
+
+internal fun parseReleaseInfoJson(json: String): ReleaseInfo {
+    val obj = JSONObject(json)
+    return ReleaseInfo(
+        tagName = obj.getString("tag_name"),
+        releaseNoteHtml = obj.optString("body_html", ""),
+        releaseUrl = obj.getString("html_url"),
+    )
+}
 
 data class VersionInfo(val versionCode: Int, val versionName: String) {
     companion object {
@@ -61,7 +71,8 @@ const val currentVersionCode = BuildConfig.VERSION_CODE
 
 class UpdateChecker() : CoroutineScope {
     companion object {
-        private val gson = Gson()
+        private const val CONNECT_TIMEOUT_MS = 10_000
+        private const val READ_TIMEOUT_MS = 10_000
     }
 
     override val coroutineContext: CoroutineContext =
@@ -73,6 +84,7 @@ class UpdateChecker() : CoroutineScope {
     private lateinit var latestVersionInfo: VersionInfo
     private lateinit var latestRelease: ReleaseInfo
 
+    @Volatile
     var runOnce = false
 
     fun setActivity(activity: Activity) {
@@ -80,21 +92,32 @@ class UpdateChecker() : CoroutineScope {
     }
 
     fun hookNewActivity() {
+        // Skip installing a global Instrumentation.newActivity hook on 90% of app launches.
+        if (Random.nextInt(0, 10) != 0) return
 
-        XposedHelpers.findMethodExact(
+        val fired = AtomicBoolean(false)
+        val unhookRef = AtomicReference<XC_MethodHook.Unhook?>(null)
+        val method = XposedHelpers.findMethodExact(
             Instrumentation::class.java,
             "newActivity",
             ClassLoader::class.java,
             String::class.java,
             Intent::class.java
-        ).hookMethod {
-            after {
-                if (!runOnce) {
-                    runOnce = true
-                    currentActivity = WeakReference(it.result as Activity)
-                    autoCheckUpdate()
-                }
+        )
+        val unhook = XposedBridge.hookMethod(method, object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                val activity = param.result as? Activity ?: return
+                if (!fired.compareAndSet(false, true)) return
+                runOnce = true
+                unhookRef.getAndSet(null)?.unhook()
+                currentActivity = WeakReference(activity)
+                Logger.printInfo { "start auto check update." }
+                runCatching { checkUpdate() }
             }
+        })
+        unhookRef.set(unhook)
+        if (fired.get()) {
+            unhookRef.getAndSet(null)?.unhook()
         }
     }
 
@@ -104,21 +127,36 @@ class UpdateChecker() : CoroutineScope {
         runCatching { checkUpdate() }
     }
 
+    private fun fetchGitHubReleaseJson(url: String): String? {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/vnd.github.html+json")
+            setRequestProperty("User-Agent", "ForkAlloy/${BuildConfig.VERSION_NAME}")
+        }
+        return try {
+            val statusCode = connection.responseCode
+            if (statusCode != HttpURLConnection.HTTP_OK) {
+                Logger.printException { "Failed to fetch release ($url): HTTP $statusCode" }
+                return null
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun checkUpdate(silent: Boolean = true) {
         launch {
             try {
-                val response = Fuel.get(
-                    "https://api.github.com/repos/$OWNER/$REPO/releases/latest",
-                    headers = mapOf("Accept" to "application/vnd.github.html+json")
-                )
-                if (response.statusCode != 200) {
-                    Logger.printException { "Failed to fetch latest release: HTTP ${response.statusCode}" }
-                    return@launch
-                }
+                val content = fetchGitHubReleaseJson(
+                    "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
+                ) ?: return@launch
 
-                val content = response.source.readString()
                 Logger.printDebug { content }
-                latestRelease = gson.fromJson(content, ReleaseInfo::class.java)
+                latestRelease = parseReleaseInfoJson(content)
                 latestVersionInfo = VersionInfo.fromTagName(latestRelease.tagName)
                 Logger.printDebug { "$latestVersionInfo" }
                 if (latestVersionInfo.versionCode > currentVersionCode) {
@@ -137,19 +175,13 @@ class UpdateChecker() : CoroutineScope {
     @Deprecated("Test only.")
     fun showRelease(version: String) {
         launch {
-            val response = Fuel.get(
-                "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$version",
-                headers = mapOf("Accept" to "application/vnd.github.html+json")
-            )
-            if (response.statusCode != 200) {
-                Logger.printException { "responseCode ${response.statusCode}" }
-                return@launch
-            }
+            val content = fetchGitHubReleaseJson(
+                "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$version"
+            ) ?: return@launch
 
-            val content = response.source.readString()
             Logger.printDebug { content }
 
-            latestRelease = gson.fromJson(content, ReleaseInfo::class.java)
+            latestRelease = parseReleaseInfoJson(content)
             latestVersionInfo = VersionInfo.fromTagName(latestRelease.tagName)
             showUpdateDialog()
         }
@@ -184,9 +216,10 @@ class UpdateChecker() : CoroutineScope {
 
     private fun openReleasePage() {
         try {
+            val activity = currentActivity.get() ?: return
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(latestRelease.releaseUrl))
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            requireActivity().startActivity(intent)
+            activity.startActivity(intent)
         } catch (e: Exception) {
             e.printStackTrace()
             Utils.showToastLong(e.message.toString())
