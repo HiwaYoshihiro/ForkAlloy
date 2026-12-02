@@ -87,6 +87,7 @@ private val DefaultShadow = { Shadow.Default }
 private val FullResolutionSampling: (Size, Density) -> Float = { _, _ -> 1f }
 private val DefaultOnDrawBackdrop: DrawScope.(DrawScope.() -> Unit) -> Unit = { it() }
 private val NoBackdropEffects: BackdropEffectScope.() -> Unit = {}
+private val RectangleShapeBlock: () -> Shape = { RectangleShape }
 
 /** Draws [backdrop] directly into the current draw pass without allocating an offscreen layer or RenderEffect. */
 fun Modifier.drawDirectBackdrop(backdrop: Backdrop): Modifier =
@@ -173,7 +174,7 @@ fun Modifier.sampleBackdropLuminance(
     luminanceState: BackdropLuminance,
     sampleBounds: (() -> Rect)? = null,
 ): Modifier = this.then(DrawBackdropElement(
-    backdrop = backdrop, shapeProvider = ShapeProvider { RectangleShape }, effects = NoBackdropEffects,
+    backdrop = backdrop, shapeProvider = ShapeProvider(RectangleShapeBlock), effects = NoBackdropEffects,
     layerBlock = null, exportedBackdrop = null, luminanceState = luminanceState,
     samplingScale = FullResolutionSampling, onDrawBehind = null,
     onDrawBackdrop = DefaultOnDrawBackdrop, onDrawSurface = null, onDrawFront = null,
@@ -329,7 +330,9 @@ private class DrawBackdropElement(
 
     override fun update(node: DrawBackdropNode) {
         node.updateBackdrop(backdrop)
-        node.shapeProvider = shapeProvider
+        if (node.shapeProvider != shapeProvider) {
+            node.shapeProvider = shapeProvider
+        }
         node.effects = effects
         node.layerBlock = layerBlock
         if (node.exportedBackdrop != exportedBackdrop) {

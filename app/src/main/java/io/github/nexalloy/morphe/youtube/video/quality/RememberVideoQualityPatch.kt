@@ -85,13 +85,18 @@ val RememberVideoQuality = patch {
     // The quality is sent as if the user just selected it, in every request.
     val parseFrom = ProtobufClassParseByteArrayWithRegistryFingerprint.method
     val registry = GeneratedRegistryFingerprint.method.invoke(null)
+    val abrStateCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Pair<java.lang.reflect.Method, Any?>>()
     ClientAbrStateFingerprint.hookMethod {
         after {
             val state = it.result ?: return@after
+            val (toByteArray, defaultInstance) = abrStateCache.getOrPut(state.javaClass) {
+                val toBytes = state.javaClass.getMethod("toByteArray").apply { isAccessible = true }
+                val defInst = state.javaClass.getMethod("getDefaultInstance").invoke(null)
+                toBytes to defInst
+            }
             val bytes = RememberVideoQualityPatch.overrideClientAbrStateBytes(
-                state.callMethod("toByteArray") as ByteArray
+                toByteArray.invoke(state) as ByteArray
             ) ?: return@after
-            val defaultInstance = state.javaClass.getMethod("getDefaultInstance").invoke(null)
             it.result = parseFrom.invoke(null, defaultInstance, bytes, registry)
         }
     }

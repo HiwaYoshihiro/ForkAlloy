@@ -101,9 +101,19 @@ internal object ProfilePicDownloadHook {
         menu.show()
     }
 
+    private val USERNAME_REGEX = Regex("[a-zA-Z0-9._]+")
+    private val DIGITS_ONLY_REGEX = Regex("\\d+")
+    private val NO_METHOD = Any()
+    private val getUrlMethodCache = ConcurrentHashMap<Class<*>, Any>()
+    @Volatile
+    private var actionBarTitleId = -1
+
     private fun fullSizeUrl(user: Any?): String? {
         val info = user?.let { runCatching { ProfileHeader.hdPictureGetter?.invoke(it) }.getOrNull() } ?: return null
-        return runCatching { info.javaClass.getMethod("getUrl").invoke(info) as? String }.getOrNull()?.takeIf { it.startsWith("http") }
+        val getter = getUrlMethodCache.getOrPut(info.javaClass) {
+            runCatching { info.javaClass.getMethod("getUrl") }.getOrDefault(NO_METHOD)
+        } as? java.lang.reflect.Method ?: return null
+        return runCatching { getter.invoke(info) as? String }.getOrNull()?.takeIf { it.startsWith("http") }
     }
 
     private fun copy(ctx: Context, text: String) {
@@ -157,13 +167,16 @@ internal object ProfilePicDownloadHook {
         val candidates = ArrayList<CharSequence?>()
         runCatching { candidates.add(activity.actionBar?.title) }
         runCatching {
-            val id = activity.resources.getIdentifier("action_bar_title", "id", activity.packageName)
+            val id = if (actionBarTitleId != -1) actionBarTitleId
+            else activity.resources.getIdentifier("action_bar_title", "id", activity.packageName).also {
+                actionBarTitleId = it
+            }
             if (id != 0) candidates.add(activity.findViewById<TextView>(id)?.text)
         }
         runCatching { candidates.add(activity.title) }
         return candidates.firstNotNullOfOrNull { cs ->
             cs?.toString()?.trim()?.takeIf {
-                it.length in 1..30 && it.matches(Regex("[a-zA-Z0-9._]+")) && !it.matches(Regex("\\d+"))
+                it.length in 1..30 && USERNAME_REGEX.matches(it) && !DIGITS_ONLY_REGEX.matches(it)
             }
         }
     }

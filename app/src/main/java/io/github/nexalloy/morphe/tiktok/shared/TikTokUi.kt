@@ -61,6 +61,7 @@ internal object TikTokUi {
 internal object Model {
     private val fields = ConcurrentHashMap<String, java.util.Optional<Field>>()
     private val getters = ConcurrentHashMap<String, java.util.Optional<Method>>()
+    private val typedFields = ConcurrentHashMap<String, List<Field>>()
 
     fun get(obj: Any?, getter: String, field: String = ""): Any? {
         obj ?: return null
@@ -88,15 +89,23 @@ internal object Model {
 
     fun ofType(obj: Any?, type: Class<*>): Any? {
         obj ?: return null
-        var c: Class<*>? = obj.javaClass
-        while (c != null && c != Any::class.java) {
-            for (f in c.declaredFields) {
-                if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
-                if (!type.isAssignableFrom(f.type) && !f.type.isAssignableFrom(type)) continue
-                val v = runCatching { f.isAccessible = true; f.get(obj) }.getOrNull()
-                if (type.isInstance(v)) return v
+        val key = obj.javaClass.name + ":" + type.name
+        val candidates = typedFields.getOrPut(key) {
+            val out = ArrayList<Field>()
+            var c: Class<*>? = obj.javaClass
+            while (c != null && c != Any::class.java) {
+                for (f in c.declaredFields) {
+                    if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
+                    if (!type.isAssignableFrom(f.type) && !f.type.isAssignableFrom(type)) continue
+                    if (runCatching { f.isAccessible = true }.isSuccess) out += f
+                }
+                c = c.superclass
             }
-            c = c.superclass
+            out
+        }
+        for (f in candidates) {
+            val v = runCatching { f.get(obj) }.getOrNull()
+            if (type.isInstance(v)) return v
         }
         return null
     }

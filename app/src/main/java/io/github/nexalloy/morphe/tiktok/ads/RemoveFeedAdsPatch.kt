@@ -3,13 +3,13 @@ package io.github.nexalloy.morphe.tiktok.ads
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.IHookCallback
 import io.github.nexalloy.PatchExecutor
-import io.github.nexalloy.callMethodOrNull
 import io.github.nexalloy.findClassOrNull
-import io.github.nexalloy.getObjectFieldOrNull
+import io.github.nexalloy.findFieldOrNull
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.morphe.tiktok.shared.realMatches
-import io.github.nexalloy.setObjectField
+import java.lang.reflect.Field
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "[TikTok ads]"
 
@@ -127,8 +127,9 @@ internal val TikTokFeedFilterHooks = patch(name = "<TikTokFeedFilterHooks>") {
 
     run {
         val results = SEARCH_MIX_FEED_LIST_CLASS.findClassOrNull(classLoader) ?: error("$SEARCH_MIX_FEED_LIST_CLASS not found")
+        val mItemsField = results.findFieldOrNull("mItems")?.apply { isAccessible = true }
         results.getDeclaredMethod("setRequestId", String::class.java).hookMethod {
-            before { param -> filterSearchResults(param.thisObject) }
+            before { param -> filterSearchResults(param.thisObject, mItemsField) }
         }
     }
 
@@ -184,16 +185,22 @@ private fun filterFeedItemList(feedItemList: Any?, source: String) {
     if (AwemeAdFilter.hideAds) clearPreloadAds(feedItemList)
 }
 
+private val NO_PRELOAD_FIELD = Any()
+private val preloadAdsFieldCache = ConcurrentHashMap<Class<*>, Any>()
+
 private fun clearPreloadAds(feedItemList: Any) {
-    val ads = feedItemList.getObjectFieldOrNull("preloadAds") as? List<*>
+    val field = preloadAdsFieldCache.getOrPut(feedItemList.javaClass) {
+        feedItemList.javaClass.findFieldOrNull("preloadAds")?.apply { isAccessible = true } ?: NO_PRELOAD_FIELD
+    } as? Field ?: return
+    val ads = runCatching { field.get(feedItemList) as? List<*> }.getOrNull()
     if (ads.isNullOrEmpty()) return
-    runCatching { feedItemList.setObjectField("preloadAds", ArrayList<Any?>(0)) }
+    runCatching { field.set(feedItemList, ArrayList<Any?>(0)) }
         .onSuccess { logRemoved("topViewPreload", ads.size) }
 }
 
-private fun filterSearchResults(results: Any?) {
-    if (results == null || !AwemeAdFilter.hideAds) return
-    val cards = results.getObjectFieldOrNull("mItems") as? List<*>
+private fun filterSearchResults(results: Any?, mItemsField: Field?) {
+    if (results == null || mItemsField == null || !AwemeAdFilter.hideAds) return
+    val cards = runCatching { mItemsField.get(results) as? List<*> }.getOrNull()
     if (cards.isNullOrEmpty()) return
     val kept = try {
         cards.filterNot(AwemeAdFilter::isSearchAdCard)
@@ -201,19 +208,20 @@ private fun filterSearchResults(results: Any?) {
         return
     }
     if (kept.size == cards.size || kept.isEmpty()) return
-    runCatching { results.setObjectField("mItems", ArrayList(kept)) }
+    runCatching { mItemsField.set(results, ArrayList(kept)) }
         .onSuccess { logRemoved("searchAds", cards.size - kept.size) }
 }
 
 private fun PatchExecutor.hookFriendsFeed() {
     val response = FRIENDS_FEED_RESPONSE_CLASS.findClassOrNull(classLoader)
         ?: error("$FRIENDS_FEED_RESPONSE_CLASS not found")
+    val friendFeedDataField = response.findFieldOrNull("friendFeedData")?.apply { isAccessible = true }
 
     fun filter(owner: Any?, source: String) {
-        if (owner == null || !AwemeAdFilter.enabled || !response.isInstance(owner)) return
-        val list = owner.getObjectFieldOrNull("friendFeedData") as? List<*> ?: return
+        if (owner == null || friendFeedDataField == null || !AwemeAdFilter.enabled || !response.isInstance(owner)) return
+        val list = runCatching { friendFeedDataField.get(owner) as? List<*> }.getOrNull() ?: return
         val kept = AwemeAdFilter.filteredCopyOrNull(list, AwemeAdFilter::awemeOf) ?: return
-        runCatching { owner.setObjectField("friendFeedData", kept) }
+        runCatching { friendFeedDataField.set(owner, kept) }
             .onSuccess { logRemoved(source, list.size - kept.size) }
     }
 
@@ -248,6 +256,7 @@ private fun logRemoved(source: String, removed: Int) {
 
 private fun PatchExecutor.hookFollowingFeed() {
     val followFeedList = classLoader.loadClass(FOLLOW_FEED_LIST_CLASS)
+    val setItemsMethod = followFeedList.getMethod("setItems", List::class.java)
 
     followFeedList.getMethod("getItems").hookMethod {
         after { param ->
@@ -259,14 +268,14 @@ private fun PatchExecutor.hookFollowingFeed() {
             @Suppress("UNCHECKED_CAST")
             val edited = runCatching { (list as MutableList<Any?>).run { clear(); addAll(kept) } }.isSuccess
             if (!edited) {
-                owner.callMethodOrNull("setItems", kept)
+                runCatching { setItemsMethod.invoke(owner, kept) }
                 param.result = kept
             }
             logRemoved("followingFeed", removed)
         }
     }
 
-    followFeedList.getMethod("setItems", List::class.java).hookMethod {
+    setItemsMethod.hookMethod {
         before { param ->
             AwemeAdFilter.filteredCopyOrNull(param.args[0] as? List<*>, AwemeAdFilter::awemeOf)
                 ?.let { param.args[0] = it }

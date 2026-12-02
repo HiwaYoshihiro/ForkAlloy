@@ -30,6 +30,10 @@ import io.github.neoruaa.glasmio.glass.render.effects.runtimeShaderEffect
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 
 private val ProgressiveBlurSamplingScale: (Size, Density) -> Float = { _, _ -> 0.5f }
+private val ProgressiveBlurShapeBlock: () -> androidx.compose.ui.graphics.Shape = { RectangleShape }
+
+private val ProgressiveBlurThreadShaders =
+    ThreadLocal.withInitial { java.util.EnumMap<ProgressiveBlurKernel, Array<android.graphics.RuntimeShader?>>(ProgressiveBlurKernel::class.java) }
 
 // A normalized intensity animation keeps the same programs throughout. Only the static
 // loop bound differs between families; each pixel still uses its exact local radius.
@@ -222,8 +226,11 @@ fun createProgressiveBackdropBlurRenderEffect(
     val kernel = ProgressiveBlurKernel.entries.firstOrNull { maximumReach + 1f <= it.limit }
         ?: ProgressiveBlurKernel.Full
 
-    fun pass(source: String, extent: Float): android.graphics.RenderEffect {
-        val shader = android.graphics.RuntimeShader(source).apply {
+    val cache = ProgressiveBlurThreadShaders.get()!!
+    val pair = cache.getOrPut(kernel) { arrayOfNulls(2) }
+
+    fun pass(slot: Int, source: String, extent: Float): android.graphics.RenderEffect {
+        val shader = (pair[slot] ?: android.graphics.RuntimeShader(source).also { pair[slot] = it }).apply {
             setFloatUniform("blurRadius", resolvedRadius)
             setFloatUniform("extent", extent)
             setFloatUniform("startIntensity", startIntensity)
@@ -234,8 +241,8 @@ fun createProgressiveBackdropBlurRenderEffect(
         return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content")
     }
 
-    val horizontal = pass(kernel.horizontal, size.width)
-    val vertical = pass(kernel.vertical, size.height)
+    val horizontal = pass(0, kernel.horizontal, size.width)
+    val vertical = pass(1, kernel.vertical, size.height)
     return android.graphics.RenderEffect.createChainEffect(vertical, horizontal).asComposeRenderEffect()
 }
 
@@ -285,7 +292,7 @@ fun Modifier.progressiveBlurBackdrop(
     // HWUI prepares invisible child trees too. Keep the filter node and its
     // shader cache, but detach the unused source graph at the zero endpoint.
     backdrop = if (!active) emptyBackdrop() else backdrop,
-    shape = { RectangleShape },
+    shape = ProgressiveBlurShapeBlock,
     samplingScale = ProgressiveBlurSamplingScale,
     effects = { progressiveBackdropBlurInternal(maxRadius.toPx(), fadeLowRadius = true) },
 )

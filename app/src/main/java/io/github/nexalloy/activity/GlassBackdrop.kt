@@ -25,12 +25,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.nexalloy.R
@@ -66,7 +62,15 @@ internal object ForkAlloyWallpaperCache {
 
     private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private class Cached(val width: Int, val height: Int, val bitmap: ImageBitmap)
+    private class Cached(
+        val width: Int,
+        val height: Int,
+        val bitmap: ImageBitmap,
+        val isStaticAsset: Boolean,
+    )
+
+    private fun Cached.matches(width: Int, height: Int): Boolean =
+        isStaticAsset || (this.width == width && this.height == height)
 
     private fun normalizedDimensions(widthPx: Int, heightPx: Int): Pair<Int, Int> {
         val rawW = widthPx.coerceAtLeast(360)
@@ -78,13 +82,10 @@ internal object ForkAlloyWallpaperCache {
     }
 
     fun getCached(isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap? {
+        val existing = (if (isDark) dark else light) ?: return null
+        if (existing.isStaticAsset) return existing.bitmap
         val (width, height) = normalizedDimensions(widthPx, heightPx)
-        val existing = if (isDark) dark else light
-        return if (existing != null && existing.width == width && existing.height == height) {
-            existing.bitmap
-        } else {
-            null
-        }
+        return if (existing.matches(width, height)) existing.bitmap else null
     }
 
     fun warmUpAsync(context: Context?, isDark: Boolean, widthPx: Int, heightPx: Int) {
@@ -96,15 +97,16 @@ internal object ForkAlloyWallpaperCache {
     }
 
     fun get(context: Context?, isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap {
-        val (width, height) = normalizedDimensions(widthPx, heightPx)
         val existing = if (isDark) dark else light
-        if (existing != null && existing.width == width && existing.height == height) {
+        if (existing != null && existing.isStaticAsset) return existing.bitmap
+        val (width, height) = normalizedDimensions(widthPx, heightPx)
+        if (existing != null && existing.matches(width, height)) {
             return existing.bitmap
         }
         val appContext = context?.applicationContext ?: context
         return synchronized(this) {
             val cached = if (isDark) dark else light
-            if (cached != null && cached.width == width && cached.height == height) {
+            if (cached != null && cached.matches(width, height)) {
                 return@synchronized cached.bitmap
             }
             val decoded = appContext?.let { ctx ->
@@ -113,15 +115,23 @@ internal object ForkAlloyWallpaperCache {
                     BitmapFactory.decodeResource(
                         ctx.resources,
                         resId,
-                        BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 },
+                        BitmapFactory.Options().apply {
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                            inScaled = false
+                        },
                     )?.apply { prepareToDraw() }?.asImageBitmap()
                 }.getOrNull()
             }
-            val resolved = decoded ?: renderSilkWallpaper(isDark = isDark, w = width, h = height)
-                .apply { prepareToDraw() }
-                .asImageBitmap()
-            if (isDark) dark = Cached(width, height, resolved) else light = Cached(width, height, resolved)
-            resolved
+            val entry = if (decoded != null) {
+                Cached(decoded.width, decoded.height, decoded, isStaticAsset = true)
+            } else {
+                val rendered = renderSilkWallpaper(isDark = isDark, w = width, h = height)
+                    .apply { prepareToDraw() }
+                    .asImageBitmap()
+                Cached(width, height, rendered, isStaticAsset = false)
+            }
+            if (isDark) dark = entry else light = entry
+            entry.bitmap
         }
     }
 
@@ -347,15 +357,11 @@ internal fun ForkAlloyWallpaper(
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val context = LocalContext.current.applicationContext ?: LocalContext.current
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val config = LocalConfiguration.current
-    val widthPx = view.width.takeIf { it > 0 }
-        ?: with(density) { config.screenWidthDp.dp.roundToPx() }
-    val heightPx = view.height.takeIf { it > 0 }
-        ?: with(density) { config.screenHeightDp.dp.roundToPx() }
+    val dm = context.resources.displayMetrics
+    val widthPx = dm.widthPixels
+    val heightPx = dm.heightPixels
     val cached = ForkAlloyWallpaperCache.getCached(isDark = isDark, widthPx = widthPx, heightPx = heightPx)
-    val bitmap by produceState(initialValue = cached, context, isDark, widthPx, heightPx) {
+    val bitmap by produceState(initialValue = cached, context, isDark) {
         if (value == null) {
             value = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ForkAlloyWallpaperCache.get(context = context, isDark = isDark, widthPx = widthPx, heightPx = heightPx)

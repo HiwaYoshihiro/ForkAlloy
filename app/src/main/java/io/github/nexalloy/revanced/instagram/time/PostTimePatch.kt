@@ -3,7 +3,9 @@ package io.github.nexalloy.revanced.instagram.time
 import android.content.Context
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
+import java.lang.reflect.Field
 import java.lang.reflect.Modifier
+import java.util.concurrent.ConcurrentHashMap
 
 val ShowPostTime = patch(
     name = "Show a post's exact time",
@@ -45,14 +47,25 @@ val ShowPostTime = patch(
     }
 }
 
+private val holdsFieldsCache = ConcurrentHashMap<String, List<Field>>()
+
 private fun holds(self: Any, type: Class<*>): Boolean {
-    var c: Class<*>? = self.javaClass
-    while (c != null && c != Any::class.java) {
-        for (f in c.declaredFields) {
-            if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
-            if (runCatching { f.isAccessible = true; type.isInstance(f.get(self)) }.getOrDefault(false)) return true
+    val cls = self.javaClass
+    val fields = holdsFieldsCache.getOrPut(cls.name + ":" + type.name) {
+        val out = ArrayList<Field>()
+        var c: Class<*>? = cls
+        while (c != null && c != Any::class.java) {
+            for (f in c.declaredFields) {
+                if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
+                if (!type.isAssignableFrom(f.type) && !f.type.isAssignableFrom(type)) continue
+                if (runCatching { f.isAccessible = true }.isSuccess) out += f
+            }
+            c = c.superclass
         }
-        c = c.superclass
+        out
+    }
+    for (f in fields) {
+        if (runCatching { type.isInstance(f.get(self)) }.getOrDefault(false)) return true
     }
     return false
 }

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +64,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -176,7 +175,7 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosPredictivePopTransitionS
 import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
@@ -220,6 +219,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+private val CardShape24 = ContinuousRoundedRectangle(24.dp)
+private val CardShape26 = ContinuousRoundedRectangle(26.dp)
+private val CardShape28 = ContinuousRoundedRectangle(28.dp)
+private val CardShape30 = ContinuousRoundedRectangle(30.dp)
+private val PillCapsule = Capsule()
+private val SearchTrailingTabItem = GlasmioTabItem(ROUTE_SEARCH, "Search", SfSymbol.Search)
+private val AdaptiveGlassLuminanceRange = 0.2f..0.5f
+private val SurfaceStyleSegmentItems = listOf(
+    ForkAlloySurfaceStyle.Clean to "Standard",
+    ForkAlloySurfaceStyle.Regular to "Regular",
+    ForkAlloySurfaceStyle.Clear to "Clear",
+)
+private val GridLayoutPopUpItems = listOf(true, false)
 
 /**
  * ForkAlloy Settings — built with Glasmio's full iOS 27 Liquid Glass navigation architecture:
@@ -295,11 +308,15 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 
             val systemDark = isSystemInDarkTheme()
             val isDark = uiPrefs.resolveDark(systemDark)
+            var appliedSystemBarDark by remember { mutableStateOf<Boolean?>(null) }
             SideEffect {
-                appDarkAppearance = isDark
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !isDark
-                    isAppearanceLightNavigationBars = !isDark
+                if (appliedSystemBarDark != isDark) {
+                    appliedSystemBarDark = isDark
+                    appDarkAppearance = isDark
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !isDark
+                        isAppearanceLightNavigationBars = !isDark
+                    }
                 }
             }
 
@@ -472,18 +489,17 @@ private fun ForkAlloyRootNavigation(
     val currentRoute = rememberUpdatedState(currentKey.routeName())
     val searchActive = activeTab == ROUTE_SEARCH && activeStack.size == 1
 
-    val displayBackStack = remember(
-        activeTab,
-        tabStacks.values.map { it.toList() },
-    ) {
-        buildList {
-            tabOrder.forEach { tab ->
-                if (tab != activeTab) add(tabStacks.getValue(tab).first())
+    val displayBackStack by remember(tabOrder, tabStacks) {
+        derivedStateOf {
+            buildList {
+                tabOrder.forEach { tab ->
+                    if (tab != activeTab) add(tabStacks.getValue(tab).first())
+                }
+                addAll(tabStacks.getValue(activeTab))
             }
-            addAll(tabStacks.getValue(activeTab))
         }
     }
-    val retainedTabKeys = remember(tabOrder.map { tabStacks.getValue(it).first() }) {
+    val retainedTabKeys = remember(tabOrder, tabStacks) {
         tabOrder.map { tabStacks.getValue(it).first() }.toSet()
     }
 
@@ -507,6 +523,9 @@ private fun ForkAlloyRootNavigation(
     val currentIsDark by rememberUpdatedState(isDark)
     val currentOnUpdatePrefs by rememberUpdatedState(onUpdatePrefs)
     val currentService by rememberUpdatedState(service)
+    val serviceApiVersion = remember(service) { runCatching { service?.apiVersion }.getOrNull() }
+    val currentServiceApiVersion by rememberUpdatedState(serviceApiVersion)
+    val totalPatches = remember { appPatchConfigurations.sumOf { visiblePatches(it).size } }
 
     val navigate: (String) -> Unit = { route ->
         val stack = tabStacks.getValue(activeTab)
@@ -583,10 +602,15 @@ private fun ForkAlloyRootNavigation(
         }
     }
     SideEffect {
-        val frame = headerMotion.frame.value
-        headerEntries.keys.retainAll(
-            displayBackStack.toSet() + retainedTabKeys + setOf(frame.fromEntryKey, frame.toEntryKey),
-        )
+        if (headerEntries.size > displayBackStack.size) {
+            val frame = headerMotion.frame.value
+            val keep = buildSet(displayBackStack.size + 2) {
+                addAll(displayBackStack)
+                add(frame.fromEntryKey)
+                add(frame.toEntryKey)
+            }
+            headerEntries.keys.retainAll(keep)
+        }
     }
 
     var installedRefreshTick by remember { mutableIntStateOf(0) }
@@ -595,11 +619,15 @@ private fun ForkAlloyRootNavigation(
         installedRefreshTick,
     ) {
         val appContext = context.applicationContext ?: context
-        prefetchAppIcons(appContext, appPatchConfigurations.map { it.packageName })
-        value = withContext(Dispatchers.IO) {
+        val versions = withContext(Dispatchers.IO) {
             appPatchConfigurations.associate { info ->
                 info.packageName to installedVersionName(appContext, info.packageName)
             }
+        }
+        value = versions
+        val installedPackages = versions.mapNotNull { (pkg, ver) -> pkg.takeIf { ver != null } }
+        if (installedPackages.isNotEmpty()) {
+            prefetchAppIcons(appContext, installedPackages)
         }
     }
 
@@ -608,9 +636,10 @@ private fun ForkAlloyRootNavigation(
         currentOnUpdatePrefs(currentUiPrefs.copy(themeMode = nextTheme))
     }
 
-    val tabBarItems = remember(activeTab) {
+    val isAppsSelected = activeTab == ROUTE_APPS
+    val tabBarItems = remember(isAppsSelected) {
         listOf(
-            GlasmioTabItem(ROUTE_APPS, "Apps", if (activeTab == ROUTE_APPS) SfSymbol.HouseFilled else SfSymbol.House),
+            GlasmioTabItem(ROUTE_APPS, "Apps", if (isAppsSelected) SfSymbol.HouseFilled else SfSymbol.House),
             GlasmioTabItem(ROUTE_MATERIALS, "Materials", SfSymbol.Layers),
             GlasmioTabItem(ROUTE_MODULE, "Module", SfSymbol.Gearshape),
             GlasmioTabItem(ROUTE_ABOUT, "About", SfSymbol.InfoCircle),
@@ -702,6 +731,8 @@ private fun ForkAlloyRootNavigation(
                                                     ROUTE_APPS -> AppsCatalogPage(
                                                         layout = layout,
                                                         service = currentService,
+                                                        serviceApiVersion = currentServiceApiVersion,
+                                                        totalPatches = totalPatches,
                                                         uiPrefs = currentUiPrefs,
                                                         isDark = currentIsDark,
                                                         versionLabel = versionLabel,
@@ -747,6 +778,7 @@ private fun ForkAlloyRootNavigation(
                                                     ROUTE_MODULE -> ModuleSettingsPage(
                                                         layout = layout,
                                                         service = currentService,
+                                                        serviceApiVersion = currentServiceApiVersion,
                                                         uiPrefs = currentUiPrefs,
                                                         onUpdatePrefs = currentOnUpdatePrefs,
                                                         installedCount = installedVersions.count { it.value != null },
@@ -764,6 +796,7 @@ private fun ForkAlloyRootNavigation(
                                                     ROUTE_ABOUT -> AboutPage(
                                                         layout = layout,
                                                         service = currentService,
+                                                        totalPatches = totalPatches,
                                                         versionLabel = versionLabel,
                                                         buildStamp = buildStamp,
                                                         surfaceStyle = currentUiPrefs.surfaceStyle,
@@ -850,7 +883,7 @@ private fun ForkAlloyRootNavigation(
             onQueryChange = { searchQuery = it },
             onSearch = {},
             onDismiss = navigateBack,
-            placeholder = "Search apps & 208 patches",
+            placeholder = "Search apps & $totalPatches patches",
             cancelLabel = "Cancel",
             backdrop = navigationBackdrop,
             transition = searchTransition,
@@ -869,8 +902,10 @@ private fun ForkAlloyRootNavigation(
             },
         ) {
             Box(Modifier.fillMaxSize()) {
-                val searchMorph = searchTransition.progressState.value.coerceIn(0f, 1f)
-                val showNavigationChrome = (activeTab in topLevelRoutes && activeStack.size == 1) || searchMorph > 0f
+                val searchMorphActive by remember(searchTransition) {
+                    derivedStateOf { searchTransition.progressState.value > 0f }
+                }
+                val showNavigationChrome = (activeTab in topLevelRoutes && activeStack.size == 1) || searchMorphActive
 
                 GlasmioNavigationScaffold(
                     contentBackdrop = navigationBackdrop,
@@ -890,7 +925,7 @@ private fun ForkAlloyRootNavigation(
                                     backdrop = bottomBackdrop,
                                     onSearchBoundsChanged = { bounds -> searchSourceBounds = bounds },
                                     modifier = Modifier.graphicsLayer {
-                                        alpha = 1f - searchMorph
+                                        alpha = 1f - searchTransition.progressState.value.coerceIn(0f, 1f)
                                     },
                                 )
                             }
@@ -1001,6 +1036,7 @@ private fun ForkAlloyRootNavigation(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .graphicsLayer {
+                                    val searchMorph = searchTransition.progressState.value.coerceIn(0f, 1f)
                                     alpha = 1f - searchMorph
                                     val scale = 1f - 0.08f * searchMorph
                                     scaleX = scale
@@ -1097,10 +1133,10 @@ private fun ForkAlloySidebar(
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 if (trimmed.isEmpty()) {
-                    item(key = "sb-header-overview") {
+                    item(key = "sb-header-overview", contentType = "sidebar-section-header") {
                         GlasmioSidebarSectionHeader(title = "Workspace")
                     }
-                    item(key = "sb-apps") {
+                    item(key = "sb-apps", contentType = "sidebar-nav-row") {
                         GlasmioSidebarRow(
                             title = "Apps",
                             symbol = if (activeTab == ROUTE_APPS) SfSymbol.HouseFilled else SfSymbol.House,
@@ -1109,7 +1145,7 @@ private fun ForkAlloySidebar(
                             onClick = { onSelectTab(ROUTE_APPS) },
                         )
                     }
-                    item(key = "sb-materials") {
+                    item(key = "sb-materials", contentType = "sidebar-nav-row") {
                         GlasmioSidebarRow(
                             title = "Materials",
                             symbol = SfSymbol.Layers,
@@ -1117,7 +1153,7 @@ private fun ForkAlloySidebar(
                             onClick = { onSelectTab(ROUTE_MATERIALS) },
                         )
                     }
-                    item(key = "sb-module") {
+                    item(key = "sb-module", contentType = "sidebar-nav-row") {
                         GlasmioSidebarRow(
                             title = "Module",
                             symbol = SfSymbol.Gearshape,
@@ -1125,7 +1161,7 @@ private fun ForkAlloySidebar(
                             onClick = { onSelectTab(ROUTE_MODULE) },
                         )
                     }
-                    item(key = "sb-about") {
+                    item(key = "sb-about", contentType = "sidebar-nav-row") {
                         GlasmioSidebarRow(
                             title = "About",
                             symbol = SfSymbol.InfoCircle,
@@ -1133,7 +1169,7 @@ private fun ForkAlloySidebar(
                             onClick = { onSelectTab(ROUTE_ABOUT) },
                         )
                     }
-                    item(key = "sb-search") {
+                    item(key = "sb-search", contentType = "sidebar-nav-row") {
                         GlasmioSidebarRow(
                             title = "Search",
                             symbol = SfSymbol.Search,
@@ -1144,7 +1180,7 @@ private fun ForkAlloySidebar(
                 }
 
                 if (installedApps.isNotEmpty()) {
-                    item(key = "sb-header-installed") {
+                    item(key = "sb-header-installed", contentType = "sidebar-section-header") {
                         GlasmioSidebarSectionHeader(
                             title = "Installed",
                             expanded = installedExpanded,
@@ -1153,7 +1189,11 @@ private fun ForkAlloySidebar(
                         )
                     }
                     if (installedExpanded) {
-                        items(installedApps, key = { "sb-inst-${it.packageName}" }) { info ->
+                        items(
+                            items = installedApps,
+                            key = { "sb-inst-${it.packageName}" },
+                            contentType = { "sidebar-app-row" },
+                        ) { info ->
                             val selected = activeRoute.isAppDetailRoute() && activeRoute.appDetailName() == info.appName
                             GlasmioSidebarRow(
                                 title = info.appName,
@@ -1166,7 +1206,7 @@ private fun ForkAlloySidebar(
                     }
                 }
 
-                item(key = "sb-header-catalog") {
+                item(key = "sb-header-catalog", contentType = "sidebar-section-header") {
                     GlasmioSidebarSectionHeader(
                         title = if (trimmed.isEmpty()) "All Apps" else "Matches",
                         expanded = catalogExpanded,
@@ -1175,7 +1215,11 @@ private fun ForkAlloySidebar(
                     )
                 }
                 if (catalogExpanded) {
-                    items(filteredApps, key = { "sb-all-${it.packageName}" }) { info ->
+                    items(
+                        items = filteredApps,
+                        key = { "sb-all-${it.packageName}" },
+                        contentType = { "sidebar-app-row" },
+                    ) { info ->
                         val selected = activeRoute.isAppDetailRoute() && activeRoute.appDetailName() == info.appName
                         GlasmioSidebarRow(
                             title = info.appName,
@@ -1205,15 +1249,18 @@ private fun ForkAlloyBottomBar(
     modifier: Modifier = Modifier,
     onItemBoundsChanged: ((String, Rect) -> Unit)? = null,
 ) {
-    val items = listOf(
-        GlasmioTabItem(ROUTE_APPS, "Apps", if (selected == ROUTE_APPS) SfSymbol.HouseFilled else SfSymbol.House),
-        GlasmioTabItem(ROUTE_MATERIALS, "Materials", SfSymbol.Layers),
-        GlasmioTabItem(ROUTE_MODULE, "Module", SfSymbol.Gearshape),
-        GlasmioTabItem(ROUTE_ABOUT, "About", SfSymbol.InfoCircle),
-    )
+    val isAppsSelected = selected == ROUTE_APPS
+    val items = remember(isAppsSelected) {
+        listOf(
+            GlasmioTabItem(ROUTE_APPS, "Apps", if (isAppsSelected) SfSymbol.HouseFilled else SfSymbol.House),
+            GlasmioTabItem(ROUTE_MATERIALS, "Materials", SfSymbol.Layers),
+            GlasmioTabItem(ROUTE_MODULE, "Module", SfSymbol.Gearshape),
+            GlasmioTabItem(ROUTE_ABOUT, "About", SfSymbol.InfoCircle),
+        )
+    }
     GlasmioNavigationBarWithTrailingItem(
         items = items,
-        trailingItem = GlasmioTabItem(ROUTE_SEARCH, "Search", SfSymbol.Search),
+        trailingItem = SearchTrailingTabItem,
         selectedKey = selected,
         onSelected = { key -> if (key == ROUTE_SEARCH) onSearch() else onSelected(key) },
         onReselect = { key -> if (key in topLevelRoutes) onReselect(key) },
@@ -1281,12 +1328,14 @@ private fun ForkAlloyPage(
         end = IosPageHorizontalPadding,
         bottom = bottomPadding + 24.dp,
     )
+    val scrollEdge = rememberGlasmioHeaderScrollEdgeState(state)
+    val scrollEdgeProvider = remember(scrollEdge) { { scrollEdge.value } }
     GlasmioPageBody(
         contentPadding = bodyPadding,
         // The page already sits on top of the backdrop host that drew the wallpaper, so it must
         // stay transparent instead of painting that same wallpaper a second time.
         backgroundColor = if (wallpaper != null) Color.Transparent else LocalGlassColors.current.groupedBackground,
-        topBarBlurProgress = rememberGlasmioHeaderScrollEdge(state),
+        topBarBlurProgress = scrollEdgeProvider,
     ) { padding ->
         content(ForkAlloyPageLayout(title, padding, state, collapseProgress))
     }
@@ -1308,7 +1357,7 @@ private fun ForkAlloyList(
         contentPadding = glasmioHorizontalContentPadding(layout.padding),
         verticalArrangement = verticalArrangement,
     ) {
-        item(key = "forkalloy-large-title") {
+        item(key = "forkalloy-large-title", contentType = "large-title") {
             ForkAlloyLargeTitle(layout.title, layout.collapseProgress, subtitle = subtitle)
         }
         content()
@@ -1319,6 +1368,8 @@ private fun ForkAlloyList(
 private fun AppsCatalogPage(
     layout: ForkAlloyPageLayout,
     service: XposedService?,
+    serviceApiVersion: Int?,
+    totalPatches: Int,
     uiPrefs: ForkAlloyUiPreferences,
     isDark: Boolean,
     versionLabel: String,
@@ -1367,7 +1418,9 @@ private fun AppsCatalogPage(
             ) { SfIcon("ellipsis", null) },
         )
     }
-    SideEffect { headerEntry.actions = headerActions }
+    SideEffect {
+        if (headerEntry.actions !== headerActions) headerEntry.actions = headerActions
+    }
 
     var filterIndex by rememberSaveable { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
@@ -1377,7 +1430,6 @@ private fun AppsCatalogPage(
             installedVersions.forEach { (pkg, ver) -> if (ver != null) put(pkg, ver) }
         }
     }
-    val totalPatches = remember { appPatchConfigurations.sumOf { visiblePatches(it).size } }
     val selectedFilter = ForkAlloyCatalogFilter.entries[filterIndex.coerceIn(0, ForkAlloyCatalogFilter.entries.lastIndex)]
     val displayedApps = remember(installedVersions, sortMode, selectedFilter) {
         sortAndFilterApps(
@@ -1425,6 +1477,60 @@ private fun AppsCatalogPage(
                 maxWidth >= 660.dp -> 3
                 else -> 2
             }
+            val filterItems = remember(nonNullInstalled.size) {
+                val uninstalledCount = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
+                listOf(
+                    0 to "All (${appPatchConfigurations.size})",
+                    1 to "Installed (${nonNullInstalled.size})",
+                    2 to "Available ($uninstalledCount)",
+                )
+            }
+            val gridSections = remember(
+                splitInstalledAndAvailable,
+                installedSection,
+                availableSection,
+                displayedApps,
+                selectedFilter,
+                sortMode,
+                columns,
+            ) {
+                val raw = if (splitInstalledAndAvailable) {
+                    listOf(
+                        "Installed (${installedSection.size})" to installedSection,
+                        "Catalog (${availableSection.size})" to availableSection,
+                    )
+                } else {
+                    val heading = when (selectedFilter) {
+                        ForkAlloyCatalogFilter.Installed -> "Installed (${displayedApps.size})"
+                        ForkAlloyCatalogFilter.Uninstalled -> "Available (${displayedApps.size})"
+                        ForkAlloyCatalogFilter.All -> "${sortMode.label} (${displayedApps.size})"
+                    }
+                    listOf(heading to displayedApps)
+                }
+                raw.map { (heading, apps) -> heading to apps.chunked(columns) }
+            }
+            val listSections = remember(
+                splitInstalledAndAvailable,
+                installedSection,
+                availableSection,
+                displayedApps,
+                selectedFilter,
+                sortMode,
+            ) {
+                if (splitInstalledAndAvailable) {
+                    listOf(
+                        "Installed (${installedSection.size})" to installedSection,
+                        "Catalog (${availableSection.size})" to availableSection,
+                    )
+                } else {
+                    val heading = when (selectedFilter) {
+                        ForkAlloyCatalogFilter.Installed -> "Installed Apps"
+                        ForkAlloyCatalogFilter.Uninstalled -> "Available Apps"
+                        ForkAlloyCatalogFilter.All -> "Supported Apps · ${sortMode.label}"
+                    }
+                    listOf(heading to displayedApps)
+                }
+            }
 
             CompositionLocalProvider(LocalGroupedListBackgroundAlpha provides groupedAlpha) {
                 ForkAlloyList(
@@ -1432,10 +1538,11 @@ private fun AppsCatalogPage(
                     subtitle = "Modular hooks · Liquid depth",
                     verticalArrangement = Arrangement.Top,
                 ) {
-                    item(key = "hero-glass-banner") {
+                    item(key = "hero-glass-banner", contentType = "hero-card") {
                         Box(Modifier.padding(top = 14.dp, bottom = 16.dp)) {
                             ForkAlloyHeroCard(
                                 service = service,
+                                serviceApiVersion = serviceApiVersion,
                                 installedCount = nonNullInstalled.size,
                                 totalApps = appPatchConfigurations.size,
                                 totalPatches = totalPatches,
@@ -1446,7 +1553,7 @@ private fun AppsCatalogPage(
                     }
 
                     if (modifiedPackages.isNotEmpty()) {
-                        item(key = "apps-pending-restart") {
+                        item(key = "apps-pending-restart", contentType = "pending-banner") {
                             val firstPkg = modifiedPackages.first()
                             val firstAppName = remember(firstPkg) {
                                 appPatchConfigurations.find { it.packageName == firstPkg }?.appName ?: firstPkg
@@ -1466,15 +1573,10 @@ private fun AppsCatalogPage(
                         }
                     }
 
-                    item(key = "apps-filter-segment") {
+                    item(key = "apps-filter-segment", contentType = "filter-segment") {
                         Box(Modifier.padding(bottom = 16.dp)) {
-                            val uninstalledCount = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
                             GlasmioSegmentedControl(
-                                items = listOf(
-                                    0 to "All (${appPatchConfigurations.size})",
-                                    1 to "Installed (${nonNullInstalled.size})",
-                                    2 to "Available ($uninstalledCount)",
-                                ),
+                                items = filterItems,
                                 selected = filterIndex,
                                 onSelected = { filterIndex = it },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1483,7 +1585,7 @@ private fun AppsCatalogPage(
                     }
 
                     if (displayedApps.isEmpty()) {
-                        item(key = "no-matching-apps") {
+                        item(key = "no-matching-apps", contentType = "empty-state") {
                             GlasmioGroupedList {
                                 GlasmioListRow(
                                     title = if (selectedFilter == ForkAlloyCatalogFilter.Installed) {
@@ -1499,22 +1601,8 @@ private fun AppsCatalogPage(
                             }
                         }
                     } else if (uiPrefs.gridLayout) {
-                        val gridSections = if (splitInstalledAndAvailable) {
-                            listOf(
-                                "Installed (${installedSection.size})" to installedSection,
-                                "Catalog (${availableSection.size})" to availableSection,
-                            )
-                        } else {
-                            val heading = when (selectedFilter) {
-                                ForkAlloyCatalogFilter.Installed -> "Installed (${displayedApps.size})"
-                                ForkAlloyCatalogFilter.Uninstalled -> "Available (${displayedApps.size})"
-                                ForkAlloyCatalogFilter.All -> "${sortMode.label} (${displayedApps.size})"
-                            }
-                            listOf(heading to displayedApps)
-                        }
-                        gridSections.forEachIndexed { secIdx, (heading, apps) ->
-                            val rows = apps.chunked(columns)
-                            item(key = "grid-head-$secIdx") {
+                        gridSections.forEachIndexed { secIdx, (heading, rows) ->
+                            item(key = "grid-head-$secIdx", contentType = "grid-section-header") {
                                 Text(
                                     text = heading,
                                     style = IosTypography.headline,
@@ -1534,8 +1622,7 @@ private fun AppsCatalogPage(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = if (rowIndex < rows.lastIndex) 12.dp else 0.dp)
-                                        .height(IntrinsicSize.Min),
+                                        .padding(bottom = if (rowIndex < rows.lastIndex) 12.dp else 0.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     row.forEach { info ->
@@ -1546,7 +1633,7 @@ private fun AppsCatalogPage(
                                             modifiedInSession = info.packageName in modifiedPackages,
                                             surfaceStyle = uiPrefs.surfaceStyle,
                                             onClick = { onOpenApp(info) },
-                                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                                            modifier = Modifier.weight(1f),
                                         )
                                     }
                                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1554,21 +1641,8 @@ private fun AppsCatalogPage(
                             }
                         }
                     } else {
-                        val listSections = if (splitInstalledAndAvailable) {
-                            listOf(
-                                "Installed (${installedSection.size})" to installedSection,
-                                "Catalog (${availableSection.size})" to availableSection,
-                            )
-                        } else {
-                            val heading = when (selectedFilter) {
-                                ForkAlloyCatalogFilter.Installed -> "Installed Apps"
-                                ForkAlloyCatalogFilter.Uninstalled -> "Available Apps"
-                                ForkAlloyCatalogFilter.All -> "Supported Apps · ${sortMode.label}"
-                            }
-                            listOf(heading to displayedApps)
-                        }
                         listSections.forEachIndexed { secIdx, (heading, apps) ->
-                            item(key = "list-head-$secIdx") {
+                            item(key = "list-head-$secIdx", contentType = "list-section-header") {
                                 Box(Modifier.padding(top = if (secIdx == 0) 0.dp else 14.dp)) {
                                     GlasmioSectionTitle(heading)
                                 }
@@ -1662,6 +1736,7 @@ private fun AppsCatalogPage(
 @Composable
 private fun ForkAlloyHeroCard(
     service: XposedService?,
+    serviceApiVersion: Int?,
     installedCount: Int,
     totalApps: Int,
     totalPatches: Int,
@@ -1682,13 +1757,12 @@ private fun ForkAlloyHeroCard(
         } else {
             if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFD97706)
         }
-        val apiVer = remember(service) { runCatching { service?.apiVersion }.getOrNull() }
         GlassSurface(
             modifier = Modifier
                 .padding(if (surfaceStyle.usesWallpaper) 0.dp else 16.dp)
                 .fillMaxWidth(),
             material = glassMaterial,
-            shape = ContinuousRoundedRectangle(24.dp),
+            shape = CardShape24,
             onClick = onOpenMaterials,
         ) {
             Row(
@@ -1707,11 +1781,11 @@ private fun ForkAlloyHeroCard(
                         Box(
                             Modifier
                                 .size(7.dp)
-                                .clip(Capsule())
+                                .clip(PillCapsule)
                                 .background(activeDot),
                         )
                         Text(
-                            text = if (apiVer != null) "LSPosed · API v$apiVer"
+                            text = if (serviceApiVersion != null) "LSPosed · API v$serviceApiVersion"
                             else if (service != null) "LSPosed Active"
                             else "Preview Mode",
                             style = IosTypography.caption1.copy(fontWeight = FontWeight.SemiBold),
@@ -1745,7 +1819,7 @@ private fun ForkAlloyHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height((172.dp * fontScale).coerceAtLeast(172.dp))
-                .clip(ContinuousRoundedRectangle(28.dp)),
+                .clip(CardShape28),
             sampledContent = { ForkAlloyWallpaper(contentScale = ContentScale.Crop) },
             overlayContent = {
                 Box(Modifier.align(Alignment.Center).fillMaxWidth()) {
@@ -1796,14 +1870,14 @@ private fun AppCatalogCard(
                         Box(
                             modifier = Modifier
                                 .size(18.dp)
-                                .clip(Capsule())
+                                .clip(PillCapsule)
                                 .background(green.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
                                 Modifier
                                     .size(7.dp)
-                                    .clip(Capsule())
+                                    .clip(PillCapsule)
                                     .background(green),
                             )
                         }
@@ -1835,7 +1909,7 @@ private fun AppCatalogCard(
     if (surfaceStyle.usesWallpaper) {
         GlassSurface(
             modifier = modifier.heightIn(min = 128.dp),
-            shape = ContinuousRoundedRectangle(24.dp),
+            shape = CardShape24,
             material = if (surfaceStyle == ForkAlloySurfaceStyle.Clear) {
                 NavigationGlassMaterial.Clear
             } else {
@@ -1882,7 +1956,7 @@ private fun MaterialsStudioPage(
             layout = layout,
             subtitle = "Tap Regular or Clear to apply across ForkAlloy",
         ) {
-            item(key = "adaptive-glass-entry") {
+            item(key = "adaptive-glass-entry", contentType = "grouped-list") {
                 GlasmioGroupedList {
                     GlasmioListRow(
                         title = "Adaptive Glass",
@@ -1903,9 +1977,9 @@ private fun MaterialsStudioPage(
                                 Box(
                                     modifier = Modifier
                                         .size(22.dp)
-                                        .clip(Capsule())
+                                        .clip(PillCapsule)
                                         .background(colors.accent)
-                                        .border(1.dp, Color.White.copy(alpha = 0.45f), Capsule()),
+                                        .border(1.dp, Color.White.copy(alpha = 0.45f), PillCapsule),
                                 )
                                 if (isCustomAccent) {
                                     GlasmioListValuePill(
@@ -1926,20 +2000,16 @@ private fun MaterialsStudioPage(
                 }
             }
 
-            item(key = "surface-style-picker") {
+            item(key = "surface-style-picker", contentType = "segmented-control") {
                 GlasmioSegmentedControl(
-                    items = listOf(
-                        ForkAlloySurfaceStyle.Clean to "Standard",
-                        ForkAlloySurfaceStyle.Regular to "Regular",
-                        ForkAlloySurfaceStyle.Clear to "Clear",
-                    ),
+                    items = SurfaceStyleSegmentItems,
                     selected = uiPrefs.surfaceStyle,
                     onSelected = { style -> onUpdatePrefs(uiPrefs.copy(surfaceStyle = style)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            item(key = "live-glass-playground-card") {
+            item(key = "live-glass-playground-card", contentType = "playground-card") {
                 val previewMaterial = if (uiPrefs.surfaceStyle == ForkAlloySurfaceStyle.Clear) {
                     NavigationGlassMaterial.Clear
                 } else {
@@ -1949,7 +2019,7 @@ private fun MaterialsStudioPage(
                     GlasmioSectionTitle("Live Interactive Controls")
                     GlassSurface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = ContinuousRoundedRectangle(26.dp),
+                        shape = CardShape26,
                         material = previewMaterial,
                     ) {
                         Column(
@@ -2112,7 +2182,11 @@ private fun MaterialsStudioPage(
                 }
             }
 
-        items(NavigationGlassMaterial.entries, key = { it.name }) { material ->
+        items(
+            items = NavigationGlassMaterial.entries,
+            key = { it.name },
+            contentType = { "material-card" },
+        ) { material ->
             val targetStyle = when (material) {
                 NavigationGlassMaterial.Clear -> ForkAlloySurfaceStyle.Clear
                 else -> ForkAlloySurfaceStyle.Regular
@@ -2122,7 +2196,7 @@ private fun MaterialsStudioPage(
 
             GlassSurface(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp),
-                shape = ContinuousRoundedRectangle(30.dp),
+                shape = CardShape30,
                 material = material,
                 onClick = { onUpdatePrefs(uiPrefs.copy(surfaceStyle = targetStyle)) },
             ) {
@@ -2163,7 +2237,7 @@ private fun MaterialsStudioPage(
             }
         }
 
-        item(key = "glass-buttons-preview") {
+        item(key = "glass-buttons-preview", contentType = "button-stack") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlasmioButton(
                     onClick = { onUpdatePrefs(uiPrefs.copy(surfaceStyle = ForkAlloySurfaceStyle.Regular)) },
@@ -2179,7 +2253,7 @@ private fun MaterialsStudioPage(
             }
         }
 
-        item(key = "toolbar-actions-preview") {
+        item(key = "toolbar-actions-preview", contentType = "toolbar-preview") {
             val switchBackdrop = rememberLayerBackdrop()
             val switchMaterialBackdrop = rememberCombinedBackdrop(LocalGlassBackdrop.current, switchBackdrop)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -2303,8 +2377,8 @@ private fun AdaptiveGlassPlaygroundPage(
     }
     val compactScroll = remember { GlasmioHeaderScrollState({ 1f }) }
     SideEffect {
-        headerEntry.scroll = compactScroll
-        headerEntry.actions = actions
+        if (headerEntry.scroll !== compactScroll) headerEntry.scroll = compactScroll
+        if (headerEntry.actions !== actions) headerEntry.actions = actions
     }
 
     var horizontalPosition by rememberSaveable { mutableFloatStateOf(0.5f) }
@@ -2329,9 +2403,11 @@ private fun AdaptiveGlassPlaygroundPage(
         val horizontalTravel = with(density) { (maxWidth - width).toPx().coerceAtLeast(0f) }
         val verticalTravel = with(density) { (maxHeight - height).toPx().coerceAtLeast(0f) }
 
+        val currentAppearance = LocalGlassAppearance.current
+        val adaptiveAppearance = remember(currentAppearance) { currentAppearance.copy(adaptiveColorScheme = true) }
         CompositionLocalProvider(
-            LocalGlassAppearance provides LocalGlassAppearance.current.copy(adaptiveColorScheme = true),
-            LocalGlassAdaptiveLuminanceRange provides (0.2f..0.5f),
+            LocalGlassAppearance provides adaptiveAppearance,
+            LocalGlassAdaptiveLuminanceRange provides AdaptiveGlassLuminanceRange,
         ) {
             GlassSurface(
                 modifier = Modifier
@@ -2354,7 +2430,7 @@ private fun AdaptiveGlassPlaygroundPage(
                             }
                         }
                     },
-                shape = ContinuousRoundedRectangle(30.dp),
+                shape = CardShape30,
                 material = NavigationGlassMaterial.RegularMedium,
             ) {
                 Column(
@@ -2391,7 +2467,8 @@ private fun AppPatchDetailPage(
     val headerEntry = LocalForkAlloyHeaderEntry.current
 
     val collapseProgress = rememberGlasmioHeaderCollapseState(listState)
-    val edgeProgress = rememberGlasmioHeaderScrollEdge(listState)
+    val edgeProgress = rememberGlasmioHeaderScrollEdgeState(listState)
+    val edgeProgressProvider = remember(edgeProgress) { { edgeProgress.value } }
     BindForkAlloyScroll(
         listState = listState,
         entry = headerEntry,
@@ -2420,7 +2497,9 @@ private fun AppPatchDetailPage(
         )
     }
 
-    SideEffect { headerEntry.actions = headerActions }
+    SideEffect {
+        if (headerEntry.actions !== headerActions) headerEntry.actions = headerActions
+    }
 
     val hostPadding = LocalForkAlloyHeaderPadding.current
     val bodyPadding = PaddingValues(
@@ -2433,7 +2512,7 @@ private fun AppPatchDetailPage(
     GlasmioPageBody(
         contentPadding = bodyPadding,
         backgroundColor = if (wallpaper != null) Color.Transparent else LocalGlassColors.current.groupedBackground,
-        topBarBlurProgress = edgeProgress,
+        topBarBlurProgress = edgeProgressProvider,
     ) { padding ->
         PatchEditorContent(
             info = info,
@@ -2459,6 +2538,7 @@ private fun AppPatchDetailPage(
 private fun ModuleSettingsPage(
     layout: ForkAlloyPageLayout,
     service: XposedService?,
+    serviceApiVersion: Int?,
     uiPrefs: ForkAlloyUiPreferences,
     onUpdatePrefs: (ForkAlloyUiPreferences) -> Unit,
     installedCount: Int,
@@ -2490,7 +2570,7 @@ private fun ModuleSettingsPage(
             layout = layout,
             subtitle = "Liquid Glass appearance & module options",
         ) {
-            item(key = "section-catalog") {
+            item(key = "section-catalog", contentType = "settings-section") {
                 Column {
                     GlasmioSectionTitle("Catalog & Workflow")
                     GlasmioGroupedList {
@@ -2501,7 +2581,7 @@ private fun ModuleSettingsPage(
                             trailing = {
                                 GlasmioPopUpButton(
                                     selected = uiPrefs.gridLayout,
-                                    items = listOf(true, false),
+                                    items = GridLayoutPopUpItems,
                                     onSelected = { onUpdatePrefs(uiPrefs.copy(gridLayout = it)) },
                                     label = { if (it) "Grid" else "List" },
                                 )
@@ -2531,7 +2611,7 @@ private fun ModuleSettingsPage(
                 }
             }
 
-            item(key = "section-appearance") {
+            item(key = "section-appearance", contentType = "settings-section") {
                 Column {
                     GlasmioSectionTitle("Appearance")
                     GlasmioGroupedList {
@@ -2572,9 +2652,9 @@ private fun ModuleSettingsPage(
                                     Box(
                                         modifier = Modifier
                                             .size(22.dp)
-                                            .clip(Capsule())
+                                            .clip(PillCapsule)
                                             .background(colors.accent)
-                                            .border(1.dp, Color.White.copy(alpha = 0.45f), Capsule()),
+                                            .border(1.dp, Color.White.copy(alpha = 0.45f), PillCapsule),
                                     )
                                     if (isCustomAccent) {
                                         GlasmioListValuePill(
@@ -2602,7 +2682,7 @@ private fun ModuleSettingsPage(
                 }
             }
 
-            item(key = "section-liquid-glass") {
+            item(key = "section-liquid-glass", contentType = "settings-section") {
                 Column {
                     GlasmioSectionTitle("Liquid Glass Engine")
                     GlasmioGroupedList {
@@ -2643,7 +2723,7 @@ private fun ModuleSettingsPage(
                 }
             }
 
-            item(key = "section-module") {
+            item(key = "section-module", contentType = "settings-section") {
                 Column {
                     GlasmioSectionTitle("Module & System")
                     GlasmioGroupedList {
@@ -2661,9 +2741,8 @@ private fun ModuleSettingsPage(
                                 )
                             },
                             trailing = {
-                                val apiVer = runCatching { service?.apiVersion }.getOrNull()
                                 StatusBadgePill(
-                                    text = if (apiVer != null) "API v$apiVer" else if (service != null) "Connected" else "Preview",
+                                    text = if (serviceApiVersion != null) "API v$serviceApiVersion" else if (service != null) "Connected" else "Preview",
                                     containerColor = (if (service != null) green else orange).copy(alpha = 0.14f),
                                     contentColor = if (service != null) green else orange,
                                     dotColor = if (service != null) green else orange,
@@ -2713,6 +2792,7 @@ private fun ModuleSettingsPage(
 private fun AboutPage(
     layout: ForkAlloyPageLayout,
     service: XposedService?,
+    totalPatches: Int,
     versionLabel: String,
     buildStamp: String,
     surfaceStyle: ForkAlloySurfaceStyle,
@@ -2720,7 +2800,6 @@ private fun AboutPage(
 ) {
     val context = LocalContext.current
     val colors = LocalGlassColors.current
-    val totalPatches = remember { appPatchConfigurations.sumOf { visiblePatches(it).size } }
     val groupedAlpha = groupedListAlphaFor(surfaceStyle, colors.isDark)
 
     val blue = if (colors.isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
@@ -2735,7 +2814,7 @@ private fun AboutPage(
             layout = layout,
             subtitle = versionLabel,
         ) {
-            item(key = "about-crest-hero") {
+            item(key = "about-crest-hero", contentType = "about-hero") {
                 val heroContent: @Composable () -> Unit = {
                     val activeColor = if (service != null) green else orange
                     GlassSurface(
@@ -2747,7 +2826,7 @@ private fun AboutPage(
                         } else {
                             NavigationGlassMaterial.RegularMedium
                         },
-                        shape = ContinuousRoundedRectangle(24.dp),
+                        shape = CardShape24,
                     ) {
                         Column(
                             modifier = Modifier
@@ -2805,7 +2884,7 @@ private fun AboutPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 250.dp)
-                            .clip(ContinuousRoundedRectangle(28.dp)),
+                            .clip(CardShape28),
                         sampledContent = { ForkAlloyWallpaper(contentScale = ContentScale.Crop) },
                         overlayContent = {
                             Box(Modifier.align(Alignment.Center).fillMaxWidth()) { heroContent() }
@@ -2814,7 +2893,7 @@ private fun AboutPage(
                 }
             }
 
-            item(key = "about-links") {
+            item(key = "about-links", contentType = "about-section") {
                 Column {
                     GlasmioSectionTitle("Resources")
                     GlasmioGroupedList {
@@ -2841,7 +2920,7 @@ private fun AboutPage(
                 }
             }
 
-            item(key = "credits-group") {
+            item(key = "credits-group", contentType = "about-section") {
                 Column {
                     GlasmioSectionTitle("Built On")
                     GlasmioGroupedList {
@@ -2922,10 +3001,10 @@ private fun SearchLandingPage(
     }
 
     ForkAlloyList(layout = layout, verticalArrangement = Arrangement.Top) {
-        item(key = "search-landing-spacer") {
+        item(key = "search-landing-spacer", contentType = "spacer") {
             Spacer(Modifier.height(14.dp))
         }
-        item(key = "search-landing-chips") {
+        item(key = "search-landing-chips", contentType = "quick-chips") {
             Column(Modifier.padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlasmioSectionTitle("Quick Filters")
                 QuickFilterChipsRow(
@@ -2935,7 +3014,7 @@ private fun SearchLandingPage(
                 )
             }
         }
-        item(key = "search-landing-apps-title") {
+        item(key = "search-landing-apps-title", contentType = "section-title") {
             GlasmioSectionTitle("All Apps (${orderedApps.size})")
         }
         itemsIndexed(
@@ -3015,7 +3094,7 @@ private fun ForkAlloySearchResults(
         verticalArrangement = Arrangement.Top,
     ) {
         if (term.isNotEmpty() && appMatches.isEmpty() && patchMatches.isEmpty()) {
-            item(key = "no-results") {
+            item(key = "no-results", contentType = "empty-state") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -3039,7 +3118,7 @@ private fun ForkAlloySearchResults(
             }
         } else {
             if (term.isEmpty()) {
-                item(key = "search-quick-chips") {
+                item(key = "search-quick-chips", contentType = "quick-chips") {
                     Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlasmioSectionTitle("Quick Filters")
                         QuickFilterChipsRow(
@@ -3050,7 +3129,7 @@ private fun ForkAlloySearchResults(
                     }
                 }
 
-                item(key = "quick-materials") {
+                item(key = "quick-materials", contentType = "grouped-list") {
                     val purple = if (colors.isDark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
                     Box(Modifier.padding(bottom = 16.dp)) {
                         GlasmioGroupedList {
@@ -3067,7 +3146,7 @@ private fun ForkAlloySearchResults(
             }
 
             if (appMatches.isNotEmpty()) {
-                item(key = "matched-apps-title") {
+                item(key = "matched-apps-title", contentType = "section-title") {
                     GlasmioSectionTitle("Apps (${appMatches.size})")
                 }
                 itemsIndexed(
@@ -3097,7 +3176,7 @@ private fun ForkAlloySearchResults(
             }
 
             if (patchMatches.isNotEmpty()) {
-                item(key = "matched-patches-title") {
+                item(key = "matched-patches-title", contentType = "section-title") {
                     GlasmioSectionTitle("Patches (${patchMatches.size})")
                 }
                 itemsIndexed(

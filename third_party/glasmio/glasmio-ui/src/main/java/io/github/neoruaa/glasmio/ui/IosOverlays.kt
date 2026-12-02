@@ -116,7 +116,7 @@ internal fun GlasmioSheetSurface(
     val materialBackdrop = rememberLayerBackdrop()
     val staticGlass = glassFraction.coerceIn(0f, 1f)
     val systemBackground = if (materialContext.isDark) Color(0xFF1C1C1E) else Color.White
-    val innerShadows = rememberNavigationInnerShadows(true)
+    val innerShadows = rememberNavigationInnerShadows(appearance.usesBackdrop)
     val animationScope = rememberCoroutineScope()
     val activeInteractiveHighlight = interactiveHighlight ?: remember(animationScope) {
         InteractiveHighlight(animationScope = animationScope)

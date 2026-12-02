@@ -16,6 +16,7 @@ import java.net.URL
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -193,13 +194,12 @@ val SaveDeletedMessages = patch(
                 ?: server.orEmpty().firstNotNullOfOrNull { message.threadKey(it) }
                 ?: thread?.let(::findThreadKey)
                 ?: return@after
-            val backups = shadow.itemIdsOfThread(key)
-            if (backups.isEmpty()) return@after
+            val backups = shadow.threadBackups(key) ?: return@after
             val ownList = thread != null && threadListFields.any {
                 runCatching { it.get(thread) }.getOrNull() === cached
             }
             if (!ownList) return@after
-            shadow.restoreInto(cached, key) { restoredMsg ->
+            shadow.restoreInto(cached, key, backups) { restoredMsg ->
                 kept.protect(message.itemId(restoredMsg), message.clientContext(restoredMsg))
             }
         }
@@ -424,7 +424,16 @@ private class UnsentMediaCache(
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "nexalloy-unsent-media").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }
     }
-    private val scheduled: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    private val scheduled = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>) = size > MAX_SCHEDULED
+    }
+
+    private fun markScheduled(id: String): Boolean = synchronized(scheduled) {
+        if (scheduled.containsKey(id)) false else {
+            scheduled[id] = true
+            true
+        }
+    }
 
     private val voiceOwners: MutableMap<Any, String> = Collections.synchronizedMap(java.util.WeakHashMap())
 
@@ -484,7 +493,7 @@ private class UnsentMediaCache(
         if (sentMs != null && System.currentTimeMillis() - sentMs > pendingRetentionMs) return
         val voice = message.voiceObject(msg)
         if (voice != null) voiceOwners[voice] = id
-        if (!scheduled.add(id)) return
+        if (!markScheduled(id)) return
 
         worker.execute {
             if (keptDir(id).isDirectory) return@execute
@@ -575,19 +584,14 @@ private class UnsentMediaCache(
         if (type.isArray || isPlatform(type.name)) return
         if (type.name.startsWith("com.instagram.user.") || type.simpleName == "User") return
 
-        var cls: Class<*>? = type
-        while (cls != null && !isPlatform(cls.name)) {
-            for (field in cls.declaredFields) {
-                if (Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
-                val value = runCatching { field.isAccessible = true; field.get(node) }.getOrNull() ?: continue
-                if (value is String) {
-                    val kind = kindOf(value) ?: continue
-                    out += UrlSlot(node, field, value, kind)
-                } else {
-                    walk(value, depth + 1, seen, out)
-                }
+        for (field in objectFieldsOf(type)) {
+            val value = runCatching { field.get(node) }.getOrNull() ?: continue
+            if (value is String) {
+                val kind = kindOf(value) ?: continue
+                out += UrlSlot(node, field, value, kind)
+            } else {
+                walk(value, depth + 1, seen, out)
             }
-            cls = cls.superclass
         }
     }
 
@@ -679,46 +683,63 @@ private class UnsentMediaCache(
         pruneKept()
     }
 
+    private class DirStat(val dir: File, val lastModified: Long, val size: Long)
+
     private fun prunePending() {
         val now = System.currentTimeMillis()
-        val dirs = pendingRoot.listFiles()?.filter { it.isDirectory }.orEmpty()
-        for (dir in dirs) {
+        val rawDirs = pendingRoot.listFiles() ?: return
+        val remaining = ArrayList<DirStat>(rawDirs.size)
+        var total = 0L
+        for (dir in rawDirs) {
+            if (!dir.isDirectory) continue
+            val mtime = dir.lastModified()
             when {
                 kept.contains(dir.name) -> promote(dir.name)
-                now - dir.lastModified() > pendingRetentionMs -> dir.deleteRecursively()
+                now - mtime > pendingRetentionMs -> dir.deleteRecursively()
+                else -> {
+                    val bytes = sizeOf(dir)
+                    total += bytes
+                    remaining += DirStat(dir, mtime, bytes)
+                }
             }
         }
-        var total = pendingRoot.listFiles()?.filter { it.isDirectory }.orEmpty().sumOf(::sizeOf)
         if (total <= PENDING_MAX_BYTES) return
-        for (dir in pendingRoot.listFiles()?.filter { it.isDirectory }.orEmpty().sortedBy { it.lastModified() }) {
-            total -= sizeOf(dir)
-            dir.deleteRecursively()
+        remaining.sortBy { it.lastModified }
+        for (stat in remaining) {
+            total -= stat.size
+            stat.dir.deleteRecursively()
             if (total <= PENDING_MAX_BYTES) break
         }
     }
 
     private fun pruneKept() {
         val now = System.currentTimeMillis()
-        var dirs = keptRoot.listFiles()?.filter { it.isDirectory }.orEmpty()
-
-        dirs.filter { !kept.contains(it.name) }.forEach { it.deleteRecursively() }
-        dirs = dirs.filter { it.exists() }
-
-        if (KEPT_MEDIA_MAX_AGE_DAYS > 0) {
-            val maxAge = TimeUnit.DAYS.toMillis(KEPT_MEDIA_MAX_AGE_DAYS.toLong())
-            dirs.filter { now - it.lastModified() > maxAge }.forEach {
-                it.deleteRecursively()
-                Logger.printDebug { "SaveDeletedMessages: kept media of ${it.name} expired (D10)" }
+        val rawDirs = keptRoot.listFiles() ?: return
+        val maxAge = if (KEPT_MEDIA_MAX_AGE_DAYS > 0) TimeUnit.DAYS.toMillis(KEPT_MEDIA_MAX_AGE_DAYS.toLong()) else Long.MAX_VALUE
+        val remaining = ArrayList<DirStat>(rawDirs.size)
+        var total = 0L
+        for (dir in rawDirs) {
+            if (!dir.isDirectory) continue
+            if (!kept.contains(dir.name)) {
+                dir.deleteRecursively()
+                continue
             }
-            dirs = dirs.filter { it.exists() }
+            val mtime = dir.lastModified()
+            if (KEPT_MEDIA_MAX_AGE_DAYS > 0 && now - mtime > maxAge) {
+                dir.deleteRecursively()
+                Logger.printDebug { "SaveDeletedMessages: kept media of ${dir.name} expired (D10)" }
+                continue
+            }
+            val bytes = sizeOf(dir)
+            total += bytes
+            remaining += DirStat(dir, mtime, bytes)
         }
-
-        var total = dirs.sumOf(::sizeOf)
         if (total <= keptMaxBytes) return
-        for (dir in dirs.sortedBy { it.lastModified() }) {
-            total -= sizeOf(dir)
-            dir.deleteRecursively()
-            Logger.printDebug { "SaveDeletedMessages: kept media of ${dir.name} removed, over $KEPT_MEDIA_MAX_MB MB (D11)" }
+        remaining.sortBy { it.lastModified }
+        for (stat in remaining) {
+            total -= stat.size
+            stat.dir.deleteRecursively()
+            Logger.printDebug { "SaveDeletedMessages: kept media of ${stat.dir.name} removed, over $KEPT_MEDIA_MAX_MB MB (D11)" }
             if (total <= keptMaxBytes) break
         }
     }
@@ -740,6 +761,7 @@ private class UnsentMediaCache(
         const val DIR_NAME = "nexalloy_unsent_media"
         const val MAX_DEPTH = 8
         const val MAX_NODES = 4000
+        const val MAX_SCHEDULED = 4000
         val MAX_FILE_BYTES = if (MAX_MEDIA_FILE_MB <= 0) Long.MAX_VALUE else MAX_MEDIA_FILE_MB.toLong() * 1024 * 1024
         val PENDING_MAX_BYTES = if (PENDING_MEDIA_MAX_MB <= 0) Long.MAX_VALUE else PENDING_MEDIA_MAX_MB.toLong() * 1024 * 1024
         val PRUNE_INTERVAL_MS = TimeUnit.HOURS.toMillis(PRUNE_EVERY_HOURS.toLong())
@@ -773,22 +795,49 @@ private fun insertSorted(list: MutableList<Any?>, item: Any, message: MessageAcc
     list.add(item)
 }
 
+private val objectFieldCache = ConcurrentHashMap<Class<*>, List<Field>>()
+private val stringFieldCache = ConcurrentHashMap<Class<*>, List<Field>>()
+
+private fun isPlatformClassName(name: String): Boolean =
+    name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("android.") ||
+        name.startsWith("kotlin.") || name.startsWith("dalvik.")
+
+private fun objectFieldsOf(type: Class<*>): List<Field> = objectFieldCache.getOrPut(type) {
+    val out = ArrayList<Field>()
+    var cls: Class<*>? = type
+    while (cls != null && cls != Any::class.java && !isPlatformClassName(cls.name)) {
+        for (f in cls.declaredFields) {
+            if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
+            if (runCatching { f.isAccessible = true }.isSuccess) out += f
+        }
+        cls = cls.superclass
+    }
+    out
+}
+
+private fun stringFieldsOf(type: Class<*>): List<Field> = stringFieldCache.getOrPut(type) {
+    val out = ArrayList<Field>()
+    var cls: Class<*>? = type
+    while (cls != null && cls != Any::class.java) {
+        for (f in cls.declaredFields) {
+            if (Modifier.isStatic(f.modifiers) || f.type != String::class.java) continue
+            if (runCatching { f.isAccessible = true }.isSuccess) out += f
+        }
+        cls = cls.superclass
+    }
+    out
+}
+
 private fun findThreadKey(root: Any): Any? {
     var level = listOf(root)
     repeat(3) {
         val next = ArrayList<Any>()
         for (node in level) {
             if (node.javaClass.name == DIRECT_THREAD_KEY_CLASS) return node
-            var cls: Class<*>? = node.javaClass
-            while (cls != null && cls != Any::class.java) {
-                for (f in cls.declaredFields) {
-                    if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
-                    val v = runCatching { f.isAccessible = true; f.get(node) }.getOrNull() ?: continue
-                    if (v.javaClass.name == DIRECT_THREAD_KEY_CLASS) return v
-                    val n = v.javaClass.name
-                    if (!n.startsWith("java.") && !n.startsWith("android.") && !n.startsWith("kotlin.")) next += v
-                }
-                cls = cls.superclass
+            for (f in objectFieldsOf(node.javaClass)) {
+                val v = runCatching { f.get(node) }.getOrNull() ?: continue
+                if (v.javaClass.name == DIRECT_THREAD_KEY_CLASS) return v
+                if (!isPlatformClassName(v.javaClass.name)) next += v
             }
         }
         level = next
@@ -798,14 +847,9 @@ private fun findThreadKey(root: Any): Any? {
 
 private fun threadIdsOf(key: Any): List<String> {
     val out = ArrayList<String>(2)
-    var cls: Class<*>? = key.javaClass
-    while (cls != null && cls != Any::class.java) {
-        for (f in cls.declaredFields) {
-            if (Modifier.isStatic(f.modifiers) || f.type != String::class.java) continue
-            runCatching { f.isAccessible = true; (f.get(key) as? String) }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }?.let(out::add)
-        }
-        cls = cls.superclass
+    for (f in stringFieldsOf(key.javaClass)) {
+        runCatching { f.get(key) as? String }.getOrNull()
+            ?.takeIf { it.isNotEmpty() }?.let(out::add)
     }
     return out
 }
@@ -826,6 +870,10 @@ private class ShadowStore(
         }
 
     private val root = File(context.filesDir, "nexalloy_kept_messages")
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "nexalloy-shadow-store").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }
+    }
+    private val initLatch = CountDownLatch(1)
 
     fun tableFrom(session: Any) {
         if (table != null) return
@@ -841,23 +889,38 @@ private class ShadowStore(
     }
 
     private val index = ConcurrentHashMap<String, ConcurrentHashMap<String, File>>()
+    private val pendingBlobs = ConcurrentHashMap<String, ByteArray>()
 
     private val pending: MutableList<Any> = Collections.synchronizedList(ArrayList())
 
-    private val rebuilt = ConcurrentHashMap<String, Any>()
+    private val rebuilt = object : LinkedHashMap<String, Any>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>) = size > MAX_REBUILT
+    }
 
     init {
-        root.listFiles()?.forEach { dir ->
-            if (!dir.isDirectory) return@forEach
-            val files = dir.listFiles { f -> f.name.endsWith(".bin") && f.length() > 0 }.orEmpty()
-            if (files.isEmpty()) return@forEach
-            val map = index.getOrPut(dir.name) { ConcurrentHashMap() }
-            files.forEach { map[it.name.removeSuffix(".bin")] = it }
+        ioExecutor.execute {
+            try {
+                root.listFiles()?.forEach { dir ->
+                    if (!dir.isDirectory) return@forEach
+                    val files = dir.listFiles { f -> f.name.endsWith(".bin") && f.length() > 0 }.orEmpty()
+                    if (files.isEmpty()) return@forEach
+                    val map = index.getOrPut(dir.name) { ConcurrentHashMap() }
+                    files.forEach { map.putIfAbsent(it.name.removeSuffix(".bin"), it) }
+                }
+            } finally {
+                initLatch.countDown()
+            }
+        }
+    }
+
+    private fun awaitInit() {
+        if (initLatch.count > 0L) {
+            runCatching { initLatch.await() }
         }
     }
 
     fun has(itemId: String?): Boolean =
-        itemId != null && index.values.any { it.containsKey(itemId) }
+        itemId != null && (pendingBlobs.containsKey(itemId) || index.values.any { it.containsKey(itemId) })
 
     fun save(msg: Any) {
         if (has(message.itemId(msg))) return
@@ -884,36 +947,63 @@ private class ShadowStore(
         val threadId = row.getAsString("thread_id")?.takeIf { it.isNotEmpty() }
             ?: message.threadKey(msg)?.let { threadIdsOf(it).firstOrNull() }
             ?: return
-        runCatching {
-            val dir = File(root, safeName(threadId)).apply { mkdirs() }
-            val file = File(dir, safeName(itemId) + ".bin")
-            val tmp = File(dir, file.name + ".part")
-            tmp.writeBytes(blob)
-            if (!tmp.renameTo(file)) error("rename failed")
-            index.getOrPut(dir.name) { ConcurrentHashMap() }[itemId] = file
-        }.onSuccess {
-            Logger.printDebug { "SaveDeletedMessages: backed up $itemId (thread $threadId)" }
-        }.onFailure {
-            Logger.printDebug { "SaveDeletedMessages: backup write failed for $itemId: $it" }
+        val safeThread = safeName(threadId)
+        val dir = File(root, safeThread)
+        val file = File(dir, safeName(itemId) + ".bin")
+        val threadMap = index.getOrPut(safeThread) { ConcurrentHashMap() }
+        if (threadMap.putIfAbsent(itemId, file) != null) return
+        pendingBlobs[itemId] = blob
+        ioExecutor.execute {
+            runCatching {
+                dir.mkdirs()
+                val tmp = File(dir, file.name + ".part")
+                tmp.writeBytes(blob)
+                if (!tmp.renameTo(file)) error("rename failed")
+            }.onSuccess {
+                pendingBlobs.remove(itemId, blob)
+                Logger.printDebug { "SaveDeletedMessages: backed up $itemId (thread $threadId)" }
+            }.onFailure {
+                pendingBlobs.remove(itemId, blob)
+                threadMap.remove(itemId, file)
+                Logger.printDebug { "SaveDeletedMessages: backup write failed for $itemId: $it" }
+            }
         }
     }
 
-    fun count(): Int = index.values.sumOf { it.size }
+    fun count(): Int {
+        awaitInit()
+        return index.values.sumOf { it.size }
+    }
 
-    fun restoreInto(cached: MutableList<Any?>, threadKey: Any, onRestored: (Any) -> Unit = {}): Int {
-        if (index.isEmpty()) return 0
+    fun threadBackups(threadKey: Any): Map<String, File>? {
+        awaitInit()
+        if (index.isEmpty()) return null
+        return threadIdsOf(threadKey).firstNotNullOfOrNull { id ->
+            index[safeName(id)]?.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    fun restoreInto(
+        cached: MutableList<Any?>,
+        threadKey: Any,
+        preloadedEntries: Map<String, File>? = null,
+        onRestored: (Any) -> Unit = {},
+    ): Int {
+        val entries = preloadedEntries ?: threadBackups(threadKey) ?: return 0
+        if (entries.isEmpty()) return 0
         val t = table ?: return 0
         val parser = fromBlob ?: return 0
-        val entries = threadIdsOf(threadKey).firstNotNullOfOrNull { index[safeName(it)] } ?: return 0
-        if (entries.isEmpty()) return 0
 
         val present = cached.mapNotNullTo(HashSet()) { message.itemId(it) }
         var inserted = 0
         for ((itemId, file) in entries) {
             if (itemId in present) continue
-            val restored = rebuilt[itemId] ?: runCatching { parser.invoke(t, file.readBytes()) }
+            val restored = synchronized(rebuilt) { rebuilt[itemId] } ?: runCatching {
+                val bytes = pendingBlobs[itemId] ?: file.readBytes()
+                parser.invoke(t, bytes)
+            }
                 .onFailure { Logger.printDebug { "SaveDeletedMessages: restore failed for $itemId: $it" } }
-                .getOrNull()?.also { rebuilt[itemId] = it }
+                .getOrNull()?.also { synchronized(rebuilt) { rebuilt[itemId] = it } }
                 ?: continue
             message.setThreadKeyIfMissing(restored, threadKey)
             message.unhide(restored)
@@ -926,19 +1016,22 @@ private class ShadowStore(
     }
 
     fun itemIdsOfThread(threadKey: Any): List<String> =
-        threadIdsOf(threadKey).flatMap { index[safeName(it)]?.keys?.toList().orEmpty() }.distinct()
+        threadBackups(threadKey)?.keys?.toList().orEmpty()
 
     fun drop(itemIds: Collection<String>) {
         if (itemIds.isEmpty()) return
         val wanted = itemIds.toHashSet()
-        for ((thread, entries) in index) {
-            for (id in entries.keys.filter { it in wanted }) {
-                entries.remove(id)?.delete()
-                rebuilt.remove(id)
-            }
-            if (entries.isEmpty()) {
-                index.remove(thread)
-                File(root, thread).delete()
+        ioExecutor.execute {
+            for ((thread, entries) in index) {
+                for (id in entries.keys.filter { it in wanted }) {
+                    pendingBlobs.remove(id)
+                    entries.remove(id)?.delete()
+                    synchronized(rebuilt) { rebuilt.remove(id) }
+                }
+                if (entries.isEmpty()) {
+                    index.remove(thread)
+                    File(root, thread).delete()
+                }
             }
         }
     }
@@ -952,6 +1045,7 @@ private class ShadowStore(
 
     private companion object {
         const val MAX_PENDING = 200
+        const val MAX_REBUILT = 256
         val SAFE_NAME_REGEX = Regex("[^A-Za-z0-9_.-]")
     }
 }

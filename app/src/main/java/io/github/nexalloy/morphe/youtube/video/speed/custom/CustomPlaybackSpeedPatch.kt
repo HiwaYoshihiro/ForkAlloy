@@ -40,18 +40,19 @@ val CustomPlaybackSpeed = patch(
     )
 
     // Override the min/max speeds that can be used.
+    val clampFloatHook = scopedHook(::clampFloatFingerprint.member) {
+        before {
+            if (it.args[1] == 0.25f && it.args[2] == 4.0f){
+                it.args[1] = 0.0f
+                it.args[2] = 8.0f
+            }
+        }
+    }
     setOf(
         SpeedLimiterFingerprint,
         SpeedLimiterParentFingerprint
     ).forEach { fingerprint ->
-        fingerprint.hookMethod(scopedHook(::clampFloatFingerprint.member) {
-            before {
-                if (it.args[1] == 0.25f && it.args[2] == 4.0f){
-                    it.args[1] = 0.0f
-                    it.args[2] = 8.0f
-                }
-            }
-        })
+        fingerprint.hookMethod(clampFloatHook)
     }
 
     // Turn off client side flag that use server provided min/max speeds.
@@ -75,10 +76,12 @@ val CustomPlaybackSpeed = patch(
             * repeatedly populate the original static float array,
             * Invoke the original method for each chunk to transform raw floats into the expected Model objects.
             * */
-            val result = customPlaybackSpeeds.asIterable().chunked(chunkSize).map { chunk ->
-                chunk.forEachIndexed { index, value -> source[index] = value }
-                (it.invokeOriginalMethod() as Array<*>)
-            }.flatMap { it.asIterable() }
+            val result = synchronized(source) {
+                customPlaybackSpeeds.asIterable().chunked(chunkSize).map { chunk ->
+                    chunk.forEachIndexed { index, value -> source[index] = value }
+                    (it.invokeOriginalMethod() as Array<*>)
+                }.flatMap { it.asIterable() }
+            }
 
             val arr = java.lang.reflect.Array.newInstance(result.first()!!.javaClass, result.size)
             result.forEachIndexed { i, v -> java.lang.reflect.Array.set(arr, i, v) }

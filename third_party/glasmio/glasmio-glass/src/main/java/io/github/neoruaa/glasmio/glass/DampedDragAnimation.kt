@@ -160,8 +160,10 @@ class DampedDragAnimation(
         velocityTracker.resetTracking()
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-            launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
-            launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
+            if (pressedScale != initialScale) {
+                launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
+                launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
+            }
         }
     }
 
@@ -189,8 +191,10 @@ class DampedDragAnimation(
             }
             coroutineScope {
                 launch { pressProgressAnimation.animateTo(0f, releaseProgressAnimationSpec) }
-                launch { scaleXAnimation.animateTo(initialScale, releaseScaleXAnimationSpec) }
-                launch { scaleYAnimation.animateTo(initialScale, releaseScaleYAnimationSpec) }
+                if (pressedScale != initialScale || scaleXAnimation.value != initialScale || scaleYAnimation.value != initialScale) {
+                    launch { scaleXAnimation.animateTo(initialScale, releaseScaleXAnimationSpec) }
+                    launch { scaleYAnimation.animateTo(initialScale, releaseScaleYAnimationSpec) }
+                }
             }
             if (generation == releaseGeneration) {
                 velocityAnimation.animateTo(0f, velocityAnimationSpec)

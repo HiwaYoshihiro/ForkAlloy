@@ -3,6 +3,7 @@ package io.github.nexalloy.morphe
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 import org.luckypray.dexkit.result.InstructionData
 import org.luckypray.dexkit.result.MethodData
+import java.util.concurrent.ConcurrentHashMap
 
 enum class ResourceType(val value: String) {
     ANIM("anim"),
@@ -41,6 +42,35 @@ enum class ResourceType(val value: String) {
 
 interface ResourceFinder {
     operator fun get(type: String, name: String): Int
+
+    fun findOrNull(type: String, name: String): Int? = runCatching { get(type, name) }.getOrNull()
+}
+
+/**
+ * Thread-safe memoizing [ResourceFinder] that caches both hits and missing-resource misses (`0`)
+ * to avoid repeated linear `Resources.getIdentifier` scans during fingerprint matching and hooks.
+ */
+class CachingResourceFinder(
+    private val lookup: (type: String, name: String) -> Int,
+) : ResourceFinder {
+    private val cache = ConcurrentHashMap<String, Int>()
+
+    private fun resolve(type: String, name: String): Int {
+        val key = "$type/$name"
+        cache[key]?.let { return it }
+        val resolved = lookup(type, name)
+        cache[key] = resolved
+        return resolved
+    }
+
+    override fun findOrNull(type: String, name: String): Int? =
+        resolve(type, name).takeIf { it != 0 }
+
+    override operator fun get(type: String, name: String): Int {
+        val id = resolve(type, name)
+        if (id == 0) throw Exception("Could not find resource type: $type name: $name")
+        return id
+    }
 }
 
 lateinit var resourceMappings: ResourceFinder
@@ -56,7 +86,7 @@ fun getResourceId(type: ResourceType, name: String) = resourceMappings[type.valu
  * @return If the resource exists.
  */
 fun hasResourceId(type: ResourceType, name: String) =
-    runCatching { resourceMappings[type.value, name] }.isSuccess
+    resourceMappings.findOrNull(type.value, name) != null
 
 
 class ResourceLiteralFilter(
@@ -67,10 +97,10 @@ class ResourceLiteralFilter(
 ) : OpcodesFilter(null as List<Opcode>?, location) {
 
     private val literalValue: Long? get() {
-        return if (exceptionIfResourceNotFound || hasResourceId(type, name)) {
+        return if (exceptionIfResourceNotFound) {
             getResourceId(type, name).toLong()
         } else {
-            null
+            resourceMappings.findOrNull(type.value, name)?.toLong()
         }
     }
 
@@ -82,11 +112,9 @@ class ResourceLiteralFilter(
             return false
         }
 
-        if (instruction.literal == null) return false
-
-        if (literalValue == null) return false
-
-        return instruction.literal == literalValue
+        val instrLiteral = instruction.literal ?: return false
+        val expected = literalValue ?: return false
+        return instrLiteral == expected
     }
 
     context(matcher: MethodMatcher)

@@ -34,7 +34,7 @@ import io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedPage
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.nexalloy.appPatchConfigurations
 
@@ -91,10 +91,12 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         setContent {
             val isDark = uiPrefs.resolveDark(isSystemInDarkTheme())
             SideEffect {
-                appDarkAppearance = isDark
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !isDark
-                    isAppearanceLightNavigationBars = !isDark
+                if (appDarkAppearance != isDark) {
+                    appDarkAppearance = isDark
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !isDark
+                        isAppearanceLightNavigationBars = !isDark
+                    }
                 }
             }
 
@@ -112,7 +114,9 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
             ) {
                 val listState = rememberLazyListState()
                 val collapseState = rememberGlasmioHeaderCollapseState(listState)
-                val edgeProgress = rememberGlasmioHeaderScrollEdge(listState)
+                val collapseProvider = remember(collapseState) { { collapseState.value } }
+                val edgeState = rememberGlasmioHeaderScrollEdgeState(listState)
+                val edgeProvider = remember(edgeState) { { edgeState.value } }
                 var showDetailsSheet by rememberSaveable { mutableStateOf(false) }
                 var menuExpanded by remember { mutableStateOf(false) }
                 val menuAnchor = rememberGlasmioMenuAnchorState()
@@ -122,8 +126,8 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                         title = info.appName,
                         modifier = Modifier.fillMaxSize(),
                         onNavigateBack = { finish() },
-                        collapseProgress = collapseState.value,
-                        topBarBlurProgress = edgeProgress,
+                        collapseProgressProvider = collapseProvider,
+                        topBarBlurProgressProvider = edgeProvider,
                         backgroundColor = if (hasWallpaper) {
                             Color.Transparent
                         } else {

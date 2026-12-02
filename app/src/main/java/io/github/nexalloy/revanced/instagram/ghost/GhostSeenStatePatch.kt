@@ -142,8 +142,12 @@ private object SeenModel {
     private val threadKeyGetters = ConcurrentHashMap<Class<*>, Any>()
     private val threadKeyIdFields = ConcurrentHashMap<Class<*>, Any>()
     private val sessionFields = ConcurrentHashMap<Class<*>, Any>()
+    private val userIdFields = ConcurrentHashMap<Class<*>, Any>()
     private val markerFields = ConcurrentHashMap<Class<*>, Any>()
-    private val builtMarkers = ConcurrentHashMap<String, Any>()
+    private const val MAX_BUILT_MARKERS = 512
+    private val builtMarkers = object : LinkedHashMap<String, Any>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>) = size > MAX_BUILT_MARKERS
+    }
 
     @Volatile
     private var successMethod: Method? = null
@@ -196,11 +200,11 @@ private object SeenModel {
         if (isNotEmpty() && all { it in '0'..'9' }) BigInteger(this) else null
 
     fun markerFor(threadId: String, seen: LocalSeenStore.Seen): Any? {
-        builtMarkers[threadId]?.let { if (itemIdOf(it) == seen.itemId) return it }
+        synchronized(builtMarkers) { builtMarkers[threadId] }?.let { if (itemIdOf(it) == seen.itemId) return it }
         return runCatching {
             val args = Array(3) { if (it == itemArg) seen.itemId else threadId }
             factory.invoke(null, null, args[0], args[1], args[2], seen.micros)!!
-        }.onSuccess { builtMarkers[threadId] = it }
+        }.onSuccess { synchronized(builtMarkers) { builtMarkers[threadId] = it } }
             .onFailure { Logger.printException({ "Ghost: could not build seen marker" }, it) }
             .getOrNull()
     }
@@ -236,7 +240,12 @@ private object SeenModel {
         return field.get(owner)
     }
 
-    fun userIdOf(session: Any): String? = session.javaClass.getField("userId").get(session) as? String
+    fun userIdOf(session: Any): String? {
+        val field = cached(userIdFields, session.javaClass) { type ->
+            type.getField("userId").apply { isAccessible = true }
+        } as? Field ?: return null
+        return runCatching { field.get(session) as? String }.getOrNull()
+    }
 
     fun viewerIdOf(owner: Any?): String? = sessionOf(owner)?.let(::userIdOf)
 
@@ -283,10 +292,20 @@ private object DmBadge {
 
     @Volatile
     private var ready = false
+    @Volatile
+    private var lastCaptured = WeakReference<Any?>(null)
     private val caches = ConcurrentHashMap<String, WeakReference<Any>>()
     private val pending = ConcurrentHashMap<String, ScheduledFuture<*>>()
     private val forcing = ThreadLocal<String?>()
     private val blockedAt = ConcurrentHashMap<String, Long>()
+    private val seqLayouts = ConcurrentHashMap<Class<*>, Any>()
+    private val NO_LAYOUT = Any()
+
+    private class EntrySeqLayout(
+        val seqField: Field,
+        val ctor: java.lang.reflect.Constructor<*>?,
+        val argFields: List<Field?>?,
+    )
 
     private const val SEEN_REASON = "thread_seen_state_changed"
     private const val SEEN_WINDOW_MS = 5_000L
@@ -307,8 +326,10 @@ private object DmBadge {
 
     fun capture(cache: Any?) {
         if (!ready || cache == null) return
+        if (lastCaptured.get() === cache) return
         val userId = SeenModel.viewerIdOf(cache) ?: return
         if (caches[userId]?.get() !== cache) caches[userId] = WeakReference(cache)
+        lastCaptured = WeakReference(cache)
     }
 
     fun beforeRecompute(cache: Any?, reason: String?) {
@@ -375,20 +396,33 @@ private object DmBadge {
 
     private fun withoutSequence(entry: Any): Any? {
         val type = entry.javaClass
-        val fields = instanceFields(type)
-        val seq = fields.singleOrNull { it.type == Long::class.javaObjectType } ?: return null
+        val layout = seqLayouts.getOrPut(type) {
+            val fields = instanceFields(type)
+            val seq = fields.singleOrNull { it.type == Long::class.javaObjectType } ?: return@getOrPut NO_LAYOUT
+            val ctorAndArgs = runCatching {
+                val ctor = type.declaredConstructors.first { c ->
+                    c.parameterTypes.size == fields.size && c.parameterTypes.count { it == Long::class.javaObjectType } == 1
+                }.apply { isAccessible = true }
+                val argFields = ctor.parameterTypes.map { t ->
+                    if (t == Long::class.javaObjectType) null else fields.single { it.type == t }
+                }
+                ctor to argFields
+            }.getOrNull()
+            EntrySeqLayout(seq, ctorAndArgs?.first, ctorAndArgs?.second)
+        } as? EntrySeqLayout ?: return null
+
+        val seq = layout.seqField
         if (seq.get(entry) == null) return null
 
-        val copy = runCatching {
-            val ctor = type.declaredConstructors.first { c ->
-                c.parameterTypes.size == fields.size && c.parameterTypes.count { it == Long::class.javaObjectType } == 1
-            }.apply { isAccessible = true }
-            val args = ctor.parameterTypes.map { t ->
-                if (t == Long::class.javaObjectType) null else fields.single { it.type == t }.get(entry)
-            }
-            ctor.newInstance(*args.toTypedArray())
-        }.getOrNull()
-        if (copy != null && seq.get(copy) == null) return copy
+        val ctor = layout.ctor
+        val argFields = layout.argFields
+        if (ctor != null && argFields != null) {
+            val copy = runCatching {
+                val args = Array<Any?>(argFields.size) { i -> argFields[i]?.get(entry) }
+                ctor.newInstance(*args)
+            }.getOrNull()
+            if (copy != null && seq.get(copy) == null) return copy
+        }
 
         seq.set(entry, null)
         return null

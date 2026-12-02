@@ -35,9 +35,15 @@ val ShowFollowStatus = patch(
         }
     }
 
+    val contentViewCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Any>()
+    val noContentView = Any()
     ::relationCellBindFingerprint.hookMethod {
         after { param ->
-            val cell = runCatching { param.thisObject.javaClass.getMethod("getContentView").invoke(param.thisObject) }.getOrNull() as? ViewGroup
+            val self = param.thisObject ?: return@after
+            val getter = contentViewCache.getOrPut(self.javaClass) {
+                runCatching { self.javaClass.getMethod("getContentView") }.getOrDefault(noContentView)
+            } as? java.lang.reflect.Method ?: return@after
+            val cell = runCatching { getter.invoke(self) }.getOrNull() as? ViewGroup
                 ?: return@after
             FollowStatus.onRelationCell(cell, Model.ofType(param.args[0], userClass))
         }

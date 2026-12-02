@@ -1493,8 +1493,11 @@ fun hookAudienceNetworkRewardFallbacks(classLoader: ClassLoader) {
             m.isAccessible = true
             val unhook = XposedBridge.hookMethod(m, object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    val requested = param.args.getOrNull(0) as? String
+                    if (requested != null && !requested.startsWith("com.facebook.ads.")) return
                     val clazz = param.result as? Class<*> ?: return
-                    if (isAudienceNetworkRewardRelevantClass(clazz.name)) tryHookAudienceNetworkRewardClass(clazz)
+                    if (!isAudienceNetworkRewardRelevantClass(clazz.name)) return
+                    tryHookAudienceNetworkRewardClass(clazz)
                     if (audienceNetworkRewardClassesHooked.containsAll(AUDIENCE_NETWORK_CORE_REWARD_CLASSES)) {
                         synchronized(loadClassUnhooks) {
                             loadClassUnhooks.forEach { u -> runCatching { u.unhook() } }
@@ -2484,13 +2487,20 @@ private fun rebuildFeedResult(result: Any, items: List<Any?>): Any? {
     return runCatching { layout.ctor.newInstance(rebuiltList, stats, ints[0], ints[1], ints[2]) }.getOrNull()
 }
 
+private val FEED_ITEMS_FIELD_NONE = Any()
+private val feedItemsFieldCache = ConcurrentHashMap<Class<*>, Any>()
+
 fun extractFeedItemsFromResult(result: Any?): Iterable<*>? {
     if (result == null) return null
     if (result is Iterable<*>) return result
-    return runCatching {
-        val f = result.javaClass.declaredFields.firstOrNull { Iterable::class.java.isAssignableFrom(it.type) } ?: return null
-        f.isAccessible = true; f.get(result) as? Iterable<*>
-    }.getOrNull()
+    val cached = feedItemsFieldCache.getOrPut(result.javaClass) {
+        result.javaClass.declaredFields
+            .firstOrNull { Iterable::class.java.isAssignableFrom(it.type) }
+            ?.apply { isAccessible = true }
+            ?: FEED_ITEMS_FIELD_NONE
+    }
+    val f = cached as? Field ?: return null
+    return runCatching { f.get(result) as? Iterable<*> }.getOrNull()
 }
 
 fun isSponsoredResultCarrier(type: Class<*>): Boolean {
@@ -3037,12 +3047,25 @@ fun hookMarketplaceSendRequest(method: Method): Boolean {
     return true
 }
 
+private class ReadableMapAccessors(val hasKey: Method, val getString: Method)
+private class WritableMapAccessors(val ctor: java.lang.reflect.Constructor<*>, val putString: Method)
+
+private val READABLE_MAP_NONE = Any()
+private val readableMapAccessorCache = ConcurrentHashMap<Class<*>, Any>()
+private val writableMapAccessorCache = ConcurrentHashMap<ClassLoader, Any>()
+
 private fun requestBodyOf(data: Any?): String? {
     if (data == null) return null
-    val hasKey = data.javaClass.methods.firstOrNull { it.name == "hasKey" && it.parameterCount == 1 } ?: return null
-    val getString = data.javaClass.methods.firstOrNull { it.name == "getString" && it.parameterCount == 1 } ?: return null
+    val accessors = readableMapAccessorCache.getOrPut(data.javaClass) {
+        val hasKey = data.javaClass.methods.firstOrNull { it.name == "hasKey" && it.parameterCount == 1 }
+            ?: return@getOrPut READABLE_MAP_NONE
+        val getString = data.javaClass.methods.firstOrNull { it.name == "getString" && it.parameterCount == 1 }
+            ?: return@getOrPut READABLE_MAP_NONE
+        ReadableMapAccessors(hasKey, getString)
+    } as? ReadableMapAccessors ?: return null
     return runCatching {
-        if (hasKey.invoke(data, "string") != true) null else getString.invoke(data, "string") as? String
+        if (accessors.hasKey.invoke(data, "string") != true) null
+        else accessors.getString.invoke(data, "string") as? String
     }.getOrNull()
 }
 
@@ -3064,15 +3087,21 @@ private fun rewriteMarketplaceFeedVariables(body: String): String? {
 }
 
 private fun readableMapWithString(original: Any?, body: String): Any? {
-    if (original == null) return null
+    val cl = original?.javaClass?.classLoader ?: return null
+    val accessors = writableMapAccessorCache.getOrPut(cl) {
+        runCatching {
+            val mapClass = cl.loadClass("com.facebook.react.bridge.WritableNativeMap")
+            val ctor = mapClass.getDeclaredConstructor().apply { isAccessible = true }
+            val putString = mapClass.methods.firstOrNull {
+                it.name == "putString" && it.parameterCount == 2 &&
+                    it.parameterTypes[0] == String::class.java && it.parameterTypes[1] == String::class.java
+            } ?: return@runCatching READABLE_MAP_NONE
+            WritableMapAccessors(ctor, putString)
+        }.getOrDefault(READABLE_MAP_NONE)
+    } as? WritableMapAccessors ?: return null
     return runCatching {
-        val mapClass = original.javaClass.classLoader!!.loadClass("com.facebook.react.bridge.WritableNativeMap")
-        val instance = mapClass.getDeclaredConstructor().newInstance()
-        val putString = mapClass.methods.firstOrNull {
-            it.name == "putString" && it.parameterCount == 2 &&
-                it.parameterTypes[0] == String::class.java && it.parameterTypes[1] == String::class.java
-        } ?: return@runCatching null
-        putString.invoke(instance, "string", body)
+        val instance = accessors.ctor.newInstance()
+        accessors.putString.invoke(instance, "string", body)
         instance
     }.getOrNull()
 }

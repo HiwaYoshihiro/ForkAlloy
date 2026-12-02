@@ -136,7 +136,7 @@ private fun BackdropHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(backdrop)
+                    .layerBackdrop(backdrop, reuseContent = true)
                     .trackBackdropPosition(backdrop),
             ) {
                 sampledContent(backdrop)
@@ -184,6 +184,7 @@ class CrossWindowBackdrop(
     private val screenToGlass = Matrix()
     private var recordedSourceSize = IntSize.Zero
     private var recordedSourceFrame: Int? = null
+    private var cachedDensity: Density? = null
     internal var detachedSlot: DetachedSharedBackdrop.Slot? = null
 
     override val isCoordinatesDependent: Boolean get() = true
@@ -214,9 +215,12 @@ class CrossWindowBackdrop(
             )
             if (bufferSize.width <= 0 || bufferSize.height <= 0) return
             val slot = detachedSlot?.takeIf { crossWindow && drawContext.canvas.nativeCanvas.isHardwareAccelerated }
+            val resolvedDensity = cachedDensity?.takeIf {
+                it.density == density.density && it.fontScale == density.fontScale
+            } ?: Density(density.density, density.fontScale).also { cachedDensity = it }
             val image = slot?.image(
                 DetachedSharedBackdrop.Viewport(
-                    bufferSize, sourceSize, captureTop, frame, Density(density.density, density.fontScale), layoutDirection,
+                    bufferSize, sourceSize, captureTop, frame, resolvedDensity, layoutDirection,
                 ),
                 cached,
             )
@@ -329,21 +333,15 @@ private class StationaryBackdrop(
 @Composable
 fun rememberRasterizedBackdrop(source: LayerBackdrop, enabled: Boolean = true): Backdrop {
     val rasterized = rememberGraphicsLayer()
-    val view = LocalView.current
-    val sourceFrame = remember(view) { mutableIntStateOf(0) }
-    DisposableEffect(view, sourceFrame, enabled) {
+    val sourceFrame = remember(source) { mutableIntStateOf(0) }
+    DisposableEffect(source, sourceFrame, enabled) {
         if (!enabled) return@DisposableEffect onDispose { }
         var frame = sourceFrame.intValue
-        val listener = ViewTreeObserver.OnPreDrawListener {
-            // Only cross-window drawing observes this state; the source stays independent.
+        val stop = source.observeSourceChanges {
+            // Only cross-window drawing observes this state; advance only when source actually redraws.
             sourceFrame.intValue = ++frame
-            true
         }
-        view.viewTreeObserver.addOnPreDrawListener(listener)
-        onDispose {
-            val observer = view.viewTreeObserver
-            if (observer.isAlive) observer.removeOnPreDrawListener(listener)
-        }
+        onDispose { stop() }
     }
     return remember(source, rasterized, sourceFrame) {
         CrossWindowBackdrop(source, rasterized, renderScale = 0.25f, sourceFrame = sourceFrame)

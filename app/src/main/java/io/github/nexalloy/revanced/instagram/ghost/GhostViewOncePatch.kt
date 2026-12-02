@@ -96,6 +96,7 @@ private object MutationModel {
 
     private val payloads = ConcurrentHashMap<Class<*>, Any>()
     private val sessionFields = ConcurrentHashMap<Class<*>, Any>()
+    private val userIdFields = ConcurrentHashMap<Class<*>, Any>()
 
     fun itemIdOf(mutation: Any): String? {
         val payload = payloads.getOrPut(mutation.javaClass) { findPayload(mutation) ?: NONE } as? Payload ?: return null
@@ -136,7 +137,10 @@ private object MutationModel {
             instanceFields(sender.javaClass).firstOrNull { it.type.name == USER_SESSION } ?: NONE
         } as? Field ?: return null
         val session = field.get(sender) ?: return null
-        session.javaClass.getField("userId").get(session) as? String
+        val userIdField = userIdFields.getOrPut(session.javaClass) {
+            runCatching { session.javaClass.getField("userId").apply { isAccessible = true } }.getOrDefault(NONE)
+        } as? Field ?: return null
+        userIdField.get(session) as? String
     }.getOrNull()
 }
 
@@ -153,14 +157,23 @@ private object VisualSeenApplier {
         if (ViewOnceSeenStore.isEmpty()) return
         runCatching {
             val model = itemModels.getOrPut(item.javaClass) { itemModelOf(item.javaClass) ?: NONE } as? ItemModel ?: return
-            val visuals = model.visualFields.mapNotNull { (f, vm) -> f.get(item)?.let { it to vm } }
-            if (visuals.isEmpty()) return
+            var hasVisual = false
+            for ((f, _) in model.visualFields) {
+                if (f.get(item) != null) {
+                    hasVisual = true
+                    break
+                }
+            }
+            if (!hasVisual) return
 
             val seen = model.stringFields.firstNotNullOfOrNull { f ->
                 (f.get(item) as? String)?.let(ViewOnceSeenStore::get)
             } ?: return
 
-            for ((visual, vm) in visuals) markSeen(visual, vm, seen)
+            for ((f, vm) in model.visualFields) {
+                val visual = f.get(item) ?: continue
+                markSeen(visual, vm, seen)
+            }
         }.onFailure { Logger.printException({ "Ghost: could not apply local view-once seen state" }, it) }
     }
 

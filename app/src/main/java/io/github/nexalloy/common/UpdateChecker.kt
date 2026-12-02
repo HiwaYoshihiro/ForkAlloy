@@ -21,6 +21,7 @@ import io.github.nexalloy.hookMethod
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.io.readString
 import java.lang.ref.WeakReference
@@ -63,8 +64,8 @@ class UpdateChecker() : CoroutineScope {
         private val gson = Gson()
     }
 
-    override val coroutineContext: CoroutineContext
-        get() = Dispatchers.IO + CoroutineExceptionHandler { _, err ->
+    override val coroutineContext: CoroutineContext =
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, err ->
             Logger.printException({ "coroutineContext error" }, err)
         }
 
@@ -159,19 +160,21 @@ class UpdateChecker() : CoroutineScope {
     private fun showUpdateDialog() {
         launch(Dispatchers.Main) {
             try {
+                val activity = currentActivity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                    ?: return@launch
                 val theme =
                     if (Utils.isDarkModeEnabled()) R.style.Theme_DeviceDefault_Dialog_Alert
                     else R.style.Theme_DeviceDefault_Light_Dialog_Alert
-                val dialog = AlertDialog.Builder(requireActivity(), theme)
+                val dialog = AlertDialog.Builder(activity, theme)
                     .setTitle("Found new version of ForkAlloy ${latestVersionInfo.versionName}")
                     .setMessage(
                         Html.fromHtml(latestRelease.releaseNoteHtml, Html.FROM_HTML_MODE_LEGACY)
                     ).setPositiveButton(R.string.ok) { _, _ ->
                         openReleasePage()
-                    }.setNegativeButton(requireActivity().getString(R.string.cancel), null)
+                    }.setNegativeButton(activity.getString(R.string.cancel), null)
                     .create()
                 dialog.show()
-                dialog.findViewById<TextView>(R.id.message).movementMethod =
+                dialog.findViewById<TextView>(R.id.message)?.movementMethod =
                     LinkMovementMethod.getInstance()
             } catch (e: Throwable) {
                 Logger.printException({ "showUpdateDialog error" }, e)

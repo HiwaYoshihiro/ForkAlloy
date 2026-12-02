@@ -598,14 +598,15 @@ val HideLayoutComponents = patch(
 
     val moreCommentsIcon = getIdIdentifier("more_comments_icon")
     val findViewById = View::class.java.getDeclaredMethod("findViewById", Int::class.javaPrimitiveType)
-    ::moreCommentsIconMethods.dexMethodList.forEach { method ->
-        method.hookMethod(scopedHook(findViewById) {
-            after {
-                if ((it.args[0] as Int) == moreCommentsIcon) {
-                    CommentsFilter.hideLiveChatScrollToBottomButton(it.result as? View)
-                }
+    val moreCommentsHook = scopedHook(findViewById) {
+        after {
+            if ((it.args[0] as Int) == moreCommentsIcon) {
+                CommentsFilter.hideLiveChatScrollToBottomButton(it.result as? View)
             }
-        })
+        }
+    }
+    ::moreCommentsIconMethods.dexMethodList.forEach { method ->
+        method.hookMethod(moreCommentsHook)
     }
 
     // endregion

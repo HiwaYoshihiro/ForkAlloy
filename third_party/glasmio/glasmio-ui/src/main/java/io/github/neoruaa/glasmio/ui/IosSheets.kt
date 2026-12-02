@@ -199,6 +199,7 @@ fun GlasmioBottomSheet(
     title: String = "Sheet",
     topBar: (@Composable () -> Unit)? = null,
     topBarBlurProgress: Float = 0f,
+    topBarBlurProgressProvider: (() -> Float)? = null,
     contentBackground: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) = GlasmioBottomSheet(
@@ -217,6 +218,7 @@ fun GlasmioBottomSheet(
     title = title,
     topBar = topBar,
     topBarBlurProgress = topBarBlurProgress,
+    topBarBlurProgressProvider = topBarBlurProgressProvider,
     contentBackground = contentBackground,
     edgeAttachedInCompactHeight = false,
     content = content,
@@ -243,14 +245,16 @@ fun GlasmioBottomSheet(
     title: String = "Sheet",
     topBar: (@Composable () -> Unit)? = null,
     topBarBlurProgress: Float = 0f,
+    topBarBlurProgressProvider: (() -> Float)? = null,
     contentBackground: (@Composable BoxScope.() -> Unit)? = null,
     edgeAttachedInCompactHeight: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var presented by remember { mutableStateOf(visible) }
+    if (!visible && !presented) return
     val scope = rememberCoroutineScope()
     val currentDismiss by rememberUpdatedState(onDismissRequest)
     val currentVisible by rememberUpdatedState(visible)
-    var presented by remember { mutableStateOf(visible) }
     var shown by remember(sheetState) { mutableStateOf(false) }
     LaunchedEffect(visible) {
         if (visible) {
@@ -564,7 +568,12 @@ fun GlasmioBottomSheet(
                                     }
                                 }
                             } else {
-                                Box(Modifier.fillMaxWidth()) {
+                                    val currentBlur = rememberUpdatedState(topBarBlurProgress)
+                                    val edgeProvider = topBarBlurProgressProvider ?: remember { { currentBlur.value } }
+                                    val blurActive by remember(edgeProvider) {
+                                        derivedStateOf { edgeProvider().coerceIn(0f, 1f) > 0.001f }
+                                    }
+                                    Box(Modifier.fillMaxWidth()) {
                                     Box(
                                         (if (contentSized) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                                             .conditionalLayerBackdrop(
@@ -585,7 +594,7 @@ fun GlasmioBottomSheet(
                                         Column(
                                             (if (contentSized) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                                                 .windowInsetsPadding(sheetHorizontalInsets)
-                                                .scrollEdgeContentFade(topBarBlurProgress, headerHeight, headerTop = handleHeight),
+                                                .scrollEdgeContentFade(edgeProvider, headerHeight, headerTop = handleHeight),
                                         ) {
                                             CompositionLocalProvider(LocalGlasmioSheetContentPadding provides chromePadding) { content() }
                                         }
@@ -594,11 +603,12 @@ fun GlasmioBottomSheet(
                                     Box(
                                         Modifier.fillMaxWidth()
                                             .height(headerHeight + if (appearance.usesBackdrop) 34.dp else 0.dp)
-                                            .then(if (appearance.usesBackdrop && topBarBlurProgress > 0.001f) Modifier.progressiveBlurBackdrop(
+                                            .then(if (appearance.usesBackdrop) Modifier.progressiveBlurBackdrop(
                                                 backdrop = chromeBackdrop,
-                                                progress = topBarBlurProgress,
-                                            ) else if (appearance.usesBackdrop) Modifier else Modifier.graphicsLayer {
-                                                alpha = topBarBlurProgress.coerceIn(0f, 1f)
+                                                active = blurActive,
+                                                alpha = edgeProvider,
+                                            ) else Modifier.graphicsLayer {
+                                                alpha = edgeProvider().coerceIn(0f, 1f)
                                             }.background(chromeColors.groupedBackground.copy(alpha = 1f))),
                                     )
                                     Box(

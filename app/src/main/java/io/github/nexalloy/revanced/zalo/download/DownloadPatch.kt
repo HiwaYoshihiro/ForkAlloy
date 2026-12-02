@@ -11,6 +11,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 private const val MENU_ITEM_ID = 20056
 private const val ALL_ITEM_ID = 20057
@@ -38,6 +39,10 @@ val Download = patch(
         .single { Modifier.isStatic(it.modifiers) && it.type == companionType }
         .apply { isAccessible = true }.get(null) ?: error("menu item companion not found")
     val stories = Collections.synchronizedMap(WeakHashMap<Any, Any>())
+    val resIdCache = ConcurrentHashMap<String, Int>()
+    @SuppressLint("DiscouragedApi")
+    fun cachedResId(ctx: Context, name: String, type: String): Int =
+        resIdCache.getOrPut("$type/$name") { ctx.resources.getIdentifier(name, type, ctx.packageName) }
 
     builder.hookMethod {
         after { param ->
@@ -47,10 +52,8 @@ val Download = patch(
             val ctx = ZaloModel.valueOfType(data, Context::class.java) as? Context ?: return@after
             val story = ZaloModel.reachable(data, storyClass) ?: return@after
             val res = ctx.resources
-            @SuppressLint("DiscouragedApi")
-            val icon = res.getIdentifier(DOWNLOAD_ICON, "drawable", ctx.packageName)
-            @SuppressLint("DiscouragedApi")
-            val title = res.getIdentifier(DOWNLOAD_TITLE, "string", ctx.packageName)
+            val icon = cachedResId(ctx, DOWNLOAD_ICON, "drawable")
+            val title = cachedResId(ctx, DOWNLOAD_TITLE, "string")
             if (icon == 0 || title == 0) return@after
             if (list.any { it != null && ZaloModel.holdsInt(it, icon) }) return@after
             val item = factory.invoke(null, companion, MENU_ITEM_ID, icon, res.getString(title), null, false, null, null, null, DEFAULTS_MASK)
@@ -82,8 +85,7 @@ val Download = patch(
             val list = ArrayList((presenterItems.get(presenter) as? List<*>) ?: return@after)
             val ctx = AndroidAppHelper.currentApplication() ?: return@after
             val res = ctx.resources
-            @SuppressLint("DiscouragedApi")
-            val icon = res.getIdentifier(MEDIA_ICON, "drawable", ctx.packageName)
+            val icon = cachedResId(ctx, MEDIA_ICON, "drawable")
             if (icon == 0) return@after
             var changed = false
             val native = when (sheetType.getInt(bundle)) {
@@ -93,8 +95,7 @@ val Download = patch(
             }
             if (native != null) {
                 val existing = list.indexOfFirst { it != null && ZaloModel.holdsInt(it, icon) }
-                @SuppressLint("DiscouragedApi")
-                val title = res.getIdentifier(native.second, "string", ctx.packageName)
+                val title = cachedResId(ctx, native.second, "string")
                 if (existing < 0 && title != 0) {
                     factory.invoke(null, companion, native.first, icon, res.getString(title), null, false, null, null, null, DEFAULTS_MASK)
                         ?.let { list.add(0, it); changed = true }
@@ -106,8 +107,7 @@ val Download = patch(
                 val title = when {
                     !single -> ZaloSaver.t(ctx, R.string.zl_dl_all_menu, media.urls.size + media.missing)
                     else -> {
-                        @SuppressLint("DiscouragedApi")
-                        val id = res.getIdentifier(if (media.videos > 0) VIDEO_TITLE else PHOTO_TITLE, "string", ctx.packageName)
+                        val id = cachedResId(ctx, if (media.videos > 0) VIDEO_TITLE else PHOTO_TITLE, "string")
                         if (id == 0) "" else res.getString(id)
                     }
                 }
@@ -149,9 +149,15 @@ private fun saveStory(ctx: Context, toJson: Method, story: Any) {
     ZaloSaver.save(ctx, url, "zalo_story_${owner}_$id")
 }
 
+private val NO_CLOSE_METHOD = Any()
+private val closeMethodCache = ConcurrentHashMap<Class<*>, Any>()
+
 private fun closeSheet(sheet: Any): Boolean {
-    val close = generateSequence<Class<*>>(sheet.javaClass) { it.superclass }
-        .firstNotNullOfOrNull { c -> c.declaredMethods.firstOrNull { it.name == "close" && it.parameterCount == 0 } }
-        ?: return false
-    return runCatching { close.isAccessible = true; close.invoke(sheet) }.isSuccess
+    val close = closeMethodCache.getOrPut(sheet.javaClass) {
+        generateSequence<Class<*>>(sheet.javaClass) { it.superclass }
+            .firstNotNullOfOrNull { c -> c.declaredMethods.firstOrNull { it.name == "close" && it.parameterCount == 0 } }
+            ?.apply { isAccessible = true }
+            ?: NO_CLOSE_METHOD
+    } as? Method ?: return false
+    return runCatching { close.invoke(sheet) }.isSuccess
 }

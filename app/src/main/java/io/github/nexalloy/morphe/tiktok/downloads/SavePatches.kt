@@ -15,9 +15,13 @@ import io.github.nexalloy.morphe.tiktok.shared.Model
 import io.github.nexalloy.morphe.tiktok.shared.TikTokUi
 import io.github.nexalloy.patch
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Member
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 val DownloadBestQuality = patch(
     name = "Download videos in best quality",
@@ -41,9 +45,9 @@ val ShareSheetSaves = patch(
     name = "Save sound, cover and stories from the share sheet",
     description = "Adds Save sound and Save cover to a video's share sheet, and Save to a story's share sheet.",
 ) {
-    var resumed = WeakReference<Activity?>(null)
+    val resumed = AtomicReference<WeakReference<Activity?>>(WeakReference(null))
     (appContext as Application).registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityResumed(activity: Activity) { resumed = WeakReference(activity) }
+        override fun onActivityResumed(activity: Activity) { resumed.set(WeakReference(activity)) }
         override fun onActivityCreated(activity: Activity, state: Bundle?) {}
         override fun onActivityStarted(activity: Activity) {}
         override fun onActivityPaused(activity: Activity) {}
@@ -75,7 +79,7 @@ val ShareSheetSaves = patch(
                 val snapshot = param.thisObject
                 val aweme = Model.field(Model.ofType(snapshot, pkgClass), "aweme") ?: return@runCatching
                 val (field, row) = actionRow(snapshot, action) ?: return@runCatching
-                val activity = resumed.get() ?: return@runCatching
+                val activity = resumed.get().get() ?: return@runCatching
                 val added = ShareSaves.build(row, aweme) { ctor.newInstance(activity, aweme, "", "", "", 0) }
                 if (added !== row) field.set(snapshot, added)
             }.onFailure { Logger.printException({ "TikTok: could not add share sheet saves" }, it) }
@@ -83,17 +87,25 @@ val ShareSheetSaves = patch(
     }
 }
 
-private fun actionRow(snapshot: Any, action: Class<*>): Pair<java.lang.reflect.Field, List<Any?>>? {
+private val snapshotListFieldsCache = ConcurrentHashMap<Class<*>, List<Field>>()
+
+private fun actionRow(snapshot: Any, action: Class<*>): Pair<Field, List<Any?>>? {
     val iface = action.interfaces.firstOrNull { i -> i.methods.any { it.name == "enable" } } ?: return null
-    var c: Class<*>? = snapshot.javaClass
-    while (c != null && c != Any::class.java) {
-        for (f in c.declaredFields) {
-            if (Modifier.isStatic(f.modifiers) || !List::class.java.isAssignableFrom(f.type)) continue
-            f.isAccessible = true
-            val list = f.get(snapshot) as? List<*> ?: continue
-            if (list.isNotEmpty() && list.all { iface.isInstance(it) }) return f to list
+    val fields = snapshotListFieldsCache.getOrPut(snapshot.javaClass) {
+        val out = ArrayList<Field>()
+        var c: Class<*>? = snapshot.javaClass
+        while (c != null && c != Any::class.java) {
+            for (f in c.declaredFields) {
+                if (Modifier.isStatic(f.modifiers) || !List::class.java.isAssignableFrom(f.type)) continue
+                if (runCatching { f.isAccessible = true }.isSuccess) out += f
+            }
+            c = c.superclass
         }
-        c = c.superclass
+        out
+    }
+    for (f in fields) {
+        val list = runCatching { f.get(snapshot) as? List<*> }.getOrNull() ?: continue
+        if (list.isNotEmpty() && list.all { iface.isInstance(it) }) return f to list
     }
     return null
 }
@@ -119,10 +131,18 @@ private object ShareSaves {
     }
 
     private val mine = WeakHashMap<Any, Mine>()
+    private val keyMethodCache = ConcurrentHashMap<Class<*>, Any>()
+    private val noKeyMethod = Any()
 
     fun owned(action: Any?): Mine? = action?.let { synchronized(mine) { mine[it] } }
 
-    private fun keyOf(item: Any?) = runCatching { item!!.javaClass.getMethod("key").invoke(item) as? String }.getOrNull()
+    private fun keyOf(item: Any?): String? {
+        item ?: return null
+        val m = keyMethodCache.getOrPut(item.javaClass) {
+            runCatching { item.javaClass.getMethod("key") }.getOrDefault(noKeyMethod)
+        } as? Method ?: return null
+        return runCatching { m.invoke(item) as? String }.getOrNull()
+    }
 
     fun build(row: List<Any?>, aweme: Any, newAction: () -> Any): List<Any?> {
         if (row.any { owned(it) != null }) return row

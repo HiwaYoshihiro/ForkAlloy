@@ -5,6 +5,7 @@ import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.shared.hook.ScopedFrameworkHook
 import java.text.NumberFormat
+import java.util.Locale
 
 val CopyCommentsWithoutUsername = patch(
     name = "Copy comments without username",
@@ -49,6 +50,19 @@ private fun fieldOfType(obj: Any, type: Class<*>): Any? {
     return null
 }
 
+private val exactCountFormatter = ThreadLocal<Pair<Locale, NumberFormat>>()
+
+private fun formatExactCount(count: Long): String {
+    val locale = Locale.getDefault()
+    val cached = exactCountFormatter.get()
+    val fmt = if (cached != null && cached.first == locale) {
+        cached.second
+    } else {
+        NumberFormat.getIntegerInstance(locale).also { exactCountFormatter.set(locale to it) }
+    }
+    return fmt.format(count)
+}
+
 val ShowExactCounts = patch(
     name = "Show exact counts",
     description = "Shows likes, comments and other counts as full numbers, like 1,234,567 instead of 1.2M.",
@@ -59,14 +73,14 @@ val ShowExactCounts = patch(
         before { param ->
             val n = param.args[0]
             val count = when (n) { is Long -> n; is Int -> n.toLong(); is Short -> n.toLong(); else -> return@before }
-            if (count >= 0) param.result = NumberFormat.getIntegerInstance().format(count)
+            if (count >= 0) param.result = formatExactCount(count)
         }
     }
     formatters.distinct().forEach { dex ->
         dex.hookMethod {
             before { param ->
                 val count = param.args[0] as? Long ?: return@before
-                if (count >= 0) param.result = NumberFormat.getIntegerInstance().format(count)
+                if (count >= 0) param.result = formatExactCount(count)
             }
         }
     }

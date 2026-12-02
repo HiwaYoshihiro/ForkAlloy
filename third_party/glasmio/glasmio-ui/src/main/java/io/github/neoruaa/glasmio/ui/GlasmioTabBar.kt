@@ -359,7 +359,7 @@ fun <T> GlasmioTabBar(
             translationX = panelOffset()
             alpha = if (presentation.backgroundVisible()) 1f else 0f
         }
-            .then(if (appearance.usesBackdrop) Modifier.layerBackdrop(trackBackdrop) else Modifier)
+            .then(if (appearance.usesBackdrop) Modifier.layerBackdrop(trackBackdrop, reuseContent = true) else Modifier)
             .navigationGlassBackground(
                 backdrop = backdrop, shape = { Capsule() }, containerColor = colors.container,
                 navigationMaterial = appearance.usesBackdrop, innerShadows = innerShadows,

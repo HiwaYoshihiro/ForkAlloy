@@ -199,8 +199,9 @@ val NavigationBar = patch(
     val paddingHooks = (::navigationBarRelayoutMethods.dexMethodList.map {
         it.toMethod() to updateHeight
     } + (setPadding to updatePadding)).toTypedArray()
+    val scopedPaddingHook = scopedHook(*paddingHooks)
     ::navigationBarBottomPaddingMethods.dexMethodList.forEach {
-        it.toMethod().hookMethod(scopedHook(*paddingHooks))
+        it.toMethod().hookMethod(scopedPaddingHook)
     }
 
     // With the bar covering the system navigation buttons, a flag adds the navigation bar height

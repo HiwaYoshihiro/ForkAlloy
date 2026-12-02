@@ -28,14 +28,14 @@ private val INSTANCE_FIELD_WRITES: Set<Int> = setOf(
 ).mapTo(mutableSetOf()) { it.opCode }
 
 private object ResolveCache {
-    private var owner: DexKitBridge? = null
+    private var owner: java.lang.ref.WeakReference<DexKitBridge>? = null
     private val entries = HashMap<String, Any>()
 
     @Synchronized
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> resolve(bridge: DexKitBridge, key: String, compute: DexKitBridge.() -> T): T {
-        if (owner !== bridge) {
-            owner = bridge
+        if (owner?.get() !== bridge) {
+            owner = java.lang.ref.WeakReference(bridge)
             entries.clear()
         }
         entries[key]?.let { return it as T }
@@ -101,6 +101,7 @@ private val MESSAGE_FIELD_KEYS = listOf(
 private fun DexKitBridge.messageFields(): Map<String, FieldData> = once("messageFields") {
     val parser = messageParserClass()
     val found = HashMap<String, FieldData>(MESSAGE_FIELD_KEYS.size)
+    val cachedInstructions = HashMap<MethodData, List<org.luckypray.dexkit.result.InstructionData>>()
 
     for (method in parser.methods) {
         if (found.size == MESSAGE_FIELD_KEYS.size) break
@@ -108,7 +109,10 @@ private fun DexKitBridge.messageFields(): Map<String, FieldData> = once("message
         val used = runCatching { method.usingStrings.toHashSet() }.getOrNull()
         if (used != null && MESSAGE_FIELD_KEYS.none { !found.containsKey(it) && it in used }) continue
 
-        val instructions = runCatching { method.instructions }.getOrNull() ?: continue
+        val instructions = cachedInstructions.getOrPut(method) {
+            runCatching { method.instructions }.getOrNull().orEmpty()
+        }
+        if (instructions.isEmpty()) continue
 
         for (key in MESSAGE_FIELD_KEYS) {
             if (found.containsKey(key)) continue
@@ -129,7 +133,10 @@ private fun DexKitBridge.messageFields(): Map<String, FieldData> = once("message
         }.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.descriptor }.toSet()
         if (pools.isEmpty()) continue
         val sites = parser.methods.flatMap { method ->
-            val code = runCatching { method.instructions }.getOrNull() ?: return@flatMap emptyList()
+            val code = cachedInstructions.getOrPut(method) {
+                runCatching { method.instructions }.getOrNull().orEmpty()
+            }
+            if (code.isEmpty()) return@flatMap emptyList()
             code.indices.filter { at ->
                 code[at].methodRef?.descriptor in pools && code.drop(at + 1).take(4)
                     .any { it.methodRef?.let { m -> m.name == "equals" && m.declaredClassName == STRING } == true }
@@ -402,8 +409,9 @@ private const val OP_IGET_BOOLEAN = 0x55
 private const val OP_SGET_OBJECT = 0x62
 private val OP_IF_ZERO = setOf(0x38, 0x39)
 
-private fun DexKitBridge.messageActionMenu(): MethodData =
+private fun DexKitBridge.messageActionMenu(): MethodData = once("messageActionMenu") {
     findMethod { matcher { usingEqStrings("DirectThreadFragment.showMessageActionDialog") } }.single()
+}
 
 internal val messageMenuActionGuardsFingerprint = findFieldListDirect {
     val menu = messageActionMenu()

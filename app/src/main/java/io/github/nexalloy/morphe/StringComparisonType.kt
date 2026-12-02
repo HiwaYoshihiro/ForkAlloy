@@ -1,6 +1,7 @@
 package io.github.nexalloy.morphe
 
 import org.luckypray.dexkit.query.enums.StringMatchType
+import org.luckypray.dexkit.result.ClassData
 
 enum class StringComparisonType(val value: StringMatchType) {
     EQUALS(StringMatchType.Equals),
@@ -102,5 +103,20 @@ internal fun parametersMatch(
         if (!comparison.compare(targetParameter, fingerprintParameter)) return false
     }
 
+    return true
+}
+
+internal fun parametersMatchClassData(
+    targetMethodParameters: List<ClassData>,
+    fingerprintParameters: List<String>,
+    stringComparisonTypes: List<StringComparisonType>,
+): Boolean {
+    val size = fingerprintParameters.size
+    if (targetMethodParameters.size != size) return false
+    for (i in 0 until size) {
+        if (!stringComparisonTypes[i].compare(targetMethodParameters[i].descriptor, fingerprintParameters[i])) {
+            return false
+        }
+    }
     return true
 }

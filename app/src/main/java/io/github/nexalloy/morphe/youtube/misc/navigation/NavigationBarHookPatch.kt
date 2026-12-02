@@ -19,6 +19,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_43_or_greater
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 import org.luckypray.dexkit.wrap.DexMethod
+import java.util.concurrent.ConcurrentHashMap
 
 private val navigationButtonCreatedHooks = mutableListOf<(NavigationBar.NavigationButton, View) -> Unit>()
 private val bottomBarContainerHooks = mutableListOf<(View) -> Unit>()
@@ -105,11 +106,18 @@ val NavigationBarHook = patch(
     addPredictiveBackGestureHook(NavigationBar::onBackInvoked)
 
     // Hook the search bar.
+    val searchBarLayoutCache = ConcurrentHashMap<Int, Boolean>()
     DexMethod("Landroid/view/LayoutInflater;->inflate(ILandroid/view/ViewGroup;)Landroid/view/View;").hookMethod {
         after {
-            val layout = Utils.getContext().resources.getResourceName(it.args[0] as Int)
-            if (layout.contains("/action_bar_search_results_view_")) {
-                NavigationBar.searchBarResultsViewLoaded(it.result as View)
+            val layoutId = it.args[0] as Int
+            val isSearchBar = searchBarLayoutCache.getOrPut(layoutId) {
+                runCatching { Utils.getContext().resources.getResourceName(layoutId) }
+                    .getOrNull()
+                    ?.contains("/action_bar_search_results_view_") == true
+            }
+            if (isSearchBar) {
+                val view = it.result as? View ?: return@after
+                NavigationBar.searchBarResultsViewLoaded(view)
             }
         }
     }

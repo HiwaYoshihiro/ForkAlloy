@@ -7,10 +7,26 @@ import io.github.nexalloy.R
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.I18n
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 
 private const val SEPARATOR = " · "
 private val PRONOUN_SLOTS = listOf("profile_header_pronouns_above_vanity", "profile_header_pronouns")
 private const val TAG_KEY = 0x7f_ff_10_01
+private val statusGetterCache = ConcurrentHashMap<String, Any>()
+private val NO_STATUS_GETTER = Any()
+@Volatile private var cachedPronounSlotIds: IntArray? = null
+
+@SuppressLint("DiscouragedApi")
+private fun pronounSlotIds(header: View): IntArray {
+    cachedPronounSlotIds?.let { return it }
+    val res = header.resources
+    val pkg = header.context.packageName
+    val resolved = PRONOUN_SLOTS.mapNotNull { name ->
+        res.getIdentifier(name, "id", pkg).takeIf { it != 0 }
+    }.toIntArray()
+    cachedPronounSlotIds = resolved
+    return resolved
+}
 
 val FollowsYou = patch(
     name = "Show if a profile follows you",
@@ -32,7 +48,10 @@ private class Reads(val friendship: Method, val followedBy: Method?, val followi
 private fun statusFlag(user: Any, reads: Reads, getter: Method?): Boolean? {
     getter ?: return null
     val status = runCatching { reads.friendship.invoke(user) }.getOrNull() ?: return null
-    return runCatching { status.javaClass.getMethod(getter.name).invoke(status) as? Boolean }.getOrNull()
+    val resolved = statusGetterCache.getOrPut(status.javaClass.name + "#" + getter.name) {
+        runCatching { status.javaClass.getMethod(getter.name) }.getOrDefault(NO_STATUS_GETTER)
+    } as? Method ?: return null
+    return runCatching { resolved.invoke(status) as? Boolean }.getOrNull()
 }
 
 private fun relation(bound: ProfileHeader.Bound, reads: Reads): Relation? {
@@ -64,17 +83,18 @@ private class Slot(val holder: Any, val getView: Method, val setVisibility: Meth
 
 private val slots = java.util.WeakHashMap<Any, Slot>()
 
-@SuppressLint("DiscouragedApi")
 private fun slotOf(header: View): Slot? {
-    val ids = PRONOUN_SLOTS.map { header.resources.getIdentifier(it, "id", header.context.packageName) }.filter { it != 0 }.toSet()
     val owner = header.tag ?: return null
     synchronized(slots) { slots[owner] }?.let { return it }
+    val ids = pronounSlotIds(header)
+    if (ids.isEmpty()) return null
     fun wraps(holder: Any): Boolean = generateSequence<Class<*>>(holder.javaClass) { it.superclass }
         .takeWhile { it != Any::class.java }.flatMap { it.declaredFields.asSequence() }
         .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) && View::class.java.isAssignableFrom(it.type) }
         .any { f ->
-            val v = runCatching { f.isAccessible = true; f.get(holder) as? View }.getOrNull()
-            v != null && (v.id in ids || (v as? android.view.ViewStub)?.inflatedId in ids)
+            val v = runCatching { f.isAccessible = true; f.get(holder) as? View }.getOrNull() ?: return@any false
+            val inflatedId = (v as? android.view.ViewStub)?.inflatedId
+            v.id in ids || (inflatedId != null && inflatedId in ids)
         }
     var c: Class<*>? = owner.javaClass
     while (c != null && c != Any::class.java) {
@@ -94,9 +114,13 @@ private fun slotOf(header: View): Slot? {
 private fun label(bound: ProfileHeader.Bound, reads: Reads) {
     val header = bound.header
     val holder = slotOf(header)
-    val direct = PRONOUN_SLOTS.firstNotNullOfOrNull { name ->
-        val id = header.resources.getIdentifier(name, "id", header.context.packageName)
-        if (id == 0) null else header.findViewById<View>(id) as? TextView
+    var direct: TextView? = null
+    for (id in pronounSlotIds(header)) {
+        val found = header.findViewById<View>(id) as? TextView
+        if (found != null) {
+            direct = found
+            break
+        }
     }
     if (bound.isViewer) {
         direct?.let { clean(it) }

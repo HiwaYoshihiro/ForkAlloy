@@ -451,16 +451,38 @@ open class Fingerprint private constructor(
         return results.single()
     }
 
+    private val definingClassComparison = StringComparisonType.typeDeclarationToComparison(definingClass)
+    private val returnTypeComparison = StringComparisonType.typeDeclarationToComparison(returnType)
+    private val superclassComparison = StringComparisonType.typeDeclarationToComparison(superclass)
+    private val parameterComparisons = StringComparisonType.typeDeclarationToComparison(parameters)
+    private val interfaceComparisons = StringComparisonType.typeDeclarationToComparison(interfaces)
+
     private fun signatureMatches(method: MethodData): Boolean {
-        fun matches(type: String?, actual: String?) = type == null ||
-                (actual != null && StringComparisonType.typeDeclarationToComparison(type).compare(actual, type))
         val clazz = method.declaredClass!!
-        return (isStatic == null || (method.accessFlags and DexAccessFlags.STATIC != 0) == isStatic) &&
-                matches(definingClass, clazz.descriptor) &&
-                matches(returnType, method.returnType?.descriptor) &&
-                (parameters == null || parametersMatch(method.paramTypes.map { it.descriptor }, parameters)) &&
-                matches(superclass, clazz.superClass?.descriptor) &&
-                (interfaces == null || interfaces.all { type -> clazz.interfaces.any { matches(type, it.descriptor) } })
+        if (isStatic != null && (method.accessFlags and DexAccessFlags.STATIC != 0) != isStatic) return false
+        if (definingClass != null && !definingClassComparison.compare(clazz.descriptor, definingClass)) return false
+        if (returnType != null) {
+            val actualReturn = method.returnType?.descriptor ?: return false
+            if (!returnTypeComparison.compare(actualReturn, returnType)) return false
+        }
+        if (parameters != null && !parametersMatchClassData(method.paramTypes, parameters, parameterComparisons)) {
+            return false
+        }
+        if (superclass != null) {
+            val actualSuper = clazz.superClass?.descriptor ?: return false
+            if (!superclassComparison.compare(actualSuper, superclass)) return false
+        }
+        if (interfaces != null) {
+            val actualInterfaces = clazz.interfaces
+            for (i in interfaces.indices) {
+                val expectedType = interfaces[i]
+                val comparison = interfaceComparisons[i]
+                if (actualInterfaces.none { comparison.compare(it.descriptor, expectedType) }) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     private val isStrict = this::class.java.annotations.filterIsInstance<StrictQuery>().isNotEmpty()
@@ -518,7 +540,7 @@ open class Fingerprint private constructor(
     fun matchOrNull(
         method: MethodData
     ): Match? {
-        val instructions by lazy { method.instructions.toList() }
+        val instructions by lazy(LazyThreadSafetyMode.NONE) { method.instructions }
         val stringMatches = stringFilters?.map { filter ->
             val index = instructions.indexOfFirst { filter.matches(method, it) }
             if (index < 0) return null

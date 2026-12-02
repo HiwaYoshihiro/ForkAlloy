@@ -156,7 +156,7 @@ fun GlasmioFloatingSearch(
     DisposableEffect(active, window, clearInput) {
         val previousMode = window?.attributes?.softInputMode
         if (active && previousMode != null) {
-            window?.setSoftInputMode(
+            window.setSoftInputMode(
                 (previousMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
             )
@@ -164,7 +164,7 @@ fun GlasmioFloatingSearch(
         onDispose {
             if (active) {
                 clearInput()
-                if (previousMode != null) window?.setSoftInputMode(previousMode)
+                if (previousMode != null) window.setSoftInputMode(previousMode)
             }
         }
     }

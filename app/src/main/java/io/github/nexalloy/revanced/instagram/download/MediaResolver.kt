@@ -210,9 +210,14 @@ internal object MediaResolver {
             null
         }
 
+    private val idMethodCache = ConcurrentHashMap<Class<*>, Any>()
+
     fun mediaId(media: Any?): String? {
         if (media == null) return null
-        val id = runCatching { media.javaClass.getMethod("getId").invoke(media) }.getOrNull()
+        val getter = idMethodCache.getOrPut(media.javaClass) {
+            runCatching { media.javaClass.getMethod("getId") }.getOrDefault(NONE)
+        } as? Method ?: return null
+        val id = runCatching { getter.invoke(media) }.getOrNull()
         return (id as? String)?.takeIf { it.isNotEmpty() }?.substringBefore('_')
     }
 

@@ -1,10 +1,21 @@
 package io.github.nexalloy
 
 import android.content.SharedPreferences
+import io.github.nexalloy.morphe.CachingResourceFinder
+import io.github.nexalloy.morphe.google.discover.DiscoverAdFilter
+import io.github.nexalloy.morphe.twitter.ads.timelineEntryHook.TimelineEntryMatcher
+import io.github.nexalloy.morphe.twitter.link.unshorten.MAX_EXPANSION_ENTRIES
+import io.github.nexalloy.morphe.twitter.link.unshorten.clearExpansionsForTest
+import io.github.nexalloy.morphe.twitter.link.unshorten.expandShortLinkOrNull
+import io.github.nexalloy.morphe.twitter.link.unshorten.expansionCacheSizeForTest
+import io.github.nexalloy.morphe.twitter.link.unshorten.rememberExpansion
+import io.github.nexalloy.morphe.twitter.link.unshorten.withScheme
 import io.github.nexalloy.revanced.instagram.download.UserUtils
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -109,6 +120,116 @@ class PerformanceOptimizationTest {
         assertFalse(UserUtils.isValidUsername("ForkAlloy"))
         assertFalse(UserUtils.isValidUsername("fork-alloy"))
         assertFalse(UserUtils.isValidUsername("fork alloy"))
+    }
+
+    @Test
+    fun `CachingResourceFinder memoizes hits and missing resource misses`() {
+        var lookups = 0
+        val finder = CachingResourceFinder { type, name ->
+            lookups++
+            when ("$type/$name") {
+                "id/ad_attribution" -> 0x7f0a0001
+                "layout/ad_attribution" -> 0x7f0c0002
+                else -> 0
+            }
+        }
+
+        assertEquals(0x7f0a0001, finder["id", "ad_attribution"])
+        assertEquals(0x7f0a0001, finder.findOrNull("id", "ad_attribution"))
+        assertEquals(1, lookups)
+
+        // Same name with different type resolves independently.
+        assertEquals(0x7f0c0002, finder["layout", "ad_attribution"])
+        assertEquals(2, lookups)
+
+        // Missing resources cache 0 so repeat calls skip lookup.
+        assertNull(finder.findOrNull("id", "non_existent"))
+        assertThrows(Exception::class.java) { finder["id", "non_existent"] }
+        assertNull(finder.findOrNull("id", "non_existent"))
+        assertEquals(3, lookups)
+    }
+
+    @Test
+    fun `HookDsl tracks whether before and after callbacks are actually registered`() {
+        val empty = HookDsl<() -> Unit> {}
+        assertFalse(empty.hasBefore)
+        assertFalse(empty.hasAfter)
+
+        val beforeOnly = HookDsl<() -> Unit> {}.apply { before {} }
+        assertTrue(beforeOnly.hasBefore)
+        assertFalse(beforeOnly.hasAfter)
+
+        val afterOnly = HookDsl<() -> Unit> {}.apply { after {} }
+        assertFalse(afterOnly.hasBefore)
+        assertTrue(afterOnly.hasAfter)
+
+        val both = HookDsl<() -> Unit> {}.apply {
+            before {}
+            after {}
+        }
+        assertTrue(both.hasBefore)
+        assertTrue(both.hasAfter)
+    }
+
+    @Test
+    fun `Twitter short link expansion cache stays bounded by LRU limit`() {
+        clearExpansionsForTest()
+        val total = MAX_EXPANSION_ENTRIES + 150
+        for (i in 0 until total) {
+            rememberExpansion("https://t.co/link$i", "https://example.com/$i")
+        }
+        assertEquals(MAX_EXPANSION_ENTRIES, expansionCacheSizeForTest())
+        assertNull(expandShortLinkOrNull("https://t.co/link0"))
+        assertEquals("https://example.com/${total - 1}", expandShortLinkOrNull("https://t.co/link${total - 1}"))
+        assertEquals("HTTP://EXAMPLE.COM", withScheme("HTTP://EXAMPLE.COM"))
+        assertEquals("https://example.com", withScheme("example.com"))
+        clearExpansionsForTest()
+    }
+
+    private class DiscoverSliceCandidate(val key: String?)
+    private class DiscoverNoStringFields(val count: Int)
+
+    @Test
+    fun `DiscoverAdFilter does not blacklist classes with temporarily null String fields`() {
+        assertTrue(DiscoverAdFilter.isAdItem("Card#FeedAds_cluster_1"))
+        assertFalse(DiscoverAdFilter.isAdItem("Card#organic_news_1"))
+
+        // First instance has a null String field: must NOT blacklist the class.
+        assertNull(DiscoverAdFilter.stableItemKey(DiscoverSliceCandidate(null)))
+        // Second instance of the same class has a valid ad key: must still be detected.
+        val key = DiscoverAdFilter.stableItemKey(DiscoverSliceCandidate("cluster_feedads_99"))
+        assertNotNull(key)
+        assertTrue(DiscoverAdFilter.isAdItem(key!!))
+
+        // Class with zero String fields returns null cleanly.
+        assertNull(DiscoverAdFilter.stableItemKey(DiscoverNoStringFields(42)))
+    }
+
+    @Test
+    fun `Twitter isEntryIdRemove matches without regex or split allocations`() {
+        fun check(id: String?, hideAds: Boolean = true, hideWhoToFollow: Boolean = false) =
+            TimelineEntryMatcher.isEntryIdRemove(
+                entryId = id,
+                hideAds = hideAds,
+                hideDetailedPosts = false,
+                hideRevisitBookmarks = false,
+                hideCommunitiesToJoin = false,
+                hideWhoToFollow = hideWhoToFollow,
+                hideCreatorsToSubscribe = false,
+                hideRevisitPinnedPosts = false,
+                hidePremiumPrompt = false,
+                hideTopPeopleSearch = false,
+                hideTodaysNews = false,
+            )
+
+        assertFalse(check("cursor-top-123"))
+        assertFalse(check("Guide-item-1"))
+        assertFalse(check("semantic_core_123"))
+        assertTrue(check("promoted-tweet-999"))
+        assertTrue(check("conversationthread-123-456"))
+        assertFalse(check("conversationthread-123-456-789"))
+        assertFalse(check("who-to-follow-1", hideWhoToFollow = false))
+        assertTrue(check("who-to-follow-1", hideWhoToFollow = true))
     }
 }
 

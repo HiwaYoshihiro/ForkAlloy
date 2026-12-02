@@ -558,7 +558,7 @@ fun GlasmioPageBody(
     }
     val pageBackdrop = backdrop ?: rememberLayerBackdrop()
     // Only the page-owned capture is private to the scroll-edge blur; cap its height to the blur band + support.
-    val captureEnabled = backdrop != null || (appearance.usesBackdrop && blurActive)
+    val captureEnabled = appearance.usesBackdrop && (backdrop != null || blurActive)
     val maxCaptureHeight = if (backdrop == null) headerHeight + 34.dp + 32.dp else Dp.Unspecified
     val solidFadeBackground = if (backgroundBrush == null && background == null && backgroundColor.alpha == 1f) {
         backgroundColor
@@ -566,7 +566,7 @@ fun GlasmioPageBody(
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
-                .conditionalLayerBackdrop(pageBackdrop, captureEnabled, maxCaptureHeight, reuseContent = backdrop == null)
+                .conditionalLayerBackdrop(pageBackdrop, captureEnabled, maxCaptureHeight, reuseContent = true)
                 .trackBackdropPosition(pageBackdrop),
         ) {
             Box(
@@ -971,6 +971,12 @@ private fun HeaderGroup(
                             val p = layer.visibility.value
                             val alpha = p.coerceIn(0f, 1f)
                             val blur = if (reduced.value) 0f else 10.dp.toPx() * (1f - p).coerceIn(0f, 1f)
+                            if (blur <= .01f && alpha >= 1f && layer.visibility.target >= 1f) {
+                                // At rest with full visibility and no blur: draw directly without recording an offscreen layer.
+                                recorded[0] = false
+                                drawContent()
+                                return@drawWithContent
+                            }
                             val pad = if (blur > .01f) blurPadPx else 0
                             val targetSize = IntSize(
                                 size.width.roundToInt().coerceAtLeast(1) + pad * 2,

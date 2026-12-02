@@ -34,7 +34,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,7 +62,6 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapse
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.neoruaa.glasmio.ui.GlasmioButton
@@ -238,9 +237,9 @@ internal fun BindForkAlloyGridScroll(
     scrollToTopTrigger: Int = 0,
     onRegisterNavigationScroll: ((ScrollableState?) -> Unit)? = null,
 ) {
-    val collapse = rememberGlasmioHeaderCollapse(gridState, enterBreakpoint = distance)
+    val collapseState = rememberGlasmioHeaderCollapseState(gridState, enterBreakpoint = distance)
     val edgeState = rememberGlasmioHeaderScrollEdgeState(gridState, distance)
-    val latestCollapse = rememberUpdatedState(collapse)
+    val latestCollapse by rememberUpdatedState(collapseState)
     val latestEdge by rememberUpdatedState(edgeState)
     DisposableEffect(entry, gridState) {
         val headerScroll = GlasmioHeaderScrollState(
@@ -263,6 +262,10 @@ internal fun BindForkAlloyGridScroll(
     }
 }
 
+private val PillCapsuleShape = Capsule()
+private val PendingBannerShape = ContinuousRoundedRectangle(22.dp)
+private val TopSheenColor = Color.White.copy(alpha = 0.22f)
+
 /**
  * iOS 27 / Miuix hybrid squircle icon badge for grouped list rows, menus, and headers.
  */
@@ -276,24 +279,24 @@ internal fun SquircleIconTile(
     cornerRadius: Dp = 8.dp,
 ) {
     val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
-    val topSheen = Color.White.copy(alpha = 0.22f)
+    val gradient = remember(tint) {
+        Brush.verticalGradient(
+            colors = listOf(
+                tint,
+                tint.copy(
+                    red = (tint.red * 0.88f).coerceIn(0f, 1f),
+                    green = (tint.green * 0.88f).coerceIn(0f, 1f),
+                    blue = (tint.blue * 0.92f).coerceIn(0f, 1f),
+                ),
+            ),
+        )
+    }
     Box(
         modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        tint,
-                        tint.copy(
-                            red = (tint.red * 0.88f).coerceIn(0f, 1f),
-                            green = (tint.green * 0.88f).coerceIn(0f, 1f),
-                            blue = (tint.blue * 0.92f).coerceIn(0f, 1f),
-                        ),
-                    ),
-                ),
-            )
-            .border(0.5.dp, topSheen, shape),
+            .background(gradient)
+            .border(0.5.dp, TopSheenColor, shape),
         contentAlignment = Alignment.Center,
     ) {
         SfIcon(
@@ -318,13 +321,12 @@ internal fun StatusBadgePill(
     systemName: String? = null,
 ) {
     val colors = LocalGlassColors.current
-    val shape = remember { Capsule() }
     val borderColor = contentColor.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
     Row(
         modifier = modifier
-            .clip(shape)
+            .clip(PillCapsuleShape)
             .background(containerColor)
-            .border(0.6.dp, borderColor, shape)
+            .border(0.6.dp, borderColor, PillCapsuleShape)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -333,7 +335,7 @@ internal fun StatusBadgePill(
             Box(
                 Modifier
                     .size(6.5.dp)
-                    .clip(Capsule())
+                    .clip(PillCapsuleShape)
                     .background(dotColor),
             )
         } else if (systemName != null) {
@@ -371,23 +373,29 @@ internal fun PendingRestartBanner(
     val colors = LocalGlassColors.current
     val amber = if (colors.isDark) Color(0xFFFFB340) else Color(0xFFD97706)
     val bannerBg = if (colors.isDark) amber.copy(alpha = 0.14f) else amber.copy(alpha = 0.10f)
-    val shape = remember { ContinuousRoundedRectangle(22.dp) }
-    val strokePx = with(LocalDensity.current) { 0.8.dp.toPx() }
     val borderTint = amber.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .clip(PendingBannerShape)
             .background(bannerBg)
-            .drawBehind {
-                drawRoundRect(
-                    color = borderTint,
-                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
-                    size = Size(size.width - strokePx, size.height - strokePx),
-                    cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx()),
-                    style = Stroke(strokePx),
-                )
+            .drawWithCache {
+                val strokePx = 0.8.dp.toPx()
+                val stroke = Stroke(strokePx)
+                val halfStroke = strokePx * 0.5f
+                val insetOffset = Offset(halfStroke, halfStroke)
+                val insetSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
+                val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
+                onDrawBehind {
+                    drawRoundRect(
+                        color = borderTint,
+                        topLeft = insetOffset,
+                        size = insetSize,
+                        cornerRadius = corner,
+                        style = stroke,
+                    )
+                }
             }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -428,7 +436,7 @@ internal fun PendingRestartBanner(
             Box(
                 Modifier
                     .size(28.dp)
-                    .clip(Capsule())
+                    .clip(PillCapsuleShape)
                     .clickable(role = Role.Button, onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
@@ -449,7 +457,6 @@ internal fun QuickFilterChipsRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
-    val shape = remember { Capsule() }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -464,9 +471,9 @@ internal fun QuickFilterChipsRow(
             Row(
                 modifier = Modifier
                     .height(34.dp)
-                    .clip(shape)
+                    .clip(PillCapsuleShape)
                     .background(bg)
-                    .border(0.6.dp, borderColor, shape)
+                    .border(0.6.dp, borderColor, PillCapsuleShape)
                     .clickable(role = Role.Button) { onChipClick(chip) }
                     .padding(horizontal = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -486,21 +493,30 @@ internal fun QuickFilterChipsRow(
     }
 }
 
+private object SelfAppIconCache {
+    @Volatile
+    var bitmap: ImageBitmap? = null
+}
+
 /**
- * Loads the current application launcher icon cleanly off the main thread for About crest display.
+ * Loads and caches the current application launcher icon once off the main thread for crest display.
  */
 @Composable
 internal fun rememberSelfAppIcon(): ImageBitmap? {
-    val context = LocalContext.current
+    val cached = SelfAppIconCache.bitmap
+    if (cached != null) return cached
+    val context = LocalContext.current.applicationContext ?: LocalContext.current
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(context) {
-        bitmap = withContext(Dispatchers.IO) {
-            runCatching {
+        val loaded = withContext(Dispatchers.IO) {
+            SelfAppIconCache.bitmap ?: runCatching {
                 val drawable = context.packageManager.getApplicationIcon(context.applicationInfo)
                 drawable.toBitmap(width = 192, height = 192, config = Bitmap.Config.ARGB_8888)
+                    .apply { prepareToDraw() }
                     .asImageBitmap()
-            }.getOrNull()
+            }.getOrNull()?.also { SelfAppIconCache.bitmap = it }
         }
+        bitmap = loaded
     }
     return bitmap
 }

@@ -136,16 +136,23 @@ class PlaybackSpeedMenu(
 }
 
 internal class VideoQualityProxy(val quality: Any) : VideoInformation.VideoQualityInterface {
-    private val qualityNameField = quality.javaClass.findFirstFieldByExactType(String::class.java)
-    private val resolutionField = quality.javaClass.findFirstFieldByExactType(Int::class.java)
+    private val fields = fieldCache.getOrPut(quality.javaClass) {
+        val nameField = quality.javaClass.findFirstFieldByExactType(String::class.java).apply { isAccessible = true }
+        val resField = quality.javaClass.findFirstFieldByExactType(Int::class.java).apply { isAccessible = true }
+        nameField to resField
+    }
 
-    override fun patch_getQualityName(): String = qualityNameField.get(quality) as String
+    override fun patch_getQualityName(): String = fields.first.get(quality) as String
     override fun patch_getResolution(): Int = VideoInformation.fixVideoQualityResolution(
-        patch_getQualityName(), resolutionField.getInt(quality)
+        patch_getQualityName(), fields.second.getInt(quality)
     )
     override fun toString(): String = quality.toString()
     override fun equals(other: Any?): Boolean = other is VideoQualityProxy && quality == other.quality
     override fun hashCode(): Int = quality.hashCode()
+
+    private companion object {
+        val fieldCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Pair<java.lang.reflect.Field, java.lang.reflect.Field>>()
+    }
 }
 
 val VideoInformationPatch = patch(
@@ -369,14 +376,25 @@ internal fun PatchExecutor.addExoPlayerHooks() {
     val playbackParametersClass =
         classLoader.loadClass(::playbackParametersSetterFingerprint.dexMethod.paramTypeNames[0])
 
-    val floatFields = playbackParametersClass.declaredFields.filter { it.type == Float::class.java }
+    val floatFields = playbackParametersClass.declaredFields
+        .filter { it.type == Float::class.java }
+        .onEach { it.isAccessible = true }
     val speedField = floatFields[0]
     val pitchField = floatFields[1]
+    val playbackParametersCtor = runCatching {
+        playbackParametersClass.getDeclaredConstructor(
+            Float::class.javaPrimitiveType,
+            Float::class.javaPrimitiveType,
+        ).apply { isAccessible = true }
+    }.getOrNull()
+    fun newPlaybackParameters(speed: Float, pitch: Float): Any =
+        playbackParametersCtor?.newInstance(speed, pitch) ?: playbackParametersClass.new(speed, pitch)
+
     ::playbackParametersSetterFingerprint.hookMethod {
         before {
-            val speed = speedField.get(it.args[0]) as Float
-            val pitch = pitchField.get(it.args[0]) as Float
-            val newParam = playbackParametersClass.new(
+            val speed = speedField.getFloat(it.args[0])
+            val pitch = pitchField.getFloat(it.args[0])
+            val newParam = newPlaybackParameters(
                 VideoInformation.overridePlaybackSpeed(speed),
                 VideoInformation.overridePlaybackPitch(speed, pitch)
             )
@@ -391,7 +409,7 @@ internal fun PatchExecutor.addExoPlayerHooks() {
                     ExoPlayerInterface { speed, pitch ->
                         setPlaybackParametersMethod(
                             impl.get(),
-                            playbackParametersClass.new(speed, pitch)
+                            newPlaybackParameters(speed, pitch)
                         )
                     }
                 }

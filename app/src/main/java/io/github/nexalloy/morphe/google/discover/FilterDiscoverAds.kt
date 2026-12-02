@@ -3,8 +3,8 @@ package io.github.nexalloy.morphe.google.discover
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.isStatic
 import io.github.nexalloy.patch
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 val FilterDiscoverAds = patch(
@@ -17,30 +17,39 @@ val FilterDiscoverAds = patch(
             if (items.isEmpty()) return@after
 
             val fp = DiscoverAdFilter.fastFingerprint(items)
-            if (fp == DiscoverAdFilter.lastFingerprint) {
-                DiscoverAdFilter.lastFilteredSnapshot?.let { param.result = it }
-                return@after
+            val prev = DiscoverAdFilter.lastSnapshot
+            if (prev != null && prev.fingerprint == fp) {
+                val cached = prev.filteredRef?.get()
+                if (cached != null) {
+                    param.result = cached
+                    return@after
+                }
+                if (prev.filteredRef == null) return@after
             }
 
             var removed = 0
-            val filtered = ArrayList<Any?>(items.size)
-            for (item in items) {
+            var filtered: ArrayList<Any?>? = null
+            for (i in items.indices) {
+                val item = items[i]
                 val key = item?.let(DiscoverAdFilter::stableItemKey)
                 if (key != null && DiscoverAdFilter.isAdItem(key)) {
+                    if (filtered == null) {
+                        filtered = ArrayList<Any?>(items.size).apply {
+                            for (j in 0 until i) add(items[j])
+                        }
+                    }
                     removed++
                     Logger.printDebug { "Discover: blocked ad key=$key" }
                 } else {
-                    filtered += item
+                    filtered?.add(item)
                 }
             }
 
-            DiscoverAdFilter.lastFingerprint = fp
-
-            if (removed == 0) {
-                DiscoverAdFilter.lastFilteredSnapshot = null
+            if (removed == 0 || filtered == null) {
+                DiscoverAdFilter.lastSnapshot = DiscoverAdFilter.Snapshot(fp, null)
             } else {
                 Logger.printDebug { "Discover: removed $removed ad(s) from ${items.size} items" }
-                DiscoverAdFilter.lastFilteredSnapshot = filtered
+                DiscoverAdFilter.lastSnapshot = DiscoverAdFilter.Snapshot(fp, WeakReference(filtered))
                 param.result = filtered
             }
         }
@@ -48,33 +57,31 @@ val FilterDiscoverAds = patch(
 }
 
 internal object DiscoverAdFilter {
-    private val adClusterTokens = setOf("feedads")
+    class Snapshot(val fingerprint: Long, val filteredRef: WeakReference<List<Any?>>?)
 
-    private val decisionCache = ConcurrentHashMap<String, Boolean>()
     private val instanceFieldsCache = ConcurrentHashMap<Class<*>, List<Field>>()
     private val nonSliceClasses = ConcurrentHashMap.newKeySet<Class<*>>()
 
     @Volatile
-    var lastFingerprint: Long = Long.MIN_VALUE
+    var lastSnapshot: Snapshot? = null
 
-    @Volatile
-    var lastFilteredSnapshot: List<Any?>? = null
-
-    fun isAdItem(key: String): Boolean = decisionCache.getOrPut(key) {
-        val lower = key.lowercase(Locale.ROOT)
-        adClusterTokens.any { it in lower }
-    }
+    fun isAdItem(key: String): Boolean = key.contains("feedads", ignoreCase = true)
 
     fun stableItemKey(item: Any): String? {
         val cls = item.javaClass
         if (cls in nonSliceClasses) return null
 
-        for (f in instanceFieldsCache.getOrPut(cls) { instanceFieldsOf(cls) }) {
+        val fields = instanceFieldsCache.getOrPut(cls) { stringFieldsOf(cls) }
+        if (fields.isEmpty()) {
+            nonSliceClasses.add(cls)
+            return null
+        }
+
+        for (f in fields) {
             val value = runCatching { f.get(item) as? String }.getOrNull()
             if (!value.isNullOrBlank()) return "${cls.simpleName}#$value"
         }
 
-        nonSliceClasses.add(cls)
         return null
     }
 
@@ -91,11 +98,11 @@ internal object DiscoverAdFilter {
         return hash
     }
 
-    private fun instanceFieldsOf(cls: Class<*>): List<Field> =
+    private fun stringFieldsOf(cls: Class<*>): List<Field> =
         generateSequence(cls) { it.superclass }
             .takeWhile { it != Any::class.java }
             .flatMap { it.declaredFields.asSequence() }
-            .filter { !it.isStatic && !it.isSynthetic }
+            .filter { !it.isStatic && !it.isSynthetic && it.type == String::class.java }
             .filter { runCatching { it.isAccessible = true }.isSuccess }
             .toList()
 }

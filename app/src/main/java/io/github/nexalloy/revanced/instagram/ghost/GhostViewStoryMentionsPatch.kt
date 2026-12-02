@@ -16,6 +16,7 @@ import io.github.nexalloy.patch
 private const val MENTIONS_BTN_TAG = "ie_story_mentions_btn"
 
 @Volatile private var sCachedStoryOptionsId = 0
+@Volatile private var sStoryOptionsIdResolved = false
 
 val GhostViewStoryMentions = patch(
     name = "View story mentions",
@@ -25,19 +26,25 @@ val GhostViewStoryMentions = patch(
     View::class.java.getDeclaredMethod("onAttachedToWindow").hookMethod {
         after { param ->
             val view = param.thisObject as? View ?: return@after
-            val ctx = view.context ?: return@after
+            val viewId = view.id
+            if (viewId == View.NO_ID) return@after
 
-            if (sCachedStoryOptionsId == 0) {
+            var targetId = sCachedStoryOptionsId
+            if (!sStoryOptionsIdResolved) {
+                val ctx = view.context ?: return@after
                 @SuppressLint("DiscouragedApi")
                 val id = ctx.resources.getIdentifier(
                     "reel_viewer_options_container", "id", ctx.packageName
                 ).takeIf { it != 0 }
                     ?: ctx.resources.getIdentifier("story_viewer_options", "id", ctx.packageName)
                 sCachedStoryOptionsId = id
+                sStoryOptionsIdResolved = true
+                targetId = id
             }
 
-            if (sCachedStoryOptionsId == 0 || view.id != sCachedStoryOptionsId) return@after
+            if (targetId == 0 || viewId != targetId) return@after
             val container = view as? ViewGroup ?: return@after
+            val ctx = view.context ?: return@after
 
             injectMentionsButton(container, ctx)
         }

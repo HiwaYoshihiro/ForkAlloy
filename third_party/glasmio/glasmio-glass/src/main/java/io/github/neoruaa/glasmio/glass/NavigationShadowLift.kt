@@ -18,12 +18,21 @@ fun BackdropEffectScope.liftNavigationShadows() {
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object NavigationShadowLiftCache {
+    val effect: RenderEffect by lazy {
+        RenderEffect.createRuntimeShaderEffect(
+            RuntimeShader(NavigationShadowLiftShader).apply {
+                setFloatUniform("suppression", 0f)
+            },
+            "content",
+        )
+    }
+}
+
 /** Retain this effect with the morph renderer rather than compiling it during drawing. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-fun navigationShadowLiftEffect(): RenderEffect =
-    RenderEffect.createRuntimeShaderEffect(RuntimeShader(NavigationShadowLiftShader).apply {
-        setFloatUniform("suppression", 0f)
-    }, "content")
+fun navigationShadowLiftEffect(): RenderEffect = NavigationShadowLiftCache.effect
 
 const val NavigationShadowLiftShader = """
 uniform shader content;

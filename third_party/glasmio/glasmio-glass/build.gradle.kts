@@ -28,7 +28,7 @@ val installedNdkVersion: String? = resolvedSdkDir
             .thenBy { it.split('.').getOrNull(1)?.toIntOrNull() ?: 0 }
             .thenBy { it.split('.').getOrNull(2)?.toIntOrNull() ?: 0 },
     )
-    ?.firstOrNull()
+    ?.lastOrNull()
 
 android {
     namespace = "io.github.neoruaa.glasmio.glass"

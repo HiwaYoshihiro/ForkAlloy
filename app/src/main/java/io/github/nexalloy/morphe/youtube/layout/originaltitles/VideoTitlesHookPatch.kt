@@ -143,13 +143,14 @@ internal val videoTitlesHookPatch = patch(
 
     // The next video of the collapsed playlist panel does not include the video id.
     val nextVideoTitleId = getResourceId(ResourceType.ID, "next_video_title")
-    ::nextVideoTitleViewMethods.dexMethodList.forEach { method ->
-        method.hookMethod(scopedHook(findViewById) {
-            after {
-                if (innerDepth == 0 && it.args[0] == nextVideoTitleId) {
-                    RestoreOriginalTitlesPatch.restoreKnownTitles(it.result as? TextView)
-                }
+    val nextVideoTitleHook = scopedHook(findViewById) {
+        after {
+            if (innerDepth == 0 && it.args[0] == nextVideoTitleId) {
+                RestoreOriginalTitlesPatch.restoreKnownTitles(it.result as? TextView)
             }
-        })
+        }
+    }
+    ::nextVideoTitleViewMethods.dexMethodList.forEach { method ->
+        method.hookMethod(nextVideoTitleHook)
     }
 }

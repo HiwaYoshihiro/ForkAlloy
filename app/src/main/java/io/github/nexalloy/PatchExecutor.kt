@@ -39,7 +39,7 @@ import java.util.concurrent.Executors
 import kotlin.reflect.KProperty0
 import kotlin.system.measureTimeMillis
 
-private val EMPTY_PARAM_CLASSES = emptyArray<Any?>()
+private val EMPTY_PARAM_CLASSES = emptyArray<Class<*>>()
 
 internal object DexKitNative {
     @Volatile
@@ -131,7 +131,7 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         }
     }
 
-    private fun DexMethod.resolveParamClasses(): Array<Any?> {
+    private fun DexMethod.resolveParamClasses(): Array<Class<*>> {
         if (paramTypeNames.isEmpty()) return EMPTY_PARAM_CLASSES
         return Array(paramTypeNames.size) { index ->
             XposedHelpers.findClass(paramTypeNames[index], classLoader)
@@ -143,8 +143,11 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         var clz: Class<*>? = classLoader.loadClass(className)
         val paramClasses = resolveParamClasses()
         while (clz != null) {
-            XposedHelpers.findMethodExactIfExists(clz, name, *paramClasses)?.let { return it }
-            clz = clz.superclass
+            try {
+                return clz.getDeclaredMethod(name, *paramClasses).apply { isAccessible = true }
+            } catch (_: NoSuchMethodException) {
+                clz = clz.superclass
+            }
         }
         throw NoSuchMethodException("Method $this not found")
     }
@@ -153,8 +156,11 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         var clz: Class<*>? = classLoader.loadClass(className)
         val paramClasses = resolveParamClasses()
         while (clz != null) {
-            XposedHelpers.findConstructorExactIfExists(clz, *paramClasses)?.let { return it }
-            clz = clz.superclass
+            try {
+                return clz.getDeclaredConstructor(*paramClasses).apply { isAccessible = true }
+            } catch (_: NoSuchMethodException) {
+                clz = clz.superclass
+            }
         }
         throw NoSuchMethodException("Method $this not found")
     }
@@ -349,16 +355,11 @@ class PatchExecutor(
             Logger.printDebug { "${lpparam.packageName}: dex not ready yet, will retry" }
             return false
         }
-        val bridge = runCatching { openDexKit() }.getOrElse { err ->
-            XposedBridge.log(err)
-            return false
+        if (!cacheChecked) {
+            loadCacheIfValid()
+            cacheChecked = true
         }
         try {
-            dexkitBridge = bridge
-            if (!cacheChecked) {
-                loadCacheIfValid()
-                cacheChecked = true
-            }
             failedPatches.clear()
             val t = measureTimeMillis { executePatches() }
             Logger.printDebug {
@@ -371,8 +372,10 @@ class PatchExecutor(
             }
             return done
         } finally {
-            runCatching { bridge.close() }
-            dexkitBridge = null
+            dexkitBridge?.let { bridge ->
+                runCatching { bridge.close() }
+                dexkitBridge = null
+            }
         }
     }
     

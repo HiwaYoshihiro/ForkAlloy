@@ -107,7 +107,8 @@ private object Mentions {
     private val pictures = LruCache<String, Bitmap>(48)
     private val userGetters = HashMap<Class<*>, Method?>()
     private var anyPill = false
-    private var pressed = WeakReference<Pill>(null)
+    private var pressed: WeakReference<Pill>? = null
+    private val locationBuf = IntArray(2)
     private var downX = 0f
     private var downY = 0f
     private var moved = false
@@ -224,30 +225,36 @@ private object Mentions {
         pills.add(this)
     }
 
-    fun touch(activity: Activity, event: MotionEvent): Boolean = runCatching {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val down = if (pills.isEmpty()) null else pillAt(activity, event.x, event.y)
-            pressed = WeakReference(down)
-            if (down == null) return false
-            downX = event.x; downY = event.y; moved = false
-            return true
-        }
-        val pill = pressed.get() ?: return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (beyondSlop(pill, event.x, event.y)) moved = true
-            MotionEvent.ACTION_POINTER_DOWN -> moved = true
-            MotionEvent.ACTION_UP -> {
-                pressed = WeakReference(null)
-                if (!moved && !beyondSlop(pill, event.x, event.y) && pill.isShown) pill.performClick()
+    fun touch(activity: Activity, event: MotionEvent): Boolean {
+        if (!anyPill && pressed == null) return false
+        return runCatching {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val down = if (pills.isEmpty()) null else pillAt(activity, event.x, event.y)
+                if (down == null) {
+                    pressed = null
+                    return false
+                }
+                pressed = WeakReference(down)
+                downX = event.x; downY = event.y; moved = false
+                return true
             }
-            MotionEvent.ACTION_CANCEL -> pressed = WeakReference(null)
-        }
-        true
-    }.getOrElse { pressed = WeakReference(null); false }
+            val pill = pressed?.get() ?: return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if (beyondSlop(pill, event.x, event.y)) moved = true
+                MotionEvent.ACTION_POINTER_DOWN -> moved = true
+                MotionEvent.ACTION_UP -> {
+                    pressed = null
+                    if (!moved && !beyondSlop(pill, event.x, event.y) && pill.isShown) pill.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> pressed = null
+            }
+            true
+        }.getOrElse { pressed = null; false }
+    }
 
     private fun pillAt(activity: Activity, x: Float, y: Float): Pill? {
         val decor = activity.window?.peekDecorView() ?: return null
-        for (pill in pills.toList()) {
+        for (pill in pills) {
             if (!pill.isShown || pill.width == 0 || pill.rootView !== decor) continue
             if (holds(pill, x, y, 0, 0)) return pill
             val target = dp(pill.context, MIN_TARGET_DP)
@@ -255,15 +262,21 @@ private object Mentions {
             val padY = maxOf(0, target - pill.height) / 2
             val parent = pill.parent as? ViewGroup ?: continue
             if (!holds(pill, x, y, padX, padY) || !holds(parent, x, y, 0, 0)) continue
-            val onOther = (0 until parent.childCount).map(parent::getChildAt)
-                .any { it !== pill && it.visibility == View.VISIBLE && holds(it, x, y, 0, 0) }
+            var onOther = false
+            for (i in 0 until parent.childCount) {
+                val child = parent.getChildAt(i)
+                if (child !== pill && child.visibility == View.VISIBLE && holds(child, x, y, 0, 0)) {
+                    onOther = true
+                    break
+                }
+            }
             if (!onOther) return pill
         }
         return null
     }
 
     private fun holds(view: View, x: Float, y: Float, padX: Int, padY: Int): Boolean {
-        val at = IntArray(2)
+        val at = locationBuf
         view.getLocationInWindow(at)
         return x >= at[0] - padX && x < at[0] + view.width + padX && y >= at[1] - padY && y < at[1] + view.height + padY
     }
@@ -357,6 +370,7 @@ private object Mentions {
                 try { conn.inputStream.use { BitmapFactory.decodeStream(it) } } finally { conn.disconnect() }
             }.getOrNull() ?: return@submit
             val scaled = Bitmap.createScaledBitmap(bitmap, size, size, true)
+            if (scaled !== bitmap) bitmap.recycle()
             pictures.put(url, scaled)
             view.post { view.setImageBitmap(scaled) }
         }

@@ -1,12 +1,18 @@
 package io.github.nexalloy.revanced.facebook.download
 
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import io.github.nexalloy.revanced.shared.media.Dash
 import java.util.IdentityHashMap
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 internal object GraphModel {
+    private val NO_METHOD = Any()
+    private val intMethodCache = ConcurrentHashMap<String, Any>()
+    private val zeroMethodCache = ConcurrentHashMap<String, Any>()
+
     private fun isTree(value: Any?): Boolean {
         var type: Class<*>? = value?.javaClass ?: return false
         while (type != null) {
@@ -16,20 +22,30 @@ internal object GraphModel {
         return false
     }
 
-    private fun call(model: Any?, name: String, field: Int): Any? = runCatching {
-        model!!.javaClass.getMethod(name, Int::class.javaPrimitiveType).invoke(model, field)
-    }.getOrNull()
+    private fun call(model: Any?, name: String, field: Int): Any? {
+        model ?: return null
+        val m = intMethodCache.getOrPut(model.javaClass.name + "#" + name) {
+            runCatching { model.javaClass.getMethod(name, Int::class.javaPrimitiveType) }.getOrDefault(NO_METHOD)
+        } as? Method ?: return null
+        return runCatching { m.invoke(model, field) }.getOrNull()
+    }
 
-    fun isLive(model: Any?) = isTree(model) &&
-        runCatching { model!!.javaClass.getMethod("isValidGraphServicesJNIModel").invoke(model) == true }.getOrDefault(false)
+    private fun callZero(model: Any?, name: String): Any? {
+        model ?: return null
+        val m = zeroMethodCache.getOrPut(model.javaClass.name + "#" + name) {
+            runCatching { model.javaClass.getMethod(name) }.getOrDefault(NO_METHOD)
+        } as? Method ?: return null
+        return runCatching { m.invoke(model) }.getOrNull()
+    }
+
+    fun isLive(model: Any?) = isTree(model) && callZero(model, "isValidGraphServicesJNIModel") == true
 
     fun string(model: Any?, field: String) = call(model, "getString", field.hashCode()) as? String
     fun cachedString(model: Any?, field: String) = call(model, "getCachedString", field.hashCode()) as? String
     fun int(model: Any?, field: String) = call(model, "getIntValue", field.hashCode()) as? Int ?: 0
     fun tree(model: Any?, field: String) = if (isLive(model)) call(model, "getTree", field.hashCode())?.takeIf { isTree(it) } else null
 
-    fun typeName(model: Any?): String? = if (!isLive(model)) null
-    else runCatching { model!!.javaClass.getMethod("getTypeName").invoke(model) as? String }.getOrNull()
+    fun typeName(model: Any?): String? = if (!isLive(model)) null else callZero(model, "getTypeName") as? String
 
     fun isA(value: Any?, className: String): Boolean {
         var type: Class<*>? = value?.javaClass ?: return false
@@ -40,7 +56,7 @@ internal object GraphModel {
         return false
     }
 
-    fun callGetter(host: Any?, name: String): Any? = runCatching { host!!.javaClass.getMethod(name).invoke(host) }.getOrNull()
+    fun callGetter(host: Any?, name: String): Any? = callZero(host, name)
 }
 
 internal class VideoSource(val videoId: String?, val hd: String?, val manifest: String?)
@@ -75,16 +91,20 @@ internal object PlayerSources {
 
 internal object Reflect {
     private const val MAX_NODES = 512
+    private val NO_FIELD = Any()
+    private val typedFieldCache = ConcurrentHashMap<String, Any>()
 
     fun fieldOfType(host: Any, typeName: String): Any? {
-        var type: Class<*>? = host.javaClass
-        while (type != null && type != Any::class.java) {
-            type.declaredFields.firstOrNull { it.type.name == typeName }?.let { f ->
-                return runCatching { f.isAccessible = true; f.get(host) }.getOrNull()
+        val field = typedFieldCache.getOrPut(host.javaClass.name + ":" + typeName) {
+            var type: Class<*>? = host.javaClass
+            var found: Field? = null
+            while (type != null && type != Any::class.java && found == null) {
+                found = type.declaredFields.firstOrNull { it.type.name == typeName }
+                type = type.superclass
             }
-            type = type.superclass
-        }
-        return null
+            found?.apply { isAccessible = true } ?: NO_FIELD
+        } as? Field ?: return null
+        return runCatching { field.get(host) }.getOrNull()
     }
 
     fun walk(host: Any?, maxDepth: Int, keep: (String) -> Boolean): List<String> {

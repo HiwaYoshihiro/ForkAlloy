@@ -21,19 +21,21 @@ val lithoRelayoutPatch = patch(
     val adapters = WeakHashMap<View, LithoViewInterface>()
     LithoRelayoutPatch.setLithoViewAdapter { view ->
         if (!lithoViewClass.isInstance(view)) null
-        else adapters.getOrPut(view) {
-            view.createProxy { reference ->
-                object : LithoViewInterface {
-                    override fun patch_forceRelayout() {
-                        val host = reference.get() ?: return
-                        forceLayoutField.setBoolean(host, true)
-                        host.requestLayout()
-                    }
+        else synchronized(adapters) {
+            adapters.getOrPut(view) {
+                view.createProxy { reference ->
+                    object : LithoViewInterface {
+                        override fun patch_forceRelayout() {
+                            val host = reference.get() ?: return
+                            forceLayoutField.setBoolean(host, true)
+                            host.requestLayout()
+                        }
 
-                    override fun patch_forceRemount() {
-                        val host = reference.get() ?: return
-                        unmountAllItems(host)
-                        host.requestLayout()
+                        override fun patch_forceRemount() {
+                            val host = reference.get() ?: return
+                            unmountAllItems(host)
+                            host.requestLayout()
+                        }
                     }
                 }
             }

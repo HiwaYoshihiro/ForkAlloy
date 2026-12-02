@@ -30,7 +30,9 @@ internal data class HighlightElement(
     override fun create() = HighlightNode(shapeProvider, highlight)
 
     override fun update(node: HighlightNode) {
-        node.shapeProvider = shapeProvider
+        if (node.shapeProvider != shapeProvider) {
+            node.shapeProvider = shapeProvider
+        }
         node.highlight = highlight
         node.invalidateDraw()
     }

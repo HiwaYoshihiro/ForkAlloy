@@ -18,30 +18,65 @@ internal var hideTodaysNewsEnabled = false
 internal var hideTopPeopleSearchEnabled = false
 internal var hideWhoToFollowEnabled = false
 
-internal fun isEntryIdRemove(entryId: String?): Boolean {
-    if (entryId == null) return false
-    val split = entryId.split("-")
-    val head = split.getOrElse(0) { "" }
+internal object TimelineEntryMatcher {
+    private fun hasExactlyThreeDashParts(s: String, firstDash: Int): Boolean {
+        if (firstDash < 0) return false
+        val secondDash = s.indexOf('-', firstDash + 1)
+        if (secondDash < 0) return false
+        return s.indexOf('-', secondDash + 1) < 0
+    }
 
-    if (head == "cursor" || head == "Guide" || head.startsWith("semantic_core")) return false
+    fun isEntryIdRemove(
+        entryId: String?,
+        hideAds: Boolean,
+        hideDetailedPosts: Boolean,
+        hideRevisitBookmarks: Boolean,
+        hideCommunitiesToJoin: Boolean,
+        hideWhoToFollow: Boolean,
+        hideCreatorsToSubscribe: Boolean,
+        hideRevisitPinnedPosts: Boolean,
+        hidePremiumPrompt: Boolean,
+        hideTopPeopleSearch: Boolean,
+        hideTodaysNews: Boolean,
+    ): Boolean {
+        if (entryId == null) return false
+        val firstDash = entryId.indexOf('-')
+        val head = if (firstDash < 0) entryId else entryId.substring(0, firstDash)
 
-    return when {
-        (entryId.contains("promoted") || (head == "conversationthread" && split.size == 3)) && hideAdsEnabled -> true
-        (head == "superhero" || head == "eventsummary") && hideAdsEnabled -> true
-        entryId.contains("rtb") && hideAdsEnabled -> true
-        head.startsWith("tweetdetail") && hideDetailedPostsEnabled -> true
-        head == "bookmarked" && hideRevisitBookmarksEnabled -> true
-        entryId.startsWith("community-to-join") && hideCommunitiesToJoinEnabled -> true
-        entryId.startsWith("who-to-follow") && hideWhoToFollowEnabled -> true
-        entryId.startsWith("who-to-subscribe") && hideCreatorsToSubscribeEnabled -> true
-        entryId.startsWith("pinned-tweets") && hideRevisitPinnedPostsEnabled -> true
-        entryId.startsWith("messageprompt-") && hidePremiumPromptEnabled -> true
-        (entryId.startsWith("main-event-") || head == "pivot") && hideAdsEnabled -> true
-        head == "toptabsrpusermodule" && hideTopPeopleSearchEnabled -> true
-        entryId.startsWith("stories") && hideTodaysNewsEnabled -> true
-        else -> false
+        if (head == "cursor" || head == "Guide" || head.startsWith("semantic_core")) return false
+
+        return when {
+            (entryId.contains("promoted") || (head == "conversationthread" && hasExactlyThreeDashParts(entryId, firstDash))) && hideAds -> true
+            (head == "superhero" || head == "eventsummary") && hideAds -> true
+            entryId.contains("rtb") && hideAds -> true
+            head.startsWith("tweetdetail") && hideDetailedPosts -> true
+            head == "bookmarked" && hideRevisitBookmarks -> true
+            entryId.startsWith("community-to-join") && hideCommunitiesToJoin -> true
+            entryId.startsWith("who-to-follow") && hideWhoToFollow -> true
+            entryId.startsWith("who-to-subscribe") && hideCreatorsToSubscribe -> true
+            entryId.startsWith("pinned-tweets") && hideRevisitPinnedPosts -> true
+            entryId.startsWith("messageprompt-") && hidePremiumPrompt -> true
+            (entryId.startsWith("main-event-") || head == "pivot") && hideAds -> true
+            head == "toptabsrpusermodule" && hideTopPeopleSearch -> true
+            entryId.startsWith("stories") && hideTodaysNews -> true
+            else -> false
+        }
     }
 }
+
+internal fun isEntryIdRemove(entryId: String?): Boolean = TimelineEntryMatcher.isEntryIdRemove(
+    entryId = entryId,
+    hideAds = hideAdsEnabled,
+    hideDetailedPosts = hideDetailedPostsEnabled,
+    hideRevisitBookmarks = hideRevisitBookmarksEnabled,
+    hideCommunitiesToJoin = hideCommunitiesToJoinEnabled,
+    hideWhoToFollow = hideWhoToFollowEnabled,
+    hideCreatorsToSubscribe = hideCreatorsToSubscribeEnabled,
+    hideRevisitPinnedPosts = hideRevisitPinnedPostsEnabled,
+    hidePremiumPrompt = hidePremiumPromptEnabled,
+    hideTopPeopleSearch = hideTopPeopleSearchEnabled,
+    hideTodaysNews = hideTodaysNewsEnabled,
+)
 
 internal var logTimelineComponents = false
 
@@ -49,8 +84,7 @@ internal val recommendationComponents: MutableSet<String> = ConcurrentHashMap.ne
 
 private fun matchesComponent(component: String?): Boolean {
     if (component == null || recommendationComponents.isEmpty()) return false
-    val c = component.lowercase()
-    return recommendationComponents.any { c.contains(it.lowercase()) }
+    return recommendationComponents.any { component.contains(it, ignoreCase = true) }
 }
 
 private val NO_FIELD = Any()
@@ -68,17 +102,19 @@ private class ModuleShape(val itemsField: Field, val childItemField: Field)
 
 private val NOT_MODULE = Any()
 private val moduleShapeCache = ConcurrentHashMap<Class<*>, Any>()
+private val listFieldsCache = ConcurrentHashMap<Class<*>, List<Field>>()
 
 private fun moduleShapeOf(item: Any, itemInterface: Class<*>): ModuleShape? {
     val cls = item.javaClass
     moduleShapeCache[cls]?.let { return it as? ModuleShape }
 
-    val listFields = cls.declaredFields.filter {
-        !Modifier.isStatic(it.modifiers) && List::class.java.isAssignableFrom(it.type)
+    val listFields = listFieldsCache.getOrPut(cls) {
+        cls.declaredFields
+            .filter { !Modifier.isStatic(it.modifiers) && List::class.java.isAssignableFrom(it.type) }
+            .onEach { it.isAccessible = true }
     }
     var undetermined = false
     for (field in listFields) {
-        field.isAccessible = true
         val first = (field.get(item) as? List<*>)?.firstOrNull { it != null }
         if (first == null) {
             undetermined = true

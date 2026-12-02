@@ -9,12 +9,14 @@ import io.github.nexalloy.revanced.instagram.download.MediaDownloadCore
 import io.github.nexalloy.revanced.instagram.download.MediaItem
 import io.github.nexalloy.revanced.instagram.download.MediaResolver
 import io.github.nexalloy.revanced.instagram.download.MediaSaver
+import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "[Comment save]"
 private const val WALK_DEPTH = 6
@@ -141,15 +143,33 @@ private fun save(target: Target) {
     }
 }
 
+private val idGetterCache = ConcurrentHashMap<Class<*>, List<Method>>()
+private val commentWalkFieldCache = ConcurrentHashMap<Class<*>, List<Field>>()
+
+private fun commentWalkFields(cls: Class<*>): List<Field> = commentWalkFieldCache.getOrPut(cls) {
+    val out = ArrayList<Field>()
+    var c: Class<*>? = cls
+    while (c != null && c != Any::class.java && !c.name.startsWith("java.")) {
+        for (f in c.declaredFields) {
+            if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
+            if (runCatching { f.isAccessible = true }.isSuccess) out += f
+        }
+        c = c.superclass
+    }
+    out
+}
+
 /**
  * Finds the comment the sheet belongs to. Walking is bounded and cheaper than guessing which field
  * of which holder kept it — Instagram moves that around between builds.
  */
 private fun findRawComment(roots: Array<Any?>, iface: Class<*>, ids: Set<String>): Any? {
     if (ids.isEmpty()) return null
-    val idGetters = iface.methods
-        .filter { it.parameterCount == 0 && it.returnType == String::class.java && !Modifier.isStatic(it.modifiers) }
-        .onEach { it.isAccessible = true }
+    val idGetters = idGetterCache.getOrPut(iface) {
+        iface.methods
+            .filter { it.parameterCount == 0 && it.returnType == String::class.java && !Modifier.isStatic(it.modifiers) }
+            .onEach { it.isAccessible = true }
+    }
     if (idGetters.isEmpty()) return null
 
     val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
@@ -176,17 +196,11 @@ private fun findRawComment(roots: Array<Any?>, iface: Class<*>, ids: Set<String>
             is Map<*, *> -> for (child in node.values) if (child != null) queue.add(child to depth + 1)
             is Array<*> -> for (child in node) if (child != null) queue.add(child to depth + 1)
             else -> {
-                var c: Class<*>? = node.javaClass
-                while (c != null && c != Any::class.java && !c.name.startsWith("java.")) {
-                    for (f in c.declaredFields) {
-                        if (Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
-                        runCatching {
-                            f.isAccessible = true
-                            val child = f.get(node)
-                            if (child != null) queue.add(child to depth + 1)
-                        }
+                for (f in commentWalkFields(node.javaClass)) {
+                    runCatching {
+                        val child = f.get(node)
+                        if (child != null) queue.add(child to depth + 1)
                     }
-                    c = c.superclass
                 }
             }
         }
@@ -236,20 +250,23 @@ private fun Class<*>.isPrimitiveLike() = isPrimitive || name.startsWith("java.")
  * a superclass constructor — so the instance is allocated and filled in.
  */
 private class RowMaker private constructor(
-    private val types: Array<Class<*>>,
+    private val iconCtor: Constructor<*>,
+    private val labelCtor: Constructor<*>,
     private val fields: List<Field>,
 ) {
     fun make(sample: Any, icon: Int, label: Int, click: Any): Any {
         val row = allocate(sample.javaClass)
         fields[0].set(row, fields[0].get(sample))
-        fields[1].set(row, types[1].intCtor().newInstance(icon))
-        fields[2].set(row, types[2].intCtor().newInstance(label))
+        fields[1].set(row, iconCtor.newInstance(icon))
+        fields[2].set(row, labelCtor.newInstance(label))
         fields[3].set(row, click)
         return row
     }
 
     companion object {
         private val cache = HashMap<Class<*>, RowMaker?>()
+        private val noArgCtorCache = ConcurrentHashMap<Class<*>, Any>()
+        private val NO_CTOR = Any()
 
         private fun Class<*>.intCtor() =
             getDeclaredConstructor(Int::class.javaPrimitiveType).apply { isAccessible = true }
@@ -258,13 +275,21 @@ private class RowMaker private constructor(
             Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)!!
         }
 
-        private fun allocate(type: Class<*>): Any = runCatching {
-            type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()!!
-        }.getOrElse {
-            unsafe.javaClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, type)!!
+        private val allocateInstanceMethod: Method by lazy {
+            unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
         }
 
-        fun of(ctor: java.lang.reflect.Constructor<*>): RowMaker? = synchronized(cache) {
+        private fun allocate(type: Class<*>): Any {
+            val ctor = noArgCtorCache.getOrPut(type) {
+                runCatching { type.getDeclaredConstructor().apply { isAccessible = true } }.getOrDefault(NO_CTOR)
+            } as? Constructor<*>
+            if (ctor != null) {
+                runCatching { ctor.newInstance() }.getOrNull()?.let { return it }
+            }
+            return allocateInstanceMethod.invoke(unsafe, type)!!
+        }
+
+        fun of(ctor: Constructor<*>): RowMaker? = synchronized(cache) {
             cache.getOrPut(ctor.declaringClass) {
                 val types = ctor.parameterTypes
                 val picked = generateSequence(ctor.declaringClass) { it.superclass }
@@ -274,7 +299,9 @@ private class RowMaker private constructor(
                         found.forEach { it.isAccessible = true }
                         found
                     } ?: return@getOrPut null
-                RowMaker(types, picked)
+                val iconCtor = runCatching { types[1].intCtor() }.getOrNull() ?: return@getOrPut null
+                val labelCtor = runCatching { types[2].intCtor() }.getOrNull() ?: return@getOrPut null
+                RowMaker(iconCtor, labelCtor, picked)
             }
         }
     }

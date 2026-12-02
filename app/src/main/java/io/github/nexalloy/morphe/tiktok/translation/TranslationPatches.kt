@@ -77,12 +77,14 @@ private class CommentTranslator(
     @Volatile
     var context: Any? = null
 
+    private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
     private val queued = LinkedHashMap<String, Any>()
     private val requested = object : LinkedHashMap<String, Boolean>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 2000
     }
     private var scheduled = false
+    @Volatile
     private var failures = 0
 
     private val cid = commentClass.getMethod("getCid")
@@ -93,35 +95,51 @@ private class CommentTranslator(
     fun offer(comment: Any) {
         if (failures >= MAX_FAILURES) return
         val id = runCatching { cid.invoke(comment) as? String }.getOrNull() ?: return
-        if (requested.containsKey(id) || queued.containsKey(id)) return
+        val alreadySeen = synchronized(lock) { requested.containsKey(id) || queued.containsKey(id) }
+        if (alreadySeen) return
         if (runCatching { isTranslated.invoke(comment) == true }.getOrDefault(true)) return
         if (runCatching { translatable.invoke(comment) == false }.getOrDefault(false)) return
-        queued[id] = comment
-        if (!scheduled) {
-            scheduled = true
+        val shouldSchedule = synchronized(lock) {
+            if (requested.containsKey(id) || queued.containsKey(id)) return
+            queued[id] = comment
+            if (!scheduled) {
+                scheduled = true
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldSchedule) {
             main.postDelayed(::flush, DEBOUNCE_MS)
         }
     }
 
     private fun flush() {
-        scheduled = false
-        if (queued.isEmpty()) return
+        val batchItems: List<Pair<String, Any>> = synchronized(lock) {
+            scheduled = false
+            if (queued.isEmpty()) return
+            val snapshot = ArrayList<Pair<String, Any>>(queued.size)
+            queued.forEach { (id, comment) ->
+                requested[id] = true
+                snapshot += id to comment
+            }
+            queued.clear()
+            snapshot
+        }
         val target = languages.target()
         val skip = languages.doNotTranslate()
-        val list = ArrayList<Any>()
-        queued.forEach { (id, comment) ->
-            requested[id] = true
+        val list = ArrayList<Any>(batchItems.size)
+        for ((_, comment) in batchItems) {
             val lang = LanguagePolicy.primary(runCatching { language.invoke(comment) as? String }.getOrNull())
-            if (lang != null && (lang == target || lang in skip)) return@forEach
+            if (lang != null && (lang == target || lang in skip)) continue
             list += comment
         }
-        queued.clear()
         if (list.isEmpty()) return
         try {
             val ctx = context ?: runCatching { contextClass.getDeclaredConstructor().newInstance() }.getOrNull()
             batch.invoke(null, list, ctx, false)
         } catch (e: Throwable) {
-            failures++
+            synchronized(lock) { failures++ }
             Logger.printException({ "TikTok: comment translation batch failed" }, e)
         }
     }
@@ -141,28 +159,30 @@ val DontAutoTranslateVideos = patch(
     val read = ::masterTranslationReadFingerprint.method
     val state = ::masterTranslationStateFingerprint.method.apply { isAccessible = true }
     val isOn = state.returnType.getMethod("isOn")
-    val inComment = ThreadLocal.withInitial { 0 }
-
-    var lastPublished: Boolean? = null
+    val inComment = ThreadLocal<Int>()
+    val lastPublished = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
     ::publishedTranslationStateFingerprint.hookMethod {
         before { param ->
             val on = param.args[0] as? Boolean ?: return@before
-            lastPublished = on
+            lastPublished.set(on)
             param.args[0] = false
         }
     }
 
     ::commentTranslationDefaultsFingerprint.dexMethodList.forEach { dex ->
         dex.hookMethod {
-            before { inComment.set(inComment.get() + 1) }
-            after { inComment.set(inComment.get() - 1) }
+            before { inComment.set((inComment.get() ?: 0) + 1) }
+            after {
+                val next = (inComment.get() ?: 0) - 1
+                if (next <= 0) inComment.remove() else inComment.set(next)
+            }
         }
     }
 
     read.hookMethod {
         before { param ->
-            if (inComment.get() > 0) {
-                lastPublished?.let { param.result = it; return@before }
+            if ((inComment.get() ?: 0) > 0) {
+                lastPublished.get()?.let { param.result = it; return@before }
                 param.result = runCatching { isOn.invoke(state.invoke(null)) as? Boolean }.getOrNull() ?: return@before
                 return@before
             }

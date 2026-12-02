@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
@@ -119,10 +120,11 @@ fun GlasmioAlertDialog(
     visible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
+    var presented by remember { mutableStateOf(visible) }
+    if (!visible && !presented) return
     val scale = remember { Animatable(IosAlertMotion.InitialScale) }
     val opacity = remember { Animatable(0f) }
     val dimming = remember { Animatable(0f) }
-    var presented by remember { mutableStateOf(visible) }
     var presentationSettled by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
         presentationSettled = false
@@ -309,11 +311,12 @@ private fun AlertSurface(
     val materialContext = rememberGlassMaterialContext(inheritLuminance = false)
     val colors = materialContext.colors
     val appearance = LocalGlassAppearance.current
-    val innerShadows = rememberNavigationInnerShadows(true)
+    val innerShadows = rememberNavigationInnerShadows(appearance.usesBackdrop)
     val light = !materialContext.isDark
     val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-    SideEffect {
-        dialogWindow?.setDimAmount((dimAmount ?: if (light) 0.01f else 0.08f).coerceIn(0f, 1f))
+    val resolvedDimAmount = (dimAmount ?: if (light) 0.01f else 0.08f).coerceIn(0f, 1f)
+    LaunchedEffect(dialogWindow, resolvedDimAmount) {
+        dialogWindow?.setDimAmount(resolvedDimAmount)
     }
     val animationScope = rememberCoroutineScope()
     val interactiveHighlight = remember(animationScope) {
@@ -330,24 +333,27 @@ private fun AlertSurface(
     } else {
         emptyBackdrop()
     }
-    val alertShape = ContinuousRoundedRectangle(34.dp)
+    val alertShape = remember { ContinuousRoundedRectangle(34.dp) }
+    val alertShapeProvider = remember(alertShape) { { alertShape } }
     val pressProgress = remember(interactiveHighlight) {
         derivedStateOf { interactiveHighlight.pressProgress }
     }
-    val alertLayerBlock: GraphicsLayerScope.() -> Unit = {
-        applyGlassDragScale(
-            pressProgress = interactiveHighlight.pressProgress,
-            offset = interactiveHighlight.offset,
-        )
+    val alertLayerBlock: GraphicsLayerScope.() -> Unit = remember(interactiveHighlight) {
+        {
+            applyGlassDragScale(
+                pressProgress = interactiveHighlight.pressProgress,
+                offset = interactiveHighlight.offset,
+            )
+        }
     }
-    BoxWithConstraints(modifier) {
-        val alertWidth = 300.dp.coerceAtMost(maxWidth)
+    Box(modifier) {
         Column(
             Modifier
-                .width(alertWidth)
+                .widthIn(max = 300.dp)
+                .fillMaxWidth()
                 .navigationGlassBackground(
                     backdrop = samplingBackdrop,
-                    shape = { alertShape },
+                    shape = alertShapeProvider,
                     containerColor = colors.container,
                     navigationMaterial = true,
                     innerShadows = innerShadows,

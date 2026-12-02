@@ -2,7 +2,6 @@ package io.github.nexalloy.morphe.tiktok.ghostmode
 
 import app.morphe.extension.shared.Logger
 import de.robv.android.xposed.XC_MethodReplacement
-import io.github.nexalloy.callMethodOrNull
 import io.github.nexalloy.findClassOrNull
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.tiktok.shared.realMatches
@@ -14,6 +13,8 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.net.URLDecoder
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "[TikTok ghost mode]"
 private const val BLOCKED_MESSAGE = "Blocked by ForkAlloy ghost mode"
@@ -73,12 +74,14 @@ val GhostMode = patch(
 
     layer("tiktok-ghost:story-plays") {
         val aweme = AWEME_CLASS.findClassOrNull(classLoader) ?: error("$AWEME_CLASS not found")
+        val getIsStory = runCatching { aweme.getMethod("getIsTikTokStory") }.getOrNull()
+        val getAwemeType = runCatching { aweme.getMethod("getAwemeType") }.getOrNull()
         val senders = ::awemeStatsSenderFingerprints.dexMethodList.realMatches()
         check(senders.size == 1) { "expected one play report sender, found ${senders.size}" }
         senders.single().toMethod().hookMethod {
             before { param ->
                 val item = param.args.firstOrNull { aweme.isInstance(it) } ?: return@before
-                if (isStory(item)) param.result = null
+                if (isStory(item, getIsStory, getAwemeType)) param.result = null
             }
         }
         installed += "story plays"
@@ -144,9 +147,9 @@ val GhostMode = patch(
 
 private data class Reporter(val name: String, val path: String, val suspend: Boolean)
 
-private fun isStory(aweme: Any): Boolean {
-    if (aweme.callMethodOrNull("getIsTikTokStory") == true) return true
-    val type = aweme.callMethodOrNull("getAwemeType") as? Int ?: return false
+private fun isStory(aweme: Any, getIsStory: Method?, getAwemeType: Method?): Boolean {
+    if (getIsStory != null && runCatching { getIsStory.invoke(aweme) == true }.getOrDefault(false)) return true
+    val type = getAwemeType?.let { runCatching { it.invoke(aweme) as? Int }.getOrNull() } ?: return false
     return type in STORY_AWEME_TYPES
 }
 
@@ -168,23 +171,84 @@ private fun retrofitPath(method: Method): String? {
 
 internal object ReportRequestBlocker {
 
+    private val NO_METHOD = Any()
+    private val installed = AtomicBoolean(false)
+    private val requestMethodCache = ConcurrentHashMap<Class<*>, RequestMethods>()
+    private val onFailureCache = ConcurrentHashMap<Class<*>, Any>()
+    private val writeToCache = ConcurrentHashMap<Class<*>, Any>()
+
+    private class RequestMethods(val getPath: Method?, val getUrl: Method?, val getBody: Method?)
+
     @Volatile
     private var blocked: Set<String> = emptySet()
 
+    @Volatile
+    private var fastStatsPath: String? = null
+
+    @Volatile
+    private var statsPath: String? = null
+
     fun install(classLoader: ClassLoader, paths: Set<String>) {
-        val call = SS_HTTP_CALL_CLASS.findClassOrNull(classLoader) ?: error("$SS_HTTP_CALL_CLASS not found")
+        blocked = paths
+        ensureHooked(classLoader)
+    }
+
+    internal fun installFollowedStats(classLoader: ClassLoader, fastPath: String, stats: String?) {
+        fastStatsPath = fastPath
+        statsPath = stats
+        ensureHooked(classLoader)
+    }
+
+    private fun ensureHooked(classLoader: ClassLoader) {
+        if (!installed.compareAndSet(false, true)) return
+        val call = SS_HTTP_CALL_CLASS.findClassOrNull(classLoader) ?: run {
+            installed.set(false)
+            error("$SS_HTTP_CALL_CLASS not found")
+        }
         val request = call.getDeclaredMethod("request")
         val execute = call.getDeclaredMethod("execute")
         val enqueue = call.declaredMethods.filter { it.name == "enqueue" && it.parameterCount == 1 }
-        check(enqueue.isNotEmpty()) { "SsHttpCall.enqueue not found" }
-        blocked = paths
+        if (enqueue.isEmpty()) {
+            installed.set(false)
+            error("SsHttpCall.enqueue not found")
+        }
 
-        fun isBlocked(call: Any?): Boolean {
-            val req = call?.let { runCatching { request.invoke(it) }.getOrNull() } ?: return false
-            val path = req.callMethodOrNull("getPath") as? String
-                ?: (req.callMethodOrNull("getUrl") as? String)?.let(::pathOf)
+        fun requestMethodsOf(req: Any): RequestMethods = requestMethodCache.getOrPut(req.javaClass) {
+            RequestMethods(
+                getPath = runCatching { req.javaClass.getMethod("getPath") }.getOrNull(),
+                getUrl = runCatching { req.javaClass.getMethod("getUrl") }.getOrNull(),
+                getBody = runCatching { req.javaClass.getMethod("getBody") }.getOrNull(),
+            )
+        }
+
+        fun isBlocked(callObj: Any?): Boolean {
+            val req = callObj?.let { runCatching { request.invoke(it) }.getOrNull() } ?: return false
+            val methods = requestMethodsOf(req)
+            val rawPath = methods.getPath?.let { runCatching { it.invoke(req) as? String }.getOrNull() }
+                ?: methods.getUrl?.let { runCatching { it.invoke(req) as? String }.getOrNull() }?.let(::pathOf)
                 ?: return false
-            return normalize(path) in blocked
+            val path = normalize(rawPath)
+            if (path in blocked) return true
+            val fast = fastStatsPath
+            if (fast != null && path == fast) return true
+            val stats = statsPath
+            if (stats != null && path == stats) {
+                val body = methods.getBody?.let { runCatching { it.invoke(req) }.getOrNull() }
+                val fields = formFields(body) ?: return false
+                return FollowedViews.isFollowedPlay { fields[it] }
+            }
+            return false
+        }
+
+        fun notifyFailure(callback: Any?, callObj: Any?) {
+            callback ?: return
+            val onFailure = onFailureCache.getOrPut(callback.javaClass) {
+                callback.javaClass.methods.firstOrNull { m ->
+                    m.name == "onFailure" && m.parameterCount == 2 &&
+                        Throwable::class.java.isAssignableFrom(m.parameterTypes[1])
+                }?.apply { isAccessible = true } ?: NO_METHOD
+            } as? Method ?: return
+            runCatching { onFailure.invoke(callback, callObj, IOException(BLOCKED_MESSAGE)) }
         }
 
         execute.hookMethod {
@@ -196,14 +260,29 @@ internal object ReportRequestBlocker {
             method.hookMethod {
                 before { param ->
                     if (!isBlocked(param.thisObject)) return@before
-                    runCatching {
-                        param.args[0]?.callMethodOrNull("onFailure", param.thisObject, IOException(BLOCKED_MESSAGE))
-                    }
+                    notifyFailure(param.args[0], param.thisObject)
                     param.result = null
                 }
             }
         }
     }
+
+    private fun formFields(body: Any?): Map<String, String>? {
+        if (body == null) return null
+        val writeTo = writeToCache.getOrPut(body.javaClass) {
+            runCatching {
+                body.javaClass.getMethod("writeTo", OutputStream::class.java).apply { isAccessible = true }
+            }.getOrDefault(NO_METHOD)
+        } as? Method ?: return null
+        val out = ByteArrayOutputStream()
+        runCatching { writeTo.invoke(body, out) }.getOrElse { return null }
+        return out.toString("UTF-8").split('&')
+            .filter { '=' in it }
+            .associate { decode(it.substringBefore('=')) to decode(it.substringAfter('=')) }
+    }
+
+    private fun decode(value: String): String =
+        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 
     fun pathOf(url: String): String? {
         val withoutQuery = url.substringBefore('#').substringBefore('?')
@@ -260,55 +339,6 @@ internal object FollowedViews {
 internal object FollowedViewRequestBlocker {
 
     fun install(classLoader: ClassLoader, fastStatsPath: String, statsPath: String?) {
-        val call = SS_HTTP_CALL_CLASS.findClassOrNull(classLoader) ?: error("$SS_HTTP_CALL_CLASS not found")
-        val request = call.getDeclaredMethod("request")
-        val execute = call.getDeclaredMethod("execute")
-        val enqueue = call.declaredMethods.filter { it.name == "enqueue" && it.parameterCount == 1 }
-        check(enqueue.isNotEmpty()) { "SsHttpCall.enqueue not found" }
-
-        fun isBlocked(call: Any?): Boolean {
-            val req = call?.let { runCatching { request.invoke(it) }.getOrNull() } ?: return false
-            val path = (req.callMethodOrNull("getPath") as? String
-                ?: (req.callMethodOrNull("getUrl") as? String)?.let(ReportRequestBlocker::pathOf))
-                ?.let(ReportRequestBlocker::normalize)
-                ?: return false
-            if (path == fastStatsPath) return true
-            if (statsPath == null || path != statsPath) return false
-            val fields = formFields(req.callMethodOrNull("getBody")) ?: return false
-            return FollowedViews.isFollowedPlay { fields[it] }
-        }
-
-        execute.hookMethod {
-            before { param ->
-                if (isBlocked(param.thisObject)) param.throwable = IOException(BLOCKED_MESSAGE)
-            }
-        }
-        enqueue.forEach { method ->
-            method.hookMethod {
-                before { param ->
-                    if (!isBlocked(param.thisObject)) return@before
-                    runCatching {
-                        param.args[0]?.callMethodOrNull("onFailure", param.thisObject, IOException(BLOCKED_MESSAGE))
-                    }
-                    param.result = null
-                }
-            }
-        }
+        ReportRequestBlocker.installFollowedStats(classLoader, fastStatsPath, statsPath)
     }
-
-    private fun formFields(body: Any?): Map<String, String>? {
-        if (body == null) return null
-        val out = ByteArrayOutputStream()
-        runCatching {
-            body.javaClass.getMethod("writeTo", OutputStream::class.java)
-                .apply { isAccessible = true }
-                .invoke(body, out)
-        }.getOrElse { return null }
-        return out.toString("UTF-8").split('&')
-            .filter { '=' in it }
-            .associate { decode(it.substringBefore('=')) to decode(it.substringAfter('=')) }
-    }
-
-    private fun decode(value: String): String =
-        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 }

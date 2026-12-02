@@ -8,11 +8,8 @@ import io.github.nexalloy.revanced.zalo.ads.remoteConfigIntGetterFingerprint
 import java.lang.reflect.Modifier
 
 private const val ALLOW_SEND_ORIGINAL_KEY = "media_picker@pick_quality@allow_send_original_photo"
-
-private val FORCED_TRUE_EXTRAS = setOf(
-    "bol_extra_photo_hd",
-    "bol_extra_photo_original",
-)
+private const val EXTRA_PHOTO_HD = "bol_extra_photo_hd"
+private const val EXTRA_PHOTO_ORIGINAL = "bol_extra_photo_original"
 
 val PreferOriginalPhotoQuality = patch(
     name = "Prefer original photo quality",
@@ -79,7 +76,8 @@ val PreferOriginalPhotoQuality = patch(
         .forEach { method ->
             method.hookMethod {
                 before { param ->
-                    if (param.args[0] in FORCED_TRUE_EXTRAS) param.result = true
+                    val key = param.args[0] as? String ?: return@before
+                    if (key == EXTRA_PHOTO_HD || key == EXTRA_PHOTO_ORIGINAL) param.result = true
                 }
             }
         }
@@ -96,13 +94,18 @@ private fun qualityValue(enumClass: Class<*>, name: String): Int {
     return payload?.run { isAccessible = true; getInt(constant) } ?: constant.ordinal
 }
 
+private val videoItemClassCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Boolean>()
+
 private fun isVideoItem(item: Any?): Boolean {
-    var type: Class<*>? = item?.javaClass ?: return false
-    while (type != null && type != Any::class.java) {
-        if (type.simpleName.contains("Video", ignoreCase = true)) return true
-        type = type.superclass
+    val cls = item?.javaClass ?: return false
+    return videoItemClassCache.getOrPut(cls) {
+        var type: Class<*>? = cls
+        while (type != null && type != Any::class.java) {
+            if (type.simpleName.contains("Video", ignoreCase = true)) return@getOrPut true
+            type = type.superclass
+        }
+        false
     }
-    return false
 }
 
 private fun mediaItemsIn(runnable: Any, mediaItemClass: Class<*>): List<Any> =

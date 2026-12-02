@@ -29,12 +29,14 @@ val HideUpgradePromotions = patch(
     name = "Hide upgrade promotions",
     description = "Hides settings that need a paid plan, upgrade banners, the Discover VPN Plus carousel and special offers.",
 ) {
+    val apiNotification = classLoader.loadClass("com.protonvpn.android.promooffers.data.ApiNotification")
+    val getTypeMethod = apiNotification.getMethod("getType").apply { isAccessible = true }
     fun isPromo(notification: Any?): Boolean {
-        val type = notification?.javaClass?.getMethod("getType")?.invoke(notification) as? Int
+        if (notification == null || !apiNotification.isInstance(notification)) return false
+        val type = getTypeMethod.invoke(notification) as? Int
         return type in PROMO_NOTIFICATION_TYPES
     }
 
-    val apiNotification = classLoader.loadClass("com.protonvpn.android.promooffers.data.ApiNotification")
     val coroutine = ::activeNotificationsCoroutineFingerprint.method
     val listFields = coroutine.declaringClass.declaredFields
         .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) && !it.type.isPrimitive }
@@ -45,7 +47,20 @@ val HideUpgradePromotions = patch(
             for (field in listFields) {
                 val value = field.get(self) as? List<*> ?: continue
                 if (!apiNotification.isInstance(value.firstOrNull { it != null })) continue
-                if (value.any(::isPromo)) field.set(self, value.filterNot(::isPromo))
+                var filtered: ArrayList<Any?>? = null
+                for (i in value.indices) {
+                    val item = value[i]
+                    if (isPromo(item)) {
+                        if (filtered == null) {
+                            filtered = ArrayList<Any?>(value.size).apply {
+                                for (j in 0 until i) add(value[j])
+                            }
+                        }
+                    } else {
+                        filtered?.add(item)
+                    }
+                }
+                if (filtered != null) field.set(self, filtered)
             }
         }
     }
@@ -76,9 +91,20 @@ val HideUpgradePromotions = patch(
         ::serverGroupsMainScreenStateConstructor.hookMethod {
             before { param ->
                 val items = param.args[1] as? List<*> ?: return@before
-                if (items.any { bannerClass.isInstance(it) }) {
-                    param.args[1] = items.filterNot { bannerClass.isInstance(it) }
+                var filtered: ArrayList<Any?>? = null
+                for (i in items.indices) {
+                    val item = items[i]
+                    if (bannerClass.isInstance(item)) {
+                        if (filtered == null) {
+                            filtered = ArrayList<Any?>(items.size).apply {
+                                for (j in 0 until i) add(items[j])
+                            }
+                        }
+                    } else {
+                        filtered?.add(item)
+                    }
                 }
+                if (filtered != null) param.args[1] = filtered
             }
         }
     }

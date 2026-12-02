@@ -41,6 +41,7 @@ internal object FollowChip {
     var enabled = false
 
     private val shown = WeakHashMap<View, Chip>()
+    private val drawableIdCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     @Volatile
     private var countId = -1
@@ -89,7 +90,9 @@ internal object FollowChip {
 
     @SuppressLint("DiscouragedApi", "UseCompatLoadingForDrawables")
     private fun icon(context: Context, name: String): Drawable? = runCatching {
-        val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+        val id = drawableIdCache.getOrPut(name) {
+            context.resources.getIdentifier(name, "drawable", context.packageName)
+        }
         if (id == 0) null else context.getDrawable(id)?.mutate()
     }.getOrNull()
 
@@ -152,11 +155,14 @@ internal object FollowChip {
         private val iconGap: Int
         private var text = ""
         private var icon: Drawable? = null
+        private var cachedTextWidth = 0f
+        private var cachedTextOffsetY = 0f
 
         init {
             outline.strokeWidth = maxOf(1, dp(1f)).toFloat()
             val font = words.fontMetrics
             height = maxOf(dp(28f), ceil(font.descent - font.ascent).toInt() + dp(8f))
+            cachedTextOffsetY = -(font.ascent + font.descent) / 2f
             padding = dp(12f)
             iconSize = dp(16f)
             iconGap = dp(6f)
@@ -169,13 +175,16 @@ internal object FollowChip {
             this.icon = icon
             words.color = color
             words.typeface = typeface
+            cachedTextWidth = words.measureText(text)
+            val font = words.fontMetrics
+            cachedTextOffsetY = -(font.ascent + font.descent) / 2f
             outline.color = Color.argb(Color.alpha(color) * 2 / 5, Color.red(color), Color.green(color), Color.blue(color))
             icon?.setTint(color)
             invalidateSelf()
         }
 
         override fun getIntrinsicWidth(): Int =
-            padding * 2 + (if (icon != null) iconSize + iconGap else 0) + ceil(words.measureText(text)).toInt()
+            padding * 2 + (if (icon != null) iconSize + iconGap else 0) + ceil(cachedTextWidth).toInt()
 
         override fun getIntrinsicHeight(): Int = height
 
@@ -188,16 +197,14 @@ internal object FollowChip {
             canvas.drawRoundRect(shape, radius, radius, outline)
             val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
             val middle = bounds.centerY()
-            val textWidth = words.measureText(text)
             val iconStart = if (rtl) bounds.right - padding - iconSize else bounds.left + padding
             icon?.let {
                 it.setBounds(iconStart, middle - iconSize / 2, iconStart + iconSize, middle + iconSize / 2)
                 it.draw(canvas)
             }
             val iconWidth = if (icon != null) iconSize + iconGap else 0
-            val textStart = if (rtl) bounds.right - padding - iconWidth - textWidth else (bounds.left + padding + iconWidth).toFloat()
-            val font = words.fontMetrics
-            canvas.drawText(text, textStart, middle - (font.ascent + font.descent) / 2, words)
+            val textStart = if (rtl) bounds.right - padding - iconWidth - cachedTextWidth else (bounds.left + padding + iconWidth).toFloat()
+            canvas.drawText(text, textStart, middle + cachedTextOffsetY, words)
         }
 
         override fun setAlpha(alpha: Int) {

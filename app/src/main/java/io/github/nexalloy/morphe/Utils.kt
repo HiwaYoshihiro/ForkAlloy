@@ -259,14 +259,15 @@ private val moveOpcodes: EnumSet<Opcode> = EnumSet.of(
  * @param fieldName The name of the field to find. Partial matches are allowed.
  */
 private fun MethodData.findInstructionIndexFromToString(fieldName: String, isField: Boolean) : Int {
-    val stringIndex = indexOfFirstInstruction { this.string?.contains(fieldName) == true }
+    val insns = this.instructions
+    val stringIndex = insns.indexOfFirst { it.string?.contains(fieldName) == true }
     if (stringIndex < 0) {
         throw IllegalArgumentException("Could not find usage of string: '$fieldName'")
     }
-    val stringRegister = this.instructions[stringIndex].register(0)
+    val stringRegister = insns[stringIndex].register(0)
 
     // Find use of the string with a StringBuilder.
-    val stringUsageIndex = indexOfFirstInstruction(stringIndex) {
+    val stringUsageIndex = indexOfFirstIn(insns, stringIndex) {
         val reference = this.methodRef
         reference?.definingClass == "Ljava/lang/StringBuilder;" &&
                 registerOrNull(1) == stringRegister
@@ -276,7 +277,7 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
     }
 
     // Find the next usage of StringBuilder, which should be the desired field.
-    val fieldUsageIndex = indexOfFirstInstruction(stringUsageIndex + 1) {
+    val fieldUsageIndex = indexOfFirstIn(insns, stringUsageIndex + 1) {
         val reference = this.methodRef
         reference?.definingClass == "Ljava/lang/StringBuilder;" && reference.name == "append"
     }
@@ -284,11 +285,11 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
         // Should never happen.
         throw IllegalArgumentException("Could not find StringBuilder append usage in: $this")
     }
-    val fieldUsageInstruction = this.instructions[fieldUsageIndex]
+    val fieldUsageInstruction = insns[fieldUsageIndex]
     var fieldUsageRegister = fieldUsageInstruction.registerOrNull(1) ?: fieldUsageInstruction.register(0)
 
     // Look backwards up the method to find the instruction that sets the register.
-    var fieldSetIndex = indexOfFirstInstructionReversedOrThrow(fieldUsageIndex - 1) {
+    var fieldSetIndex = indexOfLastInOrThrow(insns, fieldUsageIndex - 1) {
         fieldUsageRegister == writeRegister
     }
 
@@ -301,7 +302,7 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
     var checksLeft = 3
     while (checksLeft > 0) {
         // If the field is a method call, then adjust from MOVE_RESULT to the method call.
-        val fieldSetOpcode = instructions[fieldSetIndex].opcodeEnum
+        val fieldSetOpcode = insns[fieldSetIndex].opcodeEnum
         if (fieldSetOpcode == MOVE_RESULT ||
             fieldSetOpcode == MOVE_RESULT_WIDE ||
             fieldSetOpcode == MOVE_RESULT_OBJECT
@@ -309,7 +310,7 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
             fieldSetIndex--
         }
 
-        val fieldSetInstruction = instructions[fieldSetIndex]
+        val fieldSetInstruction = insns[fieldSetIndex]
 
         // If the instruction is a register MOVE (e.g. move-object/16, move/16),
         // trace backwards to find where the source register was set.
@@ -317,13 +318,13 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
             Opcode.fromInt(fieldSetInstruction.opcode) in moveOpcodes
         ) {
             fieldUsageRegister = fieldSetInstruction.register(1)
-            fieldSetIndex = indexOfFirstInstructionReversedOrThrow(fieldSetIndex - 1) {
+            fieldSetIndex = indexOfLastInOrThrow(insns, fieldSetIndex - 1) {
                 fieldUsageRegister == writeRegister
             }
             continue
         }
 
-        val fieldSetReference = instructions[fieldSetIndex]
+        val fieldSetReference = insns[fieldSetIndex]
 
         if (isField && fieldSetReference.fieldRef != null ||
             !isField && fieldSetReference.methodRef != null
@@ -333,10 +334,10 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
         } else if (fieldSetReference.methodRef?.returnTypeName == "java.lang.String"
             // Object.toString(), String.valueOf(object)
         ) {
-            fieldUsageRegister = instructions[fieldSetIndex].register(0)
+            fieldUsageRegister = insns[fieldSetIndex].register(0)
 
             // Look backwards up the method to find the instruction that sets the register.
-            fieldSetIndex = indexOfFirstInstructionReversedOrThrow(fieldSetIndex - 1) {
+            fieldSetIndex = indexOfLastInOrThrow(insns, fieldSetIndex - 1) {
                 fieldUsageRegister == writeRegister
             }
             checksLeft--
@@ -346,6 +347,44 @@ private fun MethodData.findInstructionIndexFromToString(fieldName: String, isFie
     }
 
     return fieldSetIndex
+}
+
+private inline fun indexOfFirstIn(
+    instructions: List<InstructionData>,
+    startIndex: Int,
+    filter: InstructionData.() -> Boolean,
+): Int {
+    for (i in startIndex.coerceAtLeast(0) until instructions.size) {
+        if (instructions[i].filter()) return i
+    }
+    return -1
+}
+
+private inline fun indexOfLastIn(
+    instructions: List<InstructionData>,
+    startIndex: Int?,
+    filter: InstructionData.() -> Boolean,
+): Int {
+    if (instructions.isEmpty()) return -1
+    val end = if (startIndex == null) {
+        instructions.lastIndex
+    } else {
+        startIndex.coerceAtMost(instructions.lastIndex)
+    }
+    for (i in end downTo 0) {
+        if (instructions[i].filter()) return i
+    }
+    return -1
+}
+
+private inline fun indexOfLastInOrThrow(
+    instructions: List<InstructionData>,
+    startIndex: Int,
+    filter: InstructionData.() -> Boolean,
+): Int {
+    val index = indexOfLastIn(instructions, startIndex, filter)
+    if (index < 0) throw Exception("Could not find instruction index")
+    return index
 }
 
 /**
@@ -366,17 +405,8 @@ fun MethodData.findFieldFromToString(fieldName: String) : FieldData {
  * @see indexOfFirstInstructionOrThrow
  */
 fun MethodData.indexOfFirstInstruction(startIndex: Int = 0, filter: InstructionData.() -> Boolean): Int {
-    var instructions = this.instructions ?: return -1
-    if (startIndex != 0) {
-        instructions = instructions.drop(startIndex)
-    }
-    val index = instructions.indexOfFirst(filter)
-
-    return if (index >= 0) {
-        startIndex + index
-    } else {
-        -1
-    }
+    val instructions = this.instructions ?: return -1
+    return indexOfFirstIn(instructions, startIndex, filter)
 }
 
 /**
@@ -529,10 +559,5 @@ fun MethodData.indexOfFirstInstructionReversed(startIndex: Int? = null, targetOp
  * @see indexOfFirstInstructionReversedOrThrow
  */
 fun MethodData.indexOfFirstInstructionReversed(startIndex: Int? = null, filter: InstructionData.() -> Boolean): Int {
-    var instructions = this.instructions
-    if (startIndex != null) {
-        instructions = instructions.take(startIndex + 1)
-    }
-
-    return instructions.indexOfLast(filter)
+    return indexOfLastIn(this.instructions, startIndex, filter)
 }

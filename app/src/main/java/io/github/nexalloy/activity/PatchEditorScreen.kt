@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,7 +87,7 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.scaffold.glasmioHorizontalContentPadding
 import io.github.neoruaa.glasmio.scaffold.glasmioHorizontalEdgeToEdge
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -155,7 +156,14 @@ private object AppIconCache {
         val loaded = runCatching {
             val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
             val bitmap = when (drawable) {
-                is BitmapDrawable -> drawable.bitmap
+                is BitmapDrawable -> {
+                    val src = drawable.bitmap
+                    if (src.width > 192 || src.height > 192) {
+                        Bitmap.createScaledBitmap(src, 128, 128, true)
+                    } else {
+                        src
+                    }
+                }
                 else -> {
                     val size = 128
                     Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bmp ->
@@ -263,7 +271,7 @@ internal fun AppIconBadge(
     icon: ImageBitmap?,
     size: Dp = 32.dp,
 ) {
-    val shape = ContinuousRoundedRectangle((size.value * 0.25f).dp)
+    val shape = remember(size) { ContinuousRoundedRectangle((size.value * 0.25f).dp) }
     if (icon != null) {
         Image(
             bitmap = icon,
@@ -276,12 +284,15 @@ internal fun AppIconBadge(
         val palette = remember(appName) {
             AppBadgePalettes[abs(appName.hashCode()) % AppBadgePalettes.size]
         }
+        val gradient = remember(palette) {
+            Brush.linearGradient(listOf(palette.first, palette.second))
+        }
         val initial = remember(appName) { appName.take(1).uppercase(Locale.ROOT) }
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(Brush.linearGradient(listOf(palette.first, palette.second))),
+                .background(gradient),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -314,8 +325,9 @@ internal fun ForkAlloyLargeTitle(
                 transformOrigin = TransformOrigin(0f, 0.5f)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val blurPx = 6.dp.toPx() * collapseProgress
-                    clip = blurPx >= 0.5f
-                    renderEffect = if (blurPx >= 0.5f) {
+                    val shouldBlur = alpha > 0.001f && blurPx >= 0.5f
+                    clip = shouldBlur
+                    renderEffect = if (shouldBlur) {
                         createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size)
                     } else null
                 }
@@ -425,58 +437,74 @@ internal fun PatchEditorContent(
         states.putAll(loaded.second)
     }
 
-    fun markModified() {
-        localModified = true
-        onPackageModified?.invoke(info.packageName)
+    val currentRemotePrefs by rememberUpdatedState(remotePrefs)
+    val currentOnPackageModified by rememberUpdatedState(onPackageModified)
+    val appContext = remember(context) { context.applicationContext ?: context }
+
+    val markModified = remember(info.packageName) {
+        {
+            localModified = true
+            currentOnPackageModified?.invoke(info.packageName)
+            Unit
+        }
     }
 
-    fun setPatch(name: String, enabled: Boolean) {
-        states[name] = enabled
-        remotePrefs?.edit()?.putBoolean(name, enabled)?.apply()
-        markModified()
-        vibrateTick(context)
+    val setPatch: (String, Boolean) -> Unit = remember(info.packageName, states, appContext) {
+        { name, enabled ->
+            states[name] = enabled
+            currentRemotePrefs?.edit()?.putBoolean(name, enabled)?.apply()
+            markModified()
+            vibrateTick(appContext)
+        }
+    }
+
+    val onInspectPatch: (Patch) -> Unit = remember {
+        { patch -> inspectedPatch = patch }
     }
 
     fun setAll(enabled: Boolean) {
-        val editor = remotePrefs?.edit()
+        val editor = currentRemotePrefs?.edit()
         patches.forEach { patch ->
             states[patch.name] = enabled
             editor?.putBoolean(patch.name, enabled)
         }
         editor?.apply()
         markModified()
-        vibrateTick(context)
+        vibrateTick(appContext)
     }
 
     fun restoreDefaults() {
-        val editor = remotePrefs?.edit()
+        val editor = currentRemotePrefs?.edit()
         patches.forEach { patch ->
             states[patch.name] = patch.use
             editor?.putBoolean(patch.name, patch.use)
         }
         editor?.apply()
         markModified()
-        vibrateTick(context)
+        vibrateTick(appContext)
     }
 
-    val enabledCount by remember(patches) {
+    val enabledCount by remember(patches, states) {
         derivedStateOf { patches.count { states[it.name] ?: it.use } }
     }
     val filter = PatchFilter.entries[filterIndex.coerceIn(0, PatchFilter.entries.lastIndex)]
     val trimmedQuery = searchQuery.trim()
-    val filteredPatches by remember(patches, filter, trimmedQuery) {
+    val filteredPatches by remember(patches, states, filter, trimmedQuery) {
         derivedStateOf {
-            patches.filter { patch ->
-                val enabled = states[patch.name] ?: patch.use
-                val matchesFilter = when (filter) {
-                    PatchFilter.All -> true
-                    PatchFilter.Enabled -> enabled
-                    PatchFilter.Disabled -> !enabled
+            if (filter == PatchFilter.All && trimmedQuery.isEmpty()) {
+                patches
+            } else {
+                patches.filter { patch ->
+                    val matchesFilter = when (filter) {
+                        PatchFilter.All -> true
+                        PatchFilter.Enabled -> states[patch.name] ?: patch.use
+                        PatchFilter.Disabled -> !(states[patch.name] ?: patch.use)
+                    }
+                    if (!matchesFilter) return@filter false
+                    trimmedQuery.isEmpty() ||
+                        patch.name.contains(trimmedQuery, ignoreCase = true) ||
+                        patch.description.contains(trimmedQuery, ignoreCase = true)
                 }
-                val matchesQuery = trimmedQuery.isEmpty() ||
-                    patch.name.contains(trimmedQuery, ignoreCase = true) ||
-                    patch.description.contains(trimmedQuery, ignoreCase = true)
-                matchesFilter && matchesQuery
             }
         }
     }
@@ -518,7 +546,7 @@ internal fun PatchEditorContent(
             contentPadding = glasmioHorizontalContentPadding(contentPadding),
             verticalArrangement = Arrangement.Top,
         ) {
-            item(key = "patch-large-title") {
+            item(key = "patch-large-title", contentType = "large-title") {
                 ForkAlloyLargeTitle(
                     title = info.appName,
                     collapse = collapseProgress,
@@ -527,7 +555,7 @@ internal fun PatchEditorContent(
                 )
             }
 
-            item(key = "app-summary-card") {
+            item(key = "app-summary-card", contentType = "summary-card") {
                 AppSummaryCard(
                     info = info,
                     appIcon = appIcon,
@@ -542,7 +570,7 @@ internal fun PatchEditorContent(
             }
 
             if (service == null) {
-                item(key = "lsposed-preview-banner") {
+                item(key = "lsposed-preview-banner", contentType = "preview-banner") {
                     Box(Modifier.padding(bottom = 14.dp)) {
                         GlasmioGroupedList {
                             GlasmioListRow(
@@ -557,7 +585,7 @@ internal fun PatchEditorContent(
             }
 
             if (showPendingBanner) {
-                item(key = "pending-restart-banner") {
+                item(key = "pending-restart-banner", contentType = "pending-banner") {
                     PendingRestartBanner(
                         title = "Force Stop to Apply",
                         subtitle = if (isInstalled) {
@@ -577,7 +605,7 @@ internal fun PatchEditorContent(
             }
 
             if (patches.size >= 6) {
-                item(key = "patch-inline-search") {
+                item(key = "patch-inline-search", contentType = "inline-search") {
                     Box(Modifier.padding(bottom = 12.dp)) {
                         GlasmioGroupedList {
                             GlasmioTextField(
@@ -609,7 +637,7 @@ internal fun PatchEditorContent(
             }
 
             if (patches.size >= 4) {
-                item(key = "patch-filter-segment") {
+                item(key = "patch-filter-segment", contentType = "filter-segment") {
                     Box(Modifier.padding(bottom = 14.dp)) {
                         GlasmioSegmentedControl(
                             items = listOf(
@@ -625,7 +653,7 @@ internal fun PatchEditorContent(
                 }
             }
 
-            item(key = "patches-section-header") {
+            item(key = "patches-section-header", contentType = "section-header") {
                 val sectionLabel = if (trimmedQuery.isNotEmpty()) {
                     "Patches (${filteredPatches.size} matching)"
                 } else {
@@ -635,7 +663,7 @@ internal fun PatchEditorContent(
             }
 
             if (filteredPatches.isEmpty()) {
-                item(key = "patches-empty") {
+                item(key = "patches-empty", contentType = "empty-state") {
                     GlasmioGroupedList {
                         GlasmioListRow(
                             title = "No matching patches",
@@ -649,6 +677,7 @@ internal fun PatchEditorContent(
                     }
                 }
             } else {
+                val secondaryContent = colors.secondaryContent
                 itemsIndexed(
                     items = filteredPatches,
                     key = { _, patch -> patch.name },
@@ -660,14 +689,15 @@ internal fun PatchEditorContent(
                         checked = checked,
                         showTopSeparator = index > 0,
                         shape = groupedListRowShape(index, filteredPatches.size),
+                        secondaryContent = secondaryContent,
                         switchBackdrop = switchBackdrop,
-                        onToggle = ::setPatch,
-                        onInspect = { inspectedPatch = it },
+                        onToggle = setPatch,
+                        onInspect = onInspectPatch,
                     )
                 }
             }
 
-            item(key = "patches-footer") {
+            item(key = "patches-footer", contentType = "footer") {
                 Box(Modifier.padding(bottom = 16.dp)) {
                     GlasmioGroupedTableFooter(
                         if (service == null) {
@@ -680,7 +710,7 @@ internal fun PatchEditorContent(
             }
 
             if (isInstalled) {
-                item(key = "open-app-info-action") {
+                item(key = "open-app-info-action", contentType = "action-button") {
                     GlasmioButton(
                         onClick = { openAndroidAppInfo(context, info.packageName) },
                         modifier = Modifier.fillMaxWidth(),
@@ -840,12 +870,13 @@ internal fun PatchEditorContent(
     }
 
     val sheetListState = remember(info.packageName) { LazyListState() }
-    val sheetEdgeProgress = rememberGlasmioHeaderScrollEdge(sheetListState)
+    val sheetEdgeState = rememberGlasmioHeaderScrollEdgeState(sheetListState)
+    val sheetEdgeProvider = remember(sheetEdgeState) { { sheetEdgeState.value } }
     GlasmioBottomSheet(
         visible = showDetailsSheet,
         skipPartiallyExpanded = false,
         onDismissRequest = { onShowDetailsSheetChange(false) },
-        topBarBlurProgress = sheetEdgeProgress,
+        topBarBlurProgressProvider = sheetEdgeProvider,
         topBar = {
             GlasmioSheetTopToolbar(
                 title = info.appName,
@@ -1051,30 +1082,31 @@ private fun AppSummaryCard(
     }
 }
 
+private val InspectButtonShape = Capsule()
+
 @Composable
 private fun PatchRow(
     patch: Patch,
     checked: Boolean,
     showTopSeparator: Boolean,
     shape: Shape,
+    secondaryContent: Color,
     switchBackdrop: io.github.neoruaa.glasmio.glass.render.Backdrop,
     onToggle: (String, Boolean) -> Unit,
     onInspect: (Patch) -> Unit,
 ) {
-    val colors = LocalGlassColors.current
-    val secondary = colors.secondaryContent
     val description = patch.description.takeIf { it.isNotBlank() }
     val showInspectButton = description != null && description.length > 48
 
     val title: @Composable () -> Unit = remember(patch.name) {
         { Text(patch.name) }
     }
-    val body: (@Composable () -> Unit)? = remember(description, secondary) {
+    val body: (@Composable () -> Unit)? = remember(description, secondaryContent) {
         description?.let { text ->
             @Composable {
                 Text(
                     text = text,
-                    color = secondary,
+                    color = secondaryContent,
                     fontSize = 13.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1082,7 +1114,9 @@ private fun PatchRow(
             }
         }
     }
-    val toggle: @Composable () -> Unit = remember(patch.name, checked, switchBackdrop, showInspectButton) {
+    val toggle: @Composable () -> Unit = remember(
+        patch, checked, switchBackdrop, showInspectButton, secondaryContent, onToggle, onInspect,
+    ) {
         {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1092,7 +1126,7 @@ private fun PatchRow(
                     Box(
                         Modifier
                             .size(28.dp)
-                            .clip(Capsule())
+                            .clip(InspectButtonShape)
                             .clickable(role = Role.Button) { onInspect(patch) },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1100,7 +1134,7 @@ private fun PatchRow(
                             "info.circle",
                             contentDescription = "Patch details",
                             size = 16.dp,
-                            tint = colors.secondaryContent,
+                            tint = secondaryContent,
                         )
                     }
                 }
@@ -1112,7 +1146,7 @@ private fun PatchRow(
             }
         }
     }
-    val click = remember(patch.name, checked) {
+    val click = remember(patch.name, checked, onToggle) {
         { onToggle(patch.name, !checked) }
     }
 

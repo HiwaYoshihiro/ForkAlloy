@@ -108,7 +108,23 @@ val saveEncodedImageFingerprint = findMethodDirect {
 
 private class CdnResize(val modifier: FieldData, val resize: MethodData, val options: MethodData, val scale: FieldData, val tier: FieldData)
 
-private fun DexKitBridge.cdnResize(): CdnResize {
+private object CdnResizeCache {
+    private var owner: java.lang.ref.WeakReference<DexKitBridge>? = null
+    private var cached: CdnResize? = null
+
+    @Synchronized
+    fun get(bridge: DexKitBridge, compute: DexKitBridge.() -> CdnResize): CdnResize {
+        if (owner?.get() === bridge) {
+            cached?.let { return it }
+        }
+        val result = bridge.compute()
+        owner = java.lang.ref.WeakReference(bridge)
+        cached = result
+        return result
+    }
+}
+
+private fun DexKitBridge.cdnResize(): CdnResize = CdnResizeCache.get(this) {
     val save = saveEncodedImageFingerprint()
     val items = DexStream.of(save)?.items ?: error("Could not read ${save.descriptor}")
     val resizes = items.withIndex().filter { (_, item) ->
@@ -132,7 +148,7 @@ private fun DexKitBridge.cdnResize(): CdnResize {
     val reads = (initAt - 1 downTo 0).map { items[it] }.filterIsInstance<DexStream.Item.Field>().filter { it.isStaticRead }.take(2)
     val tier = reads.getOrNull(0)?.field?.takeIf { it.typeName == options.paramTypeNames[1] } ?: error("options tier not found")
     val scale = reads.getOrNull(1)?.field?.takeIf { it.typeName == options.paramTypeNames[0] } ?: error("options scale not found")
-    return CdnResize(modifier, resize, options, scale, tier)
+    CdnResize(modifier, resize, options, scale, tier)
 }
 
 val cdnModifierFieldFingerprint = findFieldDirect { cdnResize().modifier }
@@ -235,10 +251,10 @@ val reelMenuListOwnerFingerprint = findMethodDirect {
         matcher {
             returnType = "void"
             paramCount = 10
+            addInvoke(builder)
         }
     }.single { m ->
-        m.paramTypeNames.last() == "java.util.List" &&
-            m.invokes.count { it.descriptor == builder } >= 1
+        m.paramTypeNames.last() == "java.util.List"
     }
 }
 

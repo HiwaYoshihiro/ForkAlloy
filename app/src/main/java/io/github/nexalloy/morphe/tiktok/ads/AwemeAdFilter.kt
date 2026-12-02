@@ -9,6 +9,7 @@ import io.github.nexalloy.setObjectField
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
 internal object AwemeAdFilter {
@@ -30,9 +31,54 @@ internal object AwemeAdFilter {
     val shopCardTypes: MutableSet<Int> = ConcurrentHashMap.newKeySet<Int>().apply { add(NATIVE_EC_CARD_TYPE) }
 
     private lateinit var awemeClass: Class<*>
+    private var mIsAd: Method? = null
+    private var mIsSoftAd: Method? = null
+    private var mGetAwemeRawAd: Method? = null
+    private var mIsWithPromotionalMusic: Method? = null
+    private var mGetBrandContentAccounts: Method? = null
+    private var mGetCommerceVideoAuthInfo: Method? = null
+    private var mGetAnchorsExtras: Method? = null
+    private var mGetContentModel: Method? = null
+    private var mGetCardInsertInfo: Method? = null
+    private var mGetAuthor: Method? = null
+
+    private val zeroArgMethodCache = ConcurrentHashMap<String, Any>()
+    private val namedFieldCache = ConcurrentHashMap<String, Any>()
+
+    private fun resolveZeroArg(cls: Class<*>, name: String): Method? =
+        runCatching { cls.getMethod(name).apply { isAccessible = true } }.getOrNull()
+
+    private fun invokeCached(target: Any, name: String): Any? {
+        val key = target.javaClass.name + "#" + name
+        val m = zeroArgMethodCache.getOrPut(key) {
+            resolveZeroArg(target.javaClass, name) ?: NO_FIELD
+        } as? Method ?: return null
+        return runCatching { m.invoke(target) }.getOrNull()
+    }
+
+    private fun invokeOpt(method: Method?, target: Any): Any? =
+        method?.let { runCatching { it.invoke(target) }.getOrNull() }
+
+    private fun cachedField(cls: Class<*>, name: String): Field? {
+        val key = cls.name + "#" + name
+        return namedFieldCache.getOrPut(key) {
+            cls.findFieldOrNull(name)?.apply { isAccessible = true } ?: NO_FIELD
+        } as? Field
+    }
 
     fun init(classLoader: ClassLoader) {
-        awemeClass = AWEME_CLASS.findClass(classLoader)
+        val cls = AWEME_CLASS.findClass(classLoader)
+        awemeClass = cls
+        mIsAd = resolveZeroArg(cls, "isAd")
+        mIsSoftAd = resolveZeroArg(cls, "isSoftAd")
+        mGetAwemeRawAd = resolveZeroArg(cls, "getAwemeRawAd")
+        mIsWithPromotionalMusic = resolveZeroArg(cls, "isWithPromotionalMusic")
+        mGetBrandContentAccounts = resolveZeroArg(cls, "getBrandContentAccounts")
+        mGetCommerceVideoAuthInfo = resolveZeroArg(cls, "getCommerceVideoAuthInfo")
+        mGetAnchorsExtras = resolveZeroArg(cls, "getAnchorsExtras")
+        mGetContentModel = resolveZeroArg(cls, "getContentModel")
+        mGetCardInsertInfo = resolveZeroArg(cls, "getCardInsertInfo")
+        mGetAuthor = resolveZeroArg(cls, "getAuthor")
     }
 
     fun isFiltered(item: Any?): Boolean {
@@ -40,7 +86,7 @@ internal object AwemeAdFilter {
         val matched = (hideAds && isAd(item)) ||
                 (hideShopCards && isShopCard(item)) ||
                 (hidePaidPartnerships && isPaidPartnership(item)) ||
-                (hidePromotedMusic && item.callMethodOrNull("isWithPromotionalMusic") == true)
+                (hidePromotedMusic && invokeOpt(mIsWithPromotionalMusic, item) == true)
         return matched && !SignedInUser.owns(item)
     }
 
@@ -50,32 +96,32 @@ internal object AwemeAdFilter {
     }
 
     private fun isAd(item: Any): Boolean =
-        item.callMethodOrNull("isAd") == true ||
-                item.callMethodOrNull("isSoftAd") == true ||
-                item.callMethodOrNull("getAwemeRawAd") != null
+        invokeOpt(mIsAd, item) == true ||
+                invokeOpt(mIsSoftAd, item) == true ||
+                invokeOpt(mGetAwemeRawAd, item) != null
 
     private fun isPaidPartnership(item: Any): Boolean {
-        val accounts = item.callMethodOrNull("getBrandContentAccounts") as? Collection<*>
+        val accounts = invokeOpt(mGetBrandContentAccounts, item) as? Collection<*>
         if (!accounts.isNullOrEmpty()) return true
 
-        item.callMethodOrNull("getCommerceVideoAuthInfo")?.let { commerce ->
-            if (commerce.callMethodOrNull("isBrandedContent") == true ||
-                commerce.callMethodOrNull("isBrandOrganicContent") == true ||
+        invokeOpt(mGetCommerceVideoAuthInfo, item)?.let { commerce ->
+            if (invokeCached(commerce, "isBrandedContent") == true ||
+                invokeCached(commerce, "isBrandOrganicContent") == true ||
                 commerce.nonZero("getBrandedContentType") ||
                 commerce.nonZero("getBrandOrganicType") ||
-                (commerce.callMethodOrNull("getEcSearchBoBcLabelText") as? String).isNullOrBlank().not()
+                !(invokeCached(commerce, "getEcSearchBoBcLabelText") as? String).isNullOrBlank()
             ) return true
         }
 
         return hasCommissionDisclosure(item) || hasLocalAllianceLabel(item)
     }
 
-    private fun Any.nonZero(getter: String) = (callMethodOrNull(getter) as? Number)?.toLong()?.let { it != 0L } == true
+    private fun Any.nonZero(getter: String) = (invokeCached(this, getter) as? Number)?.toLong()?.let { it != 0L } == true
 
     private const val COMMISSION_DISCLOSURE = "panel_top_disclosure_label"
 
     private fun hasCommissionDisclosure(item: Any): Boolean {
-        val extras = (item.callMethodOrNull("getAnchorsExtras") as? String)?.trim()
+        val extras = (invokeOpt(mGetAnchorsExtras, item) as? String)?.trim()
         if (extras.isNullOrEmpty() || !extras.contains("\"$COMMISSION_DISCLOSURE\"")) return false
         return runCatching {
             val label = JSONObject(extras).optJSONObject(COMMISSION_DISCLOSURE) ?: return false
@@ -84,19 +130,25 @@ internal object AwemeAdFilter {
     }
 
     private fun hasLocalAllianceLabel(item: Any): Boolean {
-        val business = item.callMethodOrNull("getContentModel")
-            ?.getObjectFieldOrNull("standardBusinessModel") ?: return false
-        val alliance = business.callMethodOrNull("getLocalAllianceInfo") ?: return false
-        return alliance.callMethodOrNull("showBottomLabel") == true
+        val contentModel = invokeOpt(mGetContentModel, item) ?: return false
+        val businessField = cachedField(contentModel.javaClass, "standardBusinessModel") ?: return false
+        val business = runCatching { businessField.get(contentModel) }.getOrNull() ?: return false
+        val alliance = invokeCached(business, "getLocalAllianceInfo") ?: return false
+        return invokeCached(alliance, "showBottomLabel") == true
     }
 
     private val SEARCH_AD_FIELDS = listOf("aiAdCard", "brandZoneCard", "preciseAd", "multiAdCard")
 
     fun isSearchAdCard(card: Any?): Boolean {
         if (!hideAds || card == null) return false
-        if (card.callMethodOrNull("isAdOrContainAd") == true) return true
-        if (SEARCH_AD_FIELDS.any { card.getObjectFieldOrNull(it) != null }) return true
-        return isAdItem(card.getObjectFieldOrNull("aweme"))
+        if (invokeCached(card, "isAdOrContainAd") == true) return true
+        for (name in SEARCH_AD_FIELDS) {
+            val f = cachedField(card.javaClass, name)
+            if (f != null && runCatching { f.get(card) }.getOrNull() != null) return true
+        }
+        val awemeField = cachedField(card.javaClass, "aweme")
+        val aweme = awemeField?.let { runCatching { it.get(card) }.getOrNull() }
+        return isAdItem(aweme)
     }
 
     private object SignedInUser {
@@ -106,13 +158,13 @@ internal object AwemeAdFilter {
         @Volatile private var readAt = 0L
         @Volatile private var unavailable = false
         private var serviceManager: Any? = null
-        private var getService: java.lang.reflect.Method? = null
+        private var getService: Method? = null
         private var accountClass: Class<*>? = null
 
         fun owns(item: Any): Boolean {
             val self = currentUid() ?: return false
-            val author = item.callMethodOrNull("getAuthor") ?: return false
-            return self == author.callMethodOrNull("getUid")
+            val author = invokeOpt(mGetAuthor, item) ?: return false
+            return self == invokeCached(author, "getUid")
         }
 
         private fun currentUid(): String? {
@@ -134,8 +186,8 @@ internal object AwemeAdFilter {
                     serviceManager = manager.getMethod("get").invoke(null)
                 }
                 val service = getService!!.invoke(serviceManager, accountClass) ?: return null
-                if (service.callMethodOrNull("isLogin") != true) return null
-                (service.callMethodOrNull("getCurUserId") as? String)?.takeIf { it.isNotEmpty() && it != "0" }
+                if (invokeCached(service, "isLogin") != true) return null
+                (invokeCached(service, "getCurUserId") as? String)?.takeIf { it.isNotEmpty() && it != "0" }
             } catch (_: ClassNotFoundException) {
                 unavailable = true
                 null
@@ -149,28 +201,42 @@ internal object AwemeAdFilter {
     }
 
     private fun isShopCard(item: Any): Boolean {
-        val cardInsertInfo = item.callMethodOrNull("getCardInsertInfo") ?: return false
-        val cardType = cardInsertInfo.callMethodOrNull("getCardType") as? Int ?: return false
+        val cardInsertInfo = invokeOpt(mGetCardInsertInfo, item) ?: return false
+        val cardType = invokeCached(cardInsertInfo, "getCardType") as? Int ?: return false
         return cardType in shopCardTypes
     }
 
     fun filteredCopyOrNull(list: List<*>?, unwrap: (Any?) -> Any? = { it }): ArrayList<Any?>? {
         if (!enabled || list.isNullOrEmpty()) return null
         return try {
-            if (list.none { isFiltered(unwrap(it)) }) null
-            else list.filterNotTo(ArrayList(list.size)) { isFiltered(unwrap(it)) }
+            var kept: ArrayList<Any?>? = null
+            for (i in list.indices) {
+                val element = list[i]
+                if (isFiltered(unwrap(element))) {
+                    if (kept == null) {
+                        kept = ArrayList<Any?>(list.size).apply {
+                            for (j in 0 until i) add(list[j])
+                        }
+                    }
+                } else {
+                    kept?.add(element)
+                }
+            }
+            kept
         } catch (_: ConcurrentModificationException) {
             null
         }
     }
 
     fun filterListField(owner: Any?, fieldName: String, unwrap: (Any?) -> Any? = { it }): Int {
-        val list = owner?.getObjectFieldOrNull(fieldName) as? List<*> ?: return 0
+        owner ?: return 0
+        val field = cachedField(owner.javaClass, fieldName) ?: return 0
+        val list = runCatching { field.get(owner) as? List<*> }.getOrNull() ?: return 0
         val kept = filteredCopyOrNull(list, unwrap) ?: return 0
         val removed = list.size - kept.size
         @Suppress("UNCHECKED_CAST")
         val edited = runCatching { (list as MutableList<Any?>).run { clear(); addAll(kept) } }.isSuccess
-        if (!edited) runCatching { owner.setObjectField(fieldName, kept) }
+        if (!edited) runCatching { field.set(owner, kept) }
         return removed
     }
 
@@ -183,7 +249,7 @@ internal object AwemeAdFilter {
         val field = awemeFields.getOrPut(element.javaClass) {
             element.javaClass.findFieldOrNull("aweme")?.takeIf { awemeClass.isAssignableFrom(it.type) } ?: NO_FIELD
         }
-        return if (field is Field) field.get(element) else element.callMethodOrNull("getAweme")
+        return if (field is Field) field.get(element) else invokeCached(element, "getAweme")
     }
 
     private val singleListFields = ConcurrentHashMap<Class<*>, Any>()

@@ -112,7 +112,7 @@ private object CallRecorder {
                 if (args != null && args.size >= 2 && args[0] is Long && args[1] is Long) {
                     val configHandle = args[1] as Long
                     val peerHandle = args[0] as Long
-                    CONFIG_PARTNERS[configHandle]?.takeIf { it.isNotEmpty() }?.let {
+                    CONFIG_PARTNERS.remove(configHandle)?.takeIf { it.isNotEmpty() }?.let {
                         PEER_PARTNERS[peerHandle] = it
                     }
                     val session = SESSIONS_BY_PEER.getOrPut(peerHandle) {
@@ -361,11 +361,19 @@ private object CallRecorder {
     }
 
     private fun stopForPeer(peerHandle: Long, trigger: String) {
-        val session = SESSIONS_BY_PEER[peerHandle] ?: return
+        val isDelete = trigger.endsWith("zrtc_peer_delete")
+        val session = SESSIONS_BY_PEER[peerHandle]
+        if (session == null) {
+            if (isDelete) PEER_PARTNERS.remove(peerHandle)
+            return
+        }
         synchronized(session) {
-            if (trigger.endsWith("zrtc_peer_delete")) session.deleted = true
+            if (isDelete) session.deleted = true
             stop(session, trigger)
-            if (session.deleted) SESSIONS_BY_PEER.remove(peerHandle, session)
+            if (session.deleted) {
+                SESSIONS_BY_PEER.remove(peerHandle, session)
+                PEER_PARTNERS.remove(peerHandle)
+            }
         }
     }
 

@@ -642,8 +642,8 @@ class MethodCallFilter internal constructor(
         }
 
         val parametersLocal = parameters
-        if (parametersLocal != null && !parametersMatch(
-                reference.paramTypes.map { it.descriptor },
+        if (parametersLocal != null && !parametersMatchClassData(
+                reference.paramTypes,
                 parametersLocal,
                 parameterTypeComparison
             )

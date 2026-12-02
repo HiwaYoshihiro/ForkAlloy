@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -172,14 +173,23 @@ fun rememberGlasmioHeaderCollapse(
     enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
     exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
     animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
-): Float = rememberBreakpointCollapse(
+): Float = rememberGlasmioHeaderCollapseState(state, enterBreakpoint, exitBreakpoint, animationSpec).value
+
+/** Grid counterpart of [rememberGlasmioHeaderCollapseState]. */
+@Composable
+fun rememberGlasmioHeaderCollapseState(
+    state: LazyGridState,
+    enterBreakpoint: Dp = GlasmioHeaderCollapseDefaults.EnterBreakpoint,
+    exitBreakpoint: Dp = GlasmioHeaderCollapseDefaults.ExitBreakpoint,
+    animationSpec: AnimationSpec<Float> = GlasmioHeaderCollapseDefaults.Spring,
+): State<Float> = rememberBreakpointCollapse(
     stateKey = state,
     firstVisibleItemIndex = { state.firstVisibleItemIndex },
     firstVisibleItemScrollOffset = { state.firstVisibleItemScrollOffset },
     enterBreakpoint = enterBreakpoint,
     exitBreakpoint = exitBreakpoint,
     animationSpec = animationSpec,
-).value
+)
 
 @Composable
 private fun rememberBreakpointCollapse(
@@ -318,8 +328,9 @@ fun GlasmioPinnedListPage(
                                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                         val blurPx = 6.dp.toPx() * collapse
-                                        clip = blurPx >= 0.5f
-                                        renderEffect = if (blurPx >= 0.5f) {
+                                        val shouldBlur = alpha > 0.001f && blurPx >= 0.5f
+                                        clip = shouldBlur
+                                        renderEffect = if (shouldBlur) {
                                             createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size)
                                         } else null
                                     }
@@ -387,7 +398,8 @@ fun GlasmioPinnedPage(
         end = IosPageHorizontalPadding,
         bottom = bottomPadding + 24.dp,
     )
-    val resolvedEdgeProvider = topBarBlurProgressProvider ?: { topBarBlurProgress }
+    val currentEdgeProgress = rememberUpdatedState(topBarBlurProgress)
+    val resolvedEdgeProvider = topBarBlurProgressProvider ?: remember { { currentEdgeProgress.value } }
 
     CompositionLocalProvider(LocalContentColor provides colors.content) {
         Box(modifier.fillMaxSize()) {

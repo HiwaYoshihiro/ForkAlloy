@@ -3,7 +3,6 @@ package io.github.nexalloy.revanced.instagram.time
 import android.content.Context
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
-import io.github.nexalloy.revanced.shared.hook.ScopedFrameworkHook
 
 private val NO_ITEM = Any()
 
@@ -29,23 +28,30 @@ val ShowStoryTime = patch(
                 param.setObjectExtra("na_outer", current.get())
                 current.set(item?.let { ctx to it } ?: (ctx to NO_ITEM))
             }
-            after { param -> current.set(param.getObjectExtra("na_outer") as? Pair<Context, Any>) }
+            after { param ->
+                @Suppress("UNCHECKED_CAST")
+                val outer = param.getObjectExtra("na_outer") as? Pair<Context, Any>
+                if (outer == null) current.remove() else current.set(outer)
+            }
         }
     }
 
-    ScopedFrameworkHook(posted, after = { param ->
-        val item = param.thisObject ?: return@ScopedFrameworkHook
-        val ctx = current.get()?.first ?: app
-        if (current.get()?.second !== item) current.set(ctx to item)
-    }).also { hook -> builders.forEach { hook.installOn(it) } }
+    posted.hookMethod {
+        after { param ->
+            val active = current.get() ?: return@after
+            val item = param.thisObject ?: return@after
+            if (active.second !== item) current.set(active.first to item)
+        }
+    }
 
     formatters.forEach { f ->
-        val hook = ScopedFrameworkHook(f, after = { param ->
-            val (ctx, item) = current.get() ?: return@ScopedFrameworkHook
-            if (item === NO_ITEM || param.result !is String) return@ScopedFrameworkHook
-            val seconds = posted.invoke(item) as Long + offset.getLong(null) / 1000
-            if (seconds > 0) param.result = TimeFormat.exact(ctx, seconds * 1000)
-        })
-        builders.forEach { hook.installOn(it) }
+        f.hookMethod {
+            after { param ->
+                val (ctx, item) = current.get() ?: return@after
+                if (item === NO_ITEM || param.result !is String) return@after
+                val seconds = posted.invoke(item) as Long + offset.getLong(null) / 1000
+                if (seconds > 0) param.result = TimeFormat.exact(ctx, seconds * 1000)
+            }
+        }
     }
 }

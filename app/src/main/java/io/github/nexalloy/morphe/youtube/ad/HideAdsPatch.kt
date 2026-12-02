@@ -82,11 +82,16 @@ val HideAds = patch(
     // TODO: Hide end screen store banner
 
     // Hide get premium
+    val setMeasuredDimension = View::class.java.getDeclaredMethod(
+        "setMeasuredDimension",
+        Int::class.javaPrimitiveType,
+        Int::class.javaPrimitiveType,
+    ).apply { isAccessible = true }
     GetPremiumViewFingerprint.hookMethod {
         after {
             if (AdsFilter.hideGetPremiumView()) {
-                val view = it.thisObject as View
-                XposedHelpers.callMethod(view, "setMeasuredDimension", 0, 0)
+                val view = it.thisObject as? View ?: return@after
+                setMeasuredDimension.invoke(view, 0, 0)
             }
         }
     }
@@ -119,8 +124,9 @@ val HideAds = patch(
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if ((param.args[0] as Int) == adAttributionId) {
+                        val view = param.result as? View ?: return
                         Logger.printDebug { "Hide Ad Attribution View" }
-                        AdsFilter.hideAdAttributionView(param.result as View)
+                        AdsFilter.hideAdAttributionView(view)
                     }
                 }
             })

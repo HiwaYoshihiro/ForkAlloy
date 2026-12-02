@@ -611,7 +611,7 @@ extern "C" void liquid_menu_contact_field_build(const float *edges, int edgeFloa
         rgba[output] = reach * reach;
         rgba[output + 1] = 0.0f;
         rgba[output + 2] = 0.0f;
-        rgba[output + 3] = -1.0f;
+        rgba[output + 3] = 1.0f;
     }
     for (int edge = 0; edge < edgeFloatCount; edge += 6) {
         const float ax = edges[edge], ay = edges[edge + 1];
@@ -725,6 +725,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_io_github_neoruaa_glasmio_glass_Liqui
     float g[14], w[17];
     env->GetFloatArrayRegion(geometry, 0, 14, g);
     env->GetFloatArrayRegion(weights, 0, radius + 1, w);
+    // Pre-size scratch buffers before entering JNI critical region to avoid heap allocations while GC is pinned.
+    const int paddedWidth = width + 2 * radius, paddedHeight = height + 2 * radius;
+    const size_t rawSize = static_cast<size_t>(paddedWidth) * paddedHeight * 3;
+    const size_t horizontalSize = static_cast<size_t>(width) * paddedHeight * 3;
+    if (scratch.raw.size() < rawSize) scratch.raw.resize(rawSize);
+    if (scratch.horizontal.size() < horizontalSize) scratch.horizontal.resize(horizontalSize);
     auto *rgba = static_cast<float *>(env->GetPrimitiveArrayCritical(output, nullptr));
     if (!rgba)
         return JNI_FALSE;
@@ -748,12 +754,17 @@ extern "C" JNIEXPORT jboolean JNICALL Java_io_github_neoruaa_glasmio_glass_Liqui
     env->ReleasePrimitiveArrayCritical(source, rgba, JNI_ABORT);
     return JNI_TRUE;
 }
+namespace {
+void releaseNavigationUnionScratch();
+}
+
 extern "C" JNIEXPORT void JNICALL Java_io_github_neoruaa_glasmio_glass_LiquidMenuNativeField_releaseNative(JNIEnv *,
                                                                                                  jobject) {
     std::vector<float>().swap(scratch.raw);
     std::vector<float>().swap(scratch.horizontal);
     std::vector<float>().swap(scratch.contactEdges);
     std::vector<float>().swap(scratch.contactColumns);
+    releaseNavigationUnionScratch();
 }
 
 namespace {
@@ -1032,10 +1043,77 @@ private:
     }
 };
 
+struct NavigationUnionScratch {
+    struct RootRequest {
+        float x, outer, hint, center;  // center: decision query prediction, NaN for an exact root
+        bool single, interior, decidable, decisionInterior;
+    };
+    struct Segment {
+        float x0, y0, x1, y1;
+        int depth;
+        bool leaf;
+    };
+    std::vector<float> contours;
+    std::vector<RootRequest> requests;
+    std::vector<float> roots;
+    std::vector<char> decided;
+    std::vector<Segment> segments[2], refined;
+    std::vector<int> pending, stage, survivors;
+    std::vector<float> mids;
+    std::vector<char> refine, exactMid;
+    std::vector<float> stops, distinct, stopRoots;
+
+    void reset() {
+        contours.clear();
+        requests.clear();
+        roots.clear();
+        decided.clear();
+        segments[0].clear();
+        segments[1].clear();
+        refined.clear();
+        pending.clear();
+        stage.clear();
+        survivors.clear();
+        mids.clear();
+        refine.clear();
+        exactMid.clear();
+        stops.clear();
+        distinct.clear();
+        stopRoots.clear();
+    }
+
+    void release() {
+        std::vector<float>().swap(contours);
+        std::vector<RootRequest>().swap(requests);
+        std::vector<float>().swap(roots);
+        std::vector<char>().swap(decided);
+        std::vector<Segment>().swap(segments[0]);
+        std::vector<Segment>().swap(segments[1]);
+        std::vector<Segment>().swap(refined);
+        std::vector<int>().swap(pending);
+        std::vector<int>().swap(stage);
+        std::vector<int>().swap(survivors);
+        std::vector<float>().swap(mids);
+        std::vector<char>().swap(refine);
+        std::vector<char>().swap(exactMid);
+        std::vector<float>().swap(stops);
+        std::vector<float>().swap(distinct);
+        std::vector<float>().swap(stopRoots);
+    }
+};
+
+thread_local NavigationUnionScratch navUnionScratch;
+
+void releaseNavigationUnionScratch() {
+    navUnionScratch.release();
+}
+
 struct NavigationUnionPath {
+    using RootRequest = NavigationUnionScratch::RootRequest;
+    using Segment = NavigationUnionScratch::Segment;
     // Closed contours, each written as [n, x0, y0, ..., x(n-1), y(n-1)]: moveTo the first point,
     // lineTo the others, then close. Kotlin replays them into the Path.
-    std::vector<float> contours;
+    std::vector<float> &contours;
     RoundedField a, b;
 #if defined(__aarch64__)
     FieldLanes<float32x2_t> fields;
@@ -1053,31 +1131,29 @@ struct NavigationUnionPath {
     // proven to cross once for decisions (see tailInside).
     bool nearlyCoaxial;
 
-    // One contour root on a vertical ray: y on column x between [outer] and centerY.
-    struct RootRequest {
-        float x, outer, hint, center;  // center: decision query prediction, NaN for an exact root
-        bool single, interior, decidable, decisionInterior;
-    };
-    struct Segment {
-        float x0, y0, x1, y1;
-        int depth;
-        bool leaf;
-    };
-    std::vector<RootRequest> requests;
-    std::vector<float> roots;
+    std::vector<RootRequest> &requests;
+    std::vector<float> &roots;
     // decided[i]: request i was a decision query that proved |root - prediction| <= kRefineTolerance.
-    std::vector<char> decided;
-    std::vector<Segment> segments[2], refined;
-    std::vector<int> pending, stage, survivors;
-    std::vector<float> mids;
-    std::vector<char> refine, exactMid;
+    std::vector<char> &decided;
+    std::vector<Segment> (&segments)[2];
+    std::vector<Segment> &refined;
+    std::vector<int> &pending, &stage, &survivors;
+    std::vector<float> &mids;
+    std::vector<char> &refine, &exactMid;
+    std::vector<float> &stops, &distinct, &stopRoots;
 
-    explicit NavigationUnionPath(const float *geometry)
-        : a(geometry, true), b(geometry + 6, true),
+    explicit NavigationUnionPath(const float *geometry, NavigationUnionScratch &buf = navUnionScratch)
+        : contours(buf.contours), a(geometry, true), b(geometry + 6, true),
 #if defined(__aarch64__)
           fields(fieldPair(a, b)), fieldA(fieldBroadcast(a)), fieldB(fieldBroadcast(b)),
 #endif
-          hasSecond(geometry[13] != 0.0f), smoothness(geometry[12]), ag(geometry), bg(geometry + 6) {
+          hasSecond(geometry[13] != 0.0f), smoothness(geometry[12]), ag(geometry), bg(geometry + 6),
+          requests(buf.requests), roots(buf.roots), decided(buf.decided),
+          segments(buf.segments), refined(buf.refined),
+          pending(buf.pending), stage(buf.stage), survivors(buf.survivors),
+          mids(buf.mids), refine(buf.refine), exactMid(buf.exactMid),
+          stops(buf.stops), distinct(buf.distinct), stopRoots(buf.stopRoots) {
+        buf.reset();
         left = hasSecond ? std::min(ag[0], bg[0]) : ag[0];
         top = hasSecond ? std::min(ag[1], bg[1]) : ag[1];
         right = hasSecond ? std::max(ag[2], bg[2]) : ag[2];
@@ -1380,8 +1456,10 @@ struct NavigationUnionPath {
     }
 
     void append(float appendLeft, float appendRight) {
-        std::vector<float> stops = {appendLeft, appendRight};
-        auto addElement = [&stops](const float *g) {
+        stops.clear();
+        stops.push_back(appendLeft);
+        stops.push_back(appendRight);
+        auto addElement = [this](const float *g) {
             const float cx = (g[0] + g[2]) / 2.0f;
             stops.push_back(cx);
             stops.push_back(g[0] + g[4]);
@@ -1397,7 +1475,7 @@ struct NavigationUnionPath {
         stops.erase(std::remove_if(stops.begin(), stops.end(), [appendLeft, appendRight](float value) {
             return value < appendLeft || value > appendRight;
         }), stops.end());
-        std::vector<float> distinct;
+        distinct.clear();
         for (float value : stops) {
             bool exists = false;
             for (float previous : distinct) {
@@ -1418,7 +1496,7 @@ struct NavigationUnionPath {
         request(appendLeft, top, std::numeric_limits<float>::quiet_NaN());
         request(appendRight, bottom, std::numeric_limits<float>::quiet_NaN());
         solveRequests();
-        const std::vector<float> stopRoots(roots.begin(), roots.end());
+        stopRoots.assign(roots.begin(), roots.end());
         auto stopRoot = [&](int pass, int i) { return stopRoots[pass * n + i]; };
         const float startY = stopRoots[2 * n], endY = stopRoots[2 * n + 1];
 

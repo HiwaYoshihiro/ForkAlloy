@@ -20,14 +20,17 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import android.widget.LinearLayout
 import io.github.nexalloy.R
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.I18n
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 val SavedOnProfile = patch(
     name = "Saved on your profile",
@@ -40,7 +43,7 @@ val SavedOnProfile = patch(
         override fun onActivityPaused(activity: Activity) {}
         override fun onActivityStopped(activity: Activity) {}
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
-        override fun onActivityDestroyed(activity: Activity) {}
+        override fun onActivityDestroyed(activity: Activity) = SavedTab.unwatch(activity)
     })
 }
 
@@ -54,31 +57,58 @@ private object SavedTab {
     private const val POLL_MS = 50L
     private const val NODE_LIMIT = 600
 
-    private val watched = WeakHashMap<Activity, Boolean>()
+    private class WatchHandle(
+        val decorRef: WeakReference<View>,
+        val listener: ViewTreeObserver.OnGlobalLayoutListener,
+    )
+
+    private val watched = WeakHashMap<Activity, WatchHandle>()
     private val rows = WeakHashMap<ViewGroup, Row>()
+    private val idCache = ConcurrentHashMap<String, Int>()
 
     fun watch(activity: Activity) {
-        synchronized(watched) { if (watched.put(activity, true) != null) return }
+        synchronized(watched) { if (watched.containsKey(activity)) return }
         val decor = activity.window?.decorView ?: return
+        val activityRef = WeakReference(activity)
+        val decorRef = WeakReference(decor)
         var last = 0L
         var pending = false
-        decor.viewTreeObserver.addOnGlobalLayoutListener {
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            val act = activityRef.get() ?: return@OnGlobalLayoutListener
+            if (act.isFinishing || act.isDestroyed) return@OnGlobalLayoutListener
             val now = SystemClock.uptimeMillis()
             if (now - last < LOOK_EVERY_MS) {
                 if (!pending) {
                     pending = true
-                    decor.postDelayed({ pending = false; last = SystemClock.uptimeMillis(); look(activity) }, LOOK_EVERY_MS)
+                    decorRef.get()?.postDelayed({
+                        pending = false
+                        last = SystemClock.uptimeMillis()
+                        activityRef.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.let(::look)
+                    }, LOOK_EVERY_MS)
                 }
-                return@addOnGlobalLayoutListener
+                return@OnGlobalLayoutListener
             }
             last = now
-            look(activity)
+            look(act)
         }
+        synchronized(watched) {
+            if (watched.containsKey(activity)) return
+            watched[activity] = WatchHandle(decorRef, listener)
+        }
+        decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+    }
+
+    fun unwatch(activity: Activity) {
+        val handle = synchronized(watched) { watched.remove(activity) } ?: return
+        val vto = handle.decorRef.get()?.viewTreeObserver ?: return
+        if (vto.isAlive) runCatching { vto.removeOnGlobalLayoutListener(handle.listener) }
     }
 
     @SuppressLint("DiscouragedApi")
     private fun find(root: View, name: String): View? {
-        val id = root.resources.getIdentifier(name, "id", root.context.packageName)
+        val id = idCache.getOrPut(name) {
+            root.resources.getIdentifier(name, "id", root.context.packageName)
+        }
         return if (id == 0) null else root.findViewById(id)
     }
 
@@ -91,7 +121,9 @@ private object SavedTab {
         row.keep()
     }
 
-    private class Row(private val activity: Activity, private val tabs: ViewGroup) : View.OnTouchListener {
+    private class Row(activity: Activity, tabs: ViewGroup) : View.OnTouchListener {
+        private val activityRef = WeakReference(activity)
+        private val tabsRef = WeakReference(tabs)
         private val icon = Icon(activity)
         private var down = false
 
@@ -100,13 +132,14 @@ private object SavedTab {
             tabs.setOnTouchListener(this)
         }
 
-        private fun slot(): Int {
+        private fun slot(tabs: ViewGroup): Int {
             val own = (tabs.getChildAt(0) as? ViewGroup)?.childCount ?: 3
             return tabs.width / (own.coerceAtLeast(1) + 1)
         }
 
         fun keep() {
-            val slot = slot()
+            val tabs = tabsRef.get() ?: return
+            val slot = slot(tabs)
             (tabs.getChildAt(0) as? LinearLayout)?.let { group ->
                 var changed = false
                 for (i in 0 until group.childCount) {
@@ -125,18 +158,19 @@ private object SavedTab {
             icon.setBounds(tabs.width - slot, 0, tabs.width, tabs.height)
         }
 
-        private fun inBookmark(e: MotionEvent) = e.x >= tabs.width - slot() && e.x <= tabs.width
+        private fun inBookmark(tabs: ViewGroup, e: MotionEvent) = e.x >= tabs.width - slot(tabs) && e.x <= tabs.width
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(view: View, e: MotionEvent): Boolean = runCatching {
+            val tabs = tabsRef.get() ?: return false
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> inBookmark(e).also { down = it }
+                MotionEvent.ACTION_DOWN -> inBookmark(tabs, e).also { down = it }
                 MotionEvent.ACTION_UP -> {
-                    val tapped = down && inBookmark(e)
+                    val tapped = down && inBookmark(tabs, e)
                     down = false
                     if (tapped) {
                         view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        open(activity)
+                        activityRef.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.let(::open)
                     }
                     tapped
                 }

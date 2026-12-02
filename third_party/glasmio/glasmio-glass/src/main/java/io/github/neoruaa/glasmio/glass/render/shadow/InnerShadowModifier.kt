@@ -39,7 +39,9 @@ internal data class InnerShadowElement(
     override fun create() = InnerShadowNode(shapeProvider, shadow)
 
     override fun update(node: InnerShadowNode) {
-        node.shapeProvider = shapeProvider
+        if (node.shapeProvider != shapeProvider) {
+            node.shapeProvider = shapeProvider
+        }
         node.shadow = shadow
         node.invalidateDraw()
     }

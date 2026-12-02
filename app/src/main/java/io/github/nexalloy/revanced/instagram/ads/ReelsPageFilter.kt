@@ -39,6 +39,7 @@ private val PICKED_BY_INSTAGRAM = setOf(
 
 private val NONE = Any()
 private val mediaFields = ConcurrentHashMap<Class<*>, Any>()
+private val callbackStringFields = ConcurrentHashMap<Class<*>, List<Field>>()
 
 private fun mediaOf(item: Any): Any? {
     val field = mediaFields.getOrPut(item.javaClass) {
@@ -50,28 +51,52 @@ private fun mediaOf(item: Any): Any? {
 }
 
 private fun moduleOf(callback: Any): String? {
-    var type: Class<*>? = callback.javaClass
-    while (type != null && type != Any::class.java) {
-        for (f in type.declaredFields) {
-            if (f.type != String::class.java || Modifier.isStatic(f.modifiers)) continue
-            val value = runCatching { f.isAccessible = true; f.get(callback) as? String }.getOrNull()
-            if (value?.startsWith("clips_viewer_") == true) return value
+    val fields = callbackStringFields.getOrPut(callback.javaClass) {
+        val out = ArrayList<Field>()
+        var type: Class<*>? = callback.javaClass
+        while (type != null && type != Any::class.java) {
+            for (f in type.declaredFields) {
+                if (f.type != String::class.java || Modifier.isStatic(f.modifiers)) continue
+                if (runCatching { f.isAccessible = true }.isSuccess) out += f
+            }
+            type = type.superclass
         }
-        type = type.superclass
+        out
+    }
+    for (f in fields) {
+        val value = runCatching { f.get(callback) as? String }.getOrNull()
+        if (value?.startsWith("clips_viewer_") == true) return value
     }
     return null
 }
 
 private fun filter(items: List<*>): List<*>? {
     var reels = 0
-    val kept = items.filter { item ->
-        val media = item?.let(::mediaOf) ?: return@filter true
+    var keptReels = 0
+    var kept: ArrayList<Any?>? = null
+    for (i in items.indices) {
+        val item = items[i]
+        val media = item?.let(::mediaOf)
+        if (media == null) {
+            kept?.add(item)
+            continue
+        }
         reels++
-        rules.none { (_, rule) -> runCatching { rule.hides(media) }.getOrDefault(false) }
+        val hidden = rules.any { (_, rule) -> runCatching { rule.hides(media) }.getOrDefault(false) }
+        if (hidden) {
+            if (kept == null) {
+                kept = ArrayList<Any?>(items.size).apply {
+                    for (j in 0 until i) add(items[j])
+                }
+            }
+        } else {
+            keptReels++
+            kept?.add(item)
+        }
     }
-    if (kept.size == items.size) return null
-    if (kept.none { it?.let(::mediaOf) != null } && reels > 0) return null
-    return ArrayList(kept)
+    if (kept == null) return null
+    if (keptReels == 0 && reels > 0) return null
+    return kept
 }
 
 internal val ReelsPageFilterHook = patch(name = "<ReelsPageFilterHook>") {

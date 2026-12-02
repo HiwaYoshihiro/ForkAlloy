@@ -293,8 +293,9 @@ fun GlasmioTopBar(
                                 scaleY = scale
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     val blurPx = 8.dp.toPx() * (1f - progress)
-                                    clip = blurPx >= 0.5f
-                                    renderEffect = if (blurPx >= 0.5f) {
+                                    val shouldBlur = alpha > 0.001f && blurPx >= 0.5f
+                                    clip = shouldBlur
+                                    renderEffect = if (shouldBlur) {
                                         createAnimatedBlurComposeRenderEffect(blurPx, Shader.TileMode.CLAMP, size)
                                     } else null
                                 }

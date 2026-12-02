@@ -2,9 +2,13 @@ package io.github.nexalloy.morphe.twitter.link.unshorten
 
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import io.github.nexalloy.morphe.twitter.utils.Constants
-import java.util.concurrent.ConcurrentHashMap
 
-private val expansions = ConcurrentHashMap<String, String>()
+internal const val MAX_EXPANSION_ENTRIES = 2048
+
+private val expansions = object : LinkedHashMap<String, String>(256, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+        size > MAX_EXPANSION_ENTRIES
+}
 
 private fun cacheKey(url: String): String =
     url.removePrefix("https://")
@@ -14,28 +18,43 @@ private fun cacheKey(url: String): String =
         .trimEnd('/')
         .lowercase()
 
+private fun isShortLinkKey(key: String): Boolean =
+    key == Constants.SHORT_LINK_HOST || key.startsWith("${Constants.SHORT_LINK_HOST}/")
+
 internal fun isShortLink(url: String?): Boolean {
     if (url.isNullOrEmpty()) return false
-    val key = cacheKey(url)
-    return key == Constants.SHORT_LINK_HOST || key.startsWith("${Constants.SHORT_LINK_HOST}/")
+    return isShortLinkKey(cacheKey(url))
 }
 
 internal fun rememberExpansion(shortUrl: String?, expanded: String?) {
     if (shortUrl.isNullOrEmpty() || expanded.isNullOrEmpty()) return
     if (shortUrl == expanded) return
-    if (!isShortLink(shortUrl)) return
-    expansions[cacheKey(shortUrl)] = expanded
+    val key = cacheKey(shortUrl)
+    if (!isShortLinkKey(key)) return
+    synchronized(expansions) {
+        expansions[key] = expanded
+    }
 }
 
 internal fun expandShortLinkOrNull(url: String?): String? {
     if (url.isNullOrEmpty()) return null
-    return expansions[cacheKey(url)]
+    val key = cacheKey(url)
+    return synchronized(expansions) { expansions[key] }
 }
 
-internal fun withScheme(url: String): String {
-    val lower = url.lowercase()
-    return if (lower.startsWith("https://") || lower.startsWith("http://")) url else "https://$url"
+internal fun clearExpansionsForTest() {
+    synchronized(expansions) { expansions.clear() }
 }
+
+internal fun expansionCacheSizeForTest(): Int =
+    synchronized(expansions) { expansions.size }
+
+internal fun withScheme(url: String): String =
+    if (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) {
+        url
+    } else {
+        "https://$url"
+    }
 
 internal fun unshortenArgs(
     param: MethodHookParam,
@@ -54,8 +73,10 @@ internal fun unshortenArgs(
 
 internal fun unshortenArgAt(param: MethodHookParam, index: Int) {
     val url = param.args.getOrNull(index) as? String ?: return
-    if (!isShortLink(url)) return
+    val key = cacheKey(url)
+    if (!isShortLinkKey(key)) return
 
-    val target = withScheme(expandShortLinkOrNull(url) ?: return)
+    val expanded = synchronized(expansions) { expansions[key] } ?: return
+    val target = withScheme(expanded)
     if (target != url) param.args[index] = target
 }

@@ -104,6 +104,10 @@ internal fun sharedLithoFilterPatch(
 
     ComponentCreateFingerprint.hookMethod {
         val emptyComponentClazz = ::emptyComponentClass.clazz
+        val emptyComponentCtor = runCatching {
+            emptyComponentClazz.getDeclaredConstructor().apply { isAccessible = true }
+        }.getOrNull()
+        val emptyBytes = ByteArray(0)
         val protoBufferEncodeMethod = ProtobufBufferEncodeFingerprint.method
         val protoBufferEncodeClass = ProtobufBufferEncodeFingerprint.declaredClass
         val accessibilityIdMethod = ::AccessibilityIdMethod.method
@@ -114,7 +118,7 @@ internal fun sharedLithoFilterPatch(
             // Verify it's the expected subclass just in case.
             val buffer = if (protoBufferEncodeClass.isInstance(bufferParent)) {
                 protoBufferEncodeMethod(bufferParent) as ByteArray?
-            } else byteArrayOf()
+            } else emptyBytes
             val buttonViewModel = buttonViewModelThreadLocal.get()
             buttonViewModelThreadLocal.remove()
             val accessibilityId = buttonViewModel?.let { accessibilityIdMethod(it) as String? }
@@ -127,7 +131,7 @@ internal fun sharedLithoFilterPatch(
                     accessibilityText
                 )
             ) {
-                param.result = emptyComponentClazz.new()
+                param.result = emptyComponentCtor?.newInstance() ?: emptyComponentClazz.new()
             }
         }
     }

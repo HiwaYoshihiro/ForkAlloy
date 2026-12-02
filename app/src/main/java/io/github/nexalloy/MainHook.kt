@@ -9,6 +9,7 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.nexalloy.common.UpdateChecker
+import io.github.nexalloy.morphe.CachingResourceFinder
 import io.github.nexalloy.morphe.ResourceFinder
 import io.github.nexalloy.morphe.resourceMappings
 
@@ -39,12 +40,8 @@ class MainHook : XposedModule() {
                 return@inContext
             }
 
-            resourceMappings = object : ResourceFinder {
-                override operator fun get(type: String, name: String): Int {
-                    val id = app.resources.getIdentifier(name, type, param.packageName)
-                    if (id == 0) throw Exception("Could not find resource type: $type name: $name")
-                    return id
-                }
+            resourceMappings = CachingResourceFinder { type, name ->
+                app.resources.getIdentifier(name, type, param.packageName)
             }
 
             val patches = patchesByPackage[param.packageName] ?: return@inContext
