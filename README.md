@@ -5,7 +5,7 @@ privacy-hostile behaviour. Nothing is re-signed or repackaged: the module attach
 app's process and rewrites behaviour in memory, so the host app keeps working, keeps updating and
 keeps its own signature.
 
-208 patches across 18 apps. The deepest sets are Instagram (42), YouTube (31), TikTok (28), Zalo
+230 patches across 19 apps. The deepest sets are Instagram (42), YouTube (31), TikTok (28), Zalo
 (27), Facebook (24) and Messenger (14) — including things most modules do not ship: Zalo call
 recording and ghost mode, Instagram ghost mode, TikTok ghost mode, and download buttons that know
 about DASH, JXL and carousels.
@@ -13,7 +13,7 @@ about DASH, JXL and carousels.
 - **Package** `io.github.hiwayoshihiro.forkalloy`
 - **Min Android** 12 (API 31) — the settings app needs it
 - **Target / compile** API 37
-- **Framework** LSPosed / libxposed, module API 101
+- **Framework** LSPosed / libxposed, module API 102
 - **Build** JDK 21, Android SDK Platform 37, NDK 27.2 + CMake 3.22.1
 - **License** GPL-3.0 (the vendored Glasmio copy keeps its own Apache-2.0)
 
@@ -49,33 +49,51 @@ disable the old one first, then re-select your patches; toggles do not carry acr
 
 ## The settings app
 
-ForkAlloy does not ship a settings list. It ships a full iOS 27 Liquid Glass application, built on a
-vendored copy of [Glasmio](https://github.com/NEORUAA/Glasmio): a shared backdrop is recorded from
-the rendered page, then bent through real-time shader refraction, so the bar, cards and sheets behave
-like physical glass instead of drawing a translucent rectangle.
+ForkAlloy does not ship a settings list, and it no longer ships one look. There are two whole UI
+stacks, switchable at runtime in **Module → UI style**:
 
-- **Four tabs plus search** — Apps, Materials, Module, About, and a floating Search orb that can
-  detach into its own glass button.
-- **Apps** — segmented All / Installed filter, list or 2–3 column grid, real launcher icons, installed
+- **Miuix** (default) — HyperOS / Aster & KernelSU aesthetic on
+  [Miuix](https://github.com/compose-miuix-ui/miuix), bundled with HarmonyOS Sans. Two home layouts:
+  *Aster Panorama* (left vertical clock and dock rail under a full-bleed hero card) and
+  *KernelSU Classic* (status dashboard plus bottom navigation). No shader work, so it holds a full
+  120 Hz frame on the reference device.
+- **Liquid Glass** — the iOS 27 recreation built on a vendored copy of
+  [Glasmio](https://github.com/NEORUAA/Glasmio). A shared backdrop is recorded from the rendered
+  page and bent through real-time shader refraction, so the bar, cards and sheets behave like
+  physical glass instead of drawing a translucent rectangle. Costs GPU time; see the note below.
+
+Both share the same patch list, the same remote store and the same search.
+
+What is true for either style:
+
+- **Apps** — segmented All / Installed filter, list or grid, real launcher icons, installed
   version, patch count per app, pull to refresh.
-- **App page** — pinned glass header, collapsing large title with progressive blur, an All / On / Off
-  filter, and a patch menu built as a Liquid Menu. Each patch is a switch with its description. The
-  App Details sheet reports the package, installed version, enabled count, dex loader and LSPosed
-  connection, and links straight to the system app-info screen.
-- **Materials** — Standard, Regular Glass and Clear Glass applied live across the app, an Adaptive
-  Glass playground you drag through light and shade, and samples of the four navigation materials.
-- **Module** — theme, surface material, Adaptive Glass, Separate Search Button, HDR Effects, Reduce
-  Transparency, hide the launcher icon, update check.
+- **App page** — pinned header with a collapsing large title, an All / On / Off filter, and a patch
+  menu. Each patch is a switch with its description. The App Details sheet reports the package,
+  installed version, enabled count, dex loader and LSPosed connection, and links straight to the
+  system app-info screen. The same screen is reachable as a standalone activity for deep links.
+- **Materials** — Liquid Glass only: Standard, Regular Glass and Clear Glass applied live across the
+  app, an Adaptive Glass playground you drag through light and shade, and samples of the four
+  navigation materials.
+- **Module** — UI style, home layout, font, accent, theme, surface material, performance mode
+  (Auto / Quality / Lite), Adaptive Glass, Separate Search Button, HDR Effects, Reduce Transparency,
+  hide the launcher icon, update check.
 - **Search** — matches app names, package names, patch names and patch descriptions, then jumps into
   the app page with the matching patch highlighted.
-- **Navigation** — iOS push/pop with interactive edge-swipe back, morphing header buttons, bottom
-  sheets, and the Liquid Glass tab bar with its lifted lens.
+- **Navigation** — iOS push/pop with interactive edge-swipe back under Liquid Glass, morphing header
+  buttons, bottom sheets and the Liquid Glass tab bar with its lifted lens.
 
-Glass is GPU work: every glass surface samples a recorded backdrop through a refraction shader. The
-default **Standard** surface keeps the canvas flat and only uses glass for the navigation bar and the
-hero card. If the animations stutter on a weaker GPU, **Module → Reduce Transparency** replaces live
-blur and refraction with flat opaque surfaces — the layout and every control stay exactly the same.
-The wallpaper behind Regular and Clear is generated once per light/dark appearance and cached, not
+Glass is GPU work: every glass surface samples a recorded backdrop through a refraction shader. On a
+1440×3200 120 Hz panel the measured cost of a scroll is p50 5 ms under Miuix and p50 14 ms under
+Liquid Glass; the 120 Hz budget is 8.3 ms, so only Miuix holds a full frame there. Three ways down:
+
+1. **Module → UI style → Miuix.** No shader work at all.
+2. **Module → Performance mode → Lite.** Disables live blur, shaders and the wallpaper while
+   keeping the Liquid Glass layout. Measured at p50 8 ms on the same device.
+3. **Module → Reduce Transparency.** Flat opaque surfaces, same controls, no per-frame shader.
+
+`Auto` picks Lite on its own for low-RAM devices and under Battery Saver. The wallpaper behind
+Regular and Clear is generated once per light/dark appearance at display resolution and cached, not
 redrawn per frame.
 
 UI preferences are separate from patch toggles. They live in the `forkalloy-ui` shared preferences
@@ -124,7 +142,7 @@ it is vendored under `third_party/glasmio` so the UI can be fixed in-tree.
 `gradle.properties` holds the single source of truth:
 
 ```properties
-forkalloy.versionCode=217
+forkalloy.versionCode=221
 ```
 
 `versionName` is derived as `2.0.<versionCode>`. The in-app update checker compares `versionCode`
@@ -147,11 +165,17 @@ The module reports this itself. After a target app starts, it writes
 `/data/data/<target>/files/forkalloy-report.txt`:
 
 ```
-ForkAlloy 2.0.217 (…)
+ForkAlloy 2.0.221 (…)
 target : com.instagram.android 457.0.0.55.73 (386314341)
 
-applied: 41 / 42
-  FAILED  Show a reel's exact time
+applied: 39 / 39 enabled / 42 total
+  ok       Hide ads
+  …
+  FAILED   Show a reel's exact time
+
+switched off in ForkAlloy, so not applied (2):
+  off      Hide boosted Reels
+  off      Hide paid partnership Reels
 
 why each patch aborted:
   Show a reel's exact time -> Reel captions are drawn by Compose in this build …
@@ -163,6 +187,12 @@ hook misses on this build:
 That file is the only usable diagnostics channel on a device where logcat is unavailable, so it
 records *why* a patch aborted and which individual hooks failed inside patches that otherwise
 applied.
+
+The three numbers on the `applied:` line mean different things on purpose. `applied` counts patches
+that ran and returned without throwing. `enabled` is that plus anything that failed. `total` is every
+patch registered for the app. A patch switched off in the UI is listed as `off` and never counted as
+applied — earlier builds folded it into the applied total, so a report could read `42 / 42` for a
+build where most switches were off and nothing had run.
 
 To check a whole fingerprint set before shipping:
 
@@ -207,9 +237,13 @@ bug can be fixed here instead of waiting for an upstream release.
 
 **Glass has a floor.** The expensive part of the UI is not the layout, it is recording the backdrop
 and running refraction over it. Anything that increases the number of live glass surfaces increases
-frame time on the same GPU, so the default surface keeps glass on the bar and the hero card and
-everything else opaque. The Reduce Transparency switch is the supported way to give a slow device the
-same app with none of the per-frame shader work.
+frame time on the same GPU. That is why Liquid Glass is a style you choose rather than the only
+style, why Performance mode exists on top of it, and why the wallpaper is rasterized once per
+appearance at display resolution instead of being re-recorded per frame.
+
+**A report that flatters itself is worse than no report.** Counting a switched-off patch as applied
+makes the one number everyone reads meaningless, so the report separates applied, enabled and total,
+and lists the switched-off ones by name.
 
 ## Repository layout
 
@@ -224,7 +258,9 @@ app/src/main/java/io/github/nexalloy/
 ├── mrxsin/                  # Gmail
 ├── v4n1x/                   # SoundCloud
 └── activity/                # settings app
-    ├── SettingsActivity.kt          # tabs, navigation, search, Materials studio
+    ├── SettingsActivity.kt          # Liquid Glass shell: tabs, navigation, search, Materials
+    ├── MiuixUiScreen.kt             # Miuix shell: Aster Panorama and KernelSU Classic layouts
+    ├── ForkAlloyUiComponents.kt     # shared cards, rows and badges used by both shells
     ├── PatchEditorScreen.kt         # per-app patch list, sheets, menus
     ├── AppPatchSettingsActivity.kt  # single-app entry for deep links
     ├── ForkAlloyGlassTheme.kt       # theme tokens and the icon resolver
@@ -275,16 +311,20 @@ that this project is built on.
   consumed here as submodules.
 
 **Settings UI**
-- **[NEORUAA / Glasmio](https://github.com/NEORUAA/Glasmio)** — the iOS 27 Liquid Glass recreation the
-  whole settings app is built on, vendored under `third_party/glasmio` at upstream `7a2ef85`
+- **[NEORUAA / Glasmio](https://github.com/NEORUAA/Glasmio)** — the iOS 27 Liquid Glass recreation one
+  of the two settings shells is built on, vendored under `third_party/glasmio` at upstream `7a2ef85`
   (Apache-2.0). Backdrop hosting, the navigation scaffold, grouped lists, Liquid Menus, bottom
   sheets, the floating navigation bar, the preference rows and the SF Symbols catalog are all
   Glasmio's.
+- **[Miuix](https://github.com/compose-miuix-ui/miuix)** — the HyperOS / Miuix component set the
+  default settings shell is built on, plus the display-cutout safe-area repair and overscroll
+  behaviour adapted alongside it (Apache-2.0).
+- **HarmonyOS Sans** — the bundled UI font. Huawei retains copyright; it is redistributed under the
+  terms the HarmonyOS Sans release carries, not under this project's GPL.
 - **[Kyant](https://github.com/Kyant0)** — `AndroidLiquidGlass` (the refraction math, backdrop
   capture and magnifier optics Glasmio adapts), and `Capsule` + `Shapes`, the continuous-corner
   primitives the glass is drawn with.
 - **Calvin Liang** — [Reorderable](https://github.com/Calvin-LL/Reorderable), drag reordering.
-- **Miuix** — display-cutout safe-area repair and overscroll behaviour.
 - **AndroidX / Google** — Compose, Material, lifecycle, activity, and the vector icon fallbacks.
 
 Glasmio's own notices — including the Apache-2.0 text and the per-file attributions — ship with the

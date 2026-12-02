@@ -284,6 +284,7 @@ class PatchExecutor(
     private lateinit var patches: Array<Patch>
     private val appliedPatches = mutableSetOf<Patch>()
     private val failedPatches = mutableListOf<Patch>()
+    private val skippedPatches = mutableSetOf<Patch>()
     private val hookMisses = mutableSetOf<String>()
     private val hookFailures = mutableMapOf<String, String>()
 
@@ -361,6 +362,7 @@ class PatchExecutor(
         }
         try {
             failedPatches.clear()
+            skippedPatches.clear()
             val t = measureTimeMillis { executePatches() }
             Logger.printDebug {
                 "${lpparam.packageName} attempt: ${t}ms applied=${appliedPatches.size}/$enabledPatchCount"
@@ -408,7 +410,13 @@ class PatchExecutor(
              * @see io.github.nexalloy.activity.AppPatchSettingsActivity.AppPatchSettingsFragment.onCreate
              * */
             val isEnabled = patchPreferences?.getBoolean(hook.name, hook.use) ?: hook.use
-            if (!isEnabled) return@forEach // Pref Key
+            if (!isEnabled) {
+                // A disabled patch was never given a chance to run, so it must not be counted as
+                // applied. Reports used to fold it into the applied total, which made
+                // "applied: 42 / 42" true on a build where 76 of 157 toggles were off.
+                skippedPatches.add(hook)
+                return@forEach // Pref Key
+            }
             runCatching { hook.run(this) }.onFailure { err ->
                 XposedBridge.log(err)
                 // Same reason as in dependsOn: the report is the only place this survives on a
@@ -443,19 +451,33 @@ class PatchExecutor(
         val targetVersion = getAppVersion()
         val patchList = patches
         val failedSnapshot = failedPatches.toHashSet()
+        val skippedSnapshot = skippedPatches.toHashSet()
         val failuresSnapshot = hookFailures.toSortedMap()
         val missesSnapshot = hookMisses.toList().sorted()
         val filesDir = appContext.filesDir
         DiagnosticsWriter.submit {
-            val applied = patchList.filter { it !in failedSnapshot }
+            val applied = patchList.filter { it !in failedSnapshot && it !in skippedSnapshot }
+            val enabledCount = patchList.size - skippedSnapshot.size
             val text = buildString(1024) {
                 append("ForkAlloy ").append(BuildConfig.VERSION_NAME)
                     .append(" (").append(BuildConfig.COMMIT_HASH).append(")\n")
                 append("target : ").append(targetPackage).append(' ').append(targetVersion).append('\n')
                 append('\n')
-                append("applied: ").append(applied.size).append(" / ").append(patchList.size).append('\n')
-                applied.forEach { append("  ok      ").append(it.name).append('\n') }
-                patchList.filter { it in failedSnapshot }.forEach { append("  FAILED  ").append(it.name).append('\n') }
+                // Three numbers, because two of them used to hide each other: patches switched off
+                // in the UI were silently counted as applied, so "42 / 42" could describe a build
+                // where most toggles were off and nothing had run.
+                append("applied: ").append(applied.size)
+                    .append(" / ").append(enabledCount).append(" enabled")
+                    .append(" / ").append(patchList.size).append(" total\n")
+                applied.forEach { append("  ok       ").append(it.name).append('\n') }
+                patchList.filter { it in failedSnapshot }.forEach { append("  FAILED   ").append(it.name).append('\n') }
+                if (skippedSnapshot.isNotEmpty()) {
+                    append('\n')
+                    append("switched off in ForkAlloy, so not applied (").append(skippedSnapshot.size).append("):\n")
+                    patchList.filter { it in skippedSnapshot }.forEach {
+                        append("  off      ").append(it.name).append('\n')
+                    }
+                }
                 if (failuresSnapshot.isNotEmpty()) {
                     append('\n')
                     append("why each patch aborted:\n")
