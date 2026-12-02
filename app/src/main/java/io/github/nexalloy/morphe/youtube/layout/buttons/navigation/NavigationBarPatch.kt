@@ -6,10 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.TextView
-import app.morphe.extension.youtube.innertube.BrowseResponseOuterClass.BrowseTab
-import app.morphe.extension.youtube.innertube.BrowseResponseOuterClass.TabRenderer
-import app.morphe.extension.youtube.innertube.GuideResponseOuterClass.PivotBarItemBytes
-import app.morphe.extension.youtube.innertube.GuideResponseOuterClass.PivotBarItemRenderer
+import app.morphe.extension.shared.innertube.BrowseResponseOuterClass.BrowseTab
+import app.morphe.extension.shared.innertube.BrowseResponseOuterClass.TabRenderer
+import app.morphe.extension.shared.innertube.GuideResponseOuterClass.PivotBarItemBytes
+import app.morphe.extension.shared.innertube.GuideResponseOuterClass.PivotBarItemRenderer
 import app.morphe.extension.youtube.patches.ClassicSubscriptionsLayoutPatch
 import app.morphe.extension.youtube.patches.NavigationBarPatch
 import de.robv.android.xposed.XposedHelpers
