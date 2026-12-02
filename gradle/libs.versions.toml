@@ -2,6 +2,7 @@
 agp = "9.4.1"
 kotlinCompose = "2.4.21"
 glasmio = "0.1.4"
+miuix = "0.9.4"
 composeBom = "2026.09.00"
 dexkit = "2.3.0"
 xposed = "82"
@@ -43,6 +44,9 @@ glasmio-core = { group = "io.github.neoruaa.glasmio", name = "glasmio-core", ver
 glasmio-ui = { group = "io.github.neoruaa.glasmio", name = "glasmio-ui", version.ref = "glasmio" }
 glasmio-scaffold = { group = "io.github.neoruaa.glasmio", name = "glasmio-scaffold", version.ref = "glasmio" }
 glasmio-preference = { group = "io.github.neoruaa.glasmio", name = "glasmio-preference", version.ref = "glasmio" }
+miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
+miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
+miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }

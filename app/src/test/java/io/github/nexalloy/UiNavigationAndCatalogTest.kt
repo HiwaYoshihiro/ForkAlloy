@@ -4,13 +4,17 @@ import androidx.compose.ui.graphics.Color
 import io.github.nexalloy.activity.ForkAlloyCatalogFilter
 import io.github.nexalloy.activity.ForkAlloyCatalogSort
 import io.github.nexalloy.activity.ForkAlloyDeviceTier
+import io.github.nexalloy.activity.ForkAlloyFontStyle
+import io.github.nexalloy.activity.ForkAlloyHomeLayout
 import io.github.nexalloy.activity.ForkAlloyPerformanceMode
 import io.github.nexalloy.activity.ForkAlloySurfaceStyle
 import io.github.nexalloy.activity.ForkAlloyUiPreferences
+import io.github.nexalloy.activity.ForkAlloyUiStyle
 import io.github.nexalloy.activity.ROUTE_ABOUT
 import io.github.nexalloy.activity.ROUTE_APPS
-import io.github.nexalloy.activity.ROUTE_MATERIALS
+import io.github.nexalloy.activity.ROUTE_HOME
 import io.github.nexalloy.activity.ROUTE_MODULE
+import io.github.nexalloy.activity.timeGreetingForHour
 import io.github.nexalloy.activity.topLevelRoutes
 import io.github.nexalloy.activity.appDetailName
 import io.github.nexalloy.activity.appDetailPatch
@@ -59,13 +63,13 @@ class UiNavigationAndCatalogTest {
         assertFalse(usesTabTransition(appsRoot, detail))
         assertFalse(usesTabTransition(detail, appsRoot))
 
-        // Materials Studio lives inside the Module settings tab rather than the bottom navigation bar.
-        assertEquals(listOf(ROUTE_APPS, ROUTE_MODULE, ROUTE_ABOUT), topLevelRoutes)
-        assertFalse(ROUTE_MATERIALS in topLevelRoutes)
-        val materialsPage = entryKey(ROUTE_MATERIALS, tab = ROUTE_MODULE, level = 1, id = "mat-1")
-        assertFalse(usesTabTransition(moduleRoot, materialsPage))
-        assertFalse(usesTabTransition(materialsPage, moduleRoot))
-        assertTrue(usesTabTransition(appsRoot, materialsPage))
+        // Top-level navigation uses Home, Apps, and Settings (About is a pushed detail inside Settings).
+        assertEquals(listOf(ROUTE_HOME, ROUTE_APPS, ROUTE_MODULE), topLevelRoutes)
+        assertFalse(ROUTE_ABOUT in topLevelRoutes)
+        val aboutPage = entryKey(ROUTE_ABOUT, tab = ROUTE_MODULE, level = 1, id = "about-1")
+        assertFalse(usesTabTransition(moduleRoot, aboutPage))
+        assertFalse(usesTabTransition(aboutPage, moduleRoot))
+        assertTrue(usesTabTransition(appsRoot, aboutPage))
     }
 
     @Test
@@ -133,14 +137,28 @@ class UiNavigationAndCatalogTest {
     }
 
     @Test
-    fun `ForkAlloyUiPreferences defaults installedFirst to true and preserves copy semantics`() {
+    fun `ForkAlloyUiPreferences defaults to Miuix Panorama HarmonyOS Sans and preserves copy semantics`() {
         val defaults = ForkAlloyUiPreferences()
+        assertEquals(ForkAlloyUiStyle.Miuix, defaults.uiStyle)
+        assertEquals(ForkAlloyHomeLayout.Panorama, defaults.homeLayout)
+        assertEquals(ForkAlloyFontStyle.HarmonyOs, defaults.fontStyle)
         assertTrue(defaults.installedFirst)
-        assertTrue(defaults.gridLayout)
+        assertFalse(defaults.gridLayout)
         assertTrue(defaults.separateSearchItem)
         assertEquals(ForkAlloySurfaceStyle.Regular, defaults.surfaceStyle)
         assertEquals(0L, defaults.accentArgb)
         assertNull(defaults.resolveAccent())
+
+        assertEquals(ForkAlloyUiStyle.Miuix, ForkAlloyUiStyle.fromKey("unknown"))
+        assertEquals(ForkAlloyUiStyle.LiquidGlass, ForkAlloyUiStyle.fromKey("liquid_glass"))
+        assertEquals(ForkAlloyHomeLayout.Panorama, ForkAlloyHomeLayout.fromKey("unknown"))
+        assertEquals(ForkAlloyHomeLayout.Classic, ForkAlloyHomeLayout.fromKey("classic"))
+        assertEquals(ForkAlloyFontStyle.HarmonyOs, ForkAlloyFontStyle.fromKey("unknown"))
+        assertEquals(ForkAlloyFontStyle.System, ForkAlloyFontStyle.fromKey("system"))
+        assertEquals("Good morning", timeGreetingForHour(8))
+        assertEquals("Good afternoon", timeGreetingForHour(14))
+        assertEquals("Good evening", timeGreetingForHour(20))
+        assertEquals("Good night", timeGreetingForHour(1))
 
         val updated = defaults.copy(installedFirst = false, accentArgb = 0xFF0A84FFL)
         assertFalse(updated.installedFirst)

@@ -8,6 +8,36 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import io.github.neoruaa.glasmio.core.GlassAppearance
 
+internal enum class ForkAlloyUiStyle(val key: String, val label: String, val summary: String) {
+    Miuix("miuix", "Miuix", "HyperOS / Aster & KernelSU aesthetic — crisp, fast & lightweight"),
+    LiquidGlass("liquid_glass", "Liquid Glass", "iOS 27 Glasmio refractive surfaces & translucent chrome");
+
+    companion object {
+        fun fromKey(key: String?): ForkAlloyUiStyle =
+            entries.firstOrNull { it.key == key } ?: Miuix
+    }
+}
+
+internal enum class ForkAlloyHomeLayout(val key: String, val label: String, val summary: String) {
+    Panorama("panorama", "Aster Panorama", "Left vertical clock & dock rail with full-bleed hero card"),
+    Classic("classic", "KernelSU Classic", "Clean status card dashboard with bottom navigation bar");
+
+    companion object {
+        fun fromKey(key: String?): ForkAlloyHomeLayout =
+            entries.firstOrNull { it.key == key } ?: Panorama
+    }
+}
+
+internal enum class ForkAlloyFontStyle(val key: String, val label: String) {
+    HarmonyOs("harmonyos", "HarmonyOS Sans"),
+    System("system", "System Default");
+
+    companion object {
+        fun fromKey(key: String?): ForkAlloyFontStyle =
+            entries.firstOrNull { it.key == key } ?: HarmonyOs
+    }
+}
+
 internal enum class ForkAlloyThemeMode(val key: String, val label: String) {
     System("system", "System"),
     Light("light", "Light"),
@@ -96,6 +126,9 @@ internal object ForkAlloyDeviceTier {
 
 @Immutable
 internal data class ForkAlloyUiPreferences(
+    val uiStyle: ForkAlloyUiStyle = ForkAlloyUiStyle.Miuix,
+    val homeLayout: ForkAlloyHomeLayout = ForkAlloyHomeLayout.Panorama,
+    val fontStyle: ForkAlloyFontStyle = ForkAlloyFontStyle.HarmonyOs,
     val themeMode: ForkAlloyThemeMode = ForkAlloyThemeMode.System,
     val surfaceStyle: ForkAlloySurfaceStyle = ForkAlloySurfaceStyle.Regular,
     val performanceMode: ForkAlloyPerformanceMode = ForkAlloyPerformanceMode.Auto,
@@ -103,7 +136,7 @@ internal data class ForkAlloyUiPreferences(
     val hdrEffects: Boolean = false,
     val adaptiveGlass: Boolean = false,
     val separateSearchItem: Boolean = true,
-    val gridLayout: Boolean = true,
+    val gridLayout: Boolean = false,
     val installedFirst: Boolean = true,
     val accentArgb: Long = 0L,
 ) {
@@ -148,6 +181,9 @@ internal data class ForkAlloyUiPreferences(
  */
 internal object GlassPrefs {
     private const val STORE = "forkalloy-ui"
+    private const val KEY_UI_STYLE = "ui_style"
+    private const val KEY_HOME_LAYOUT = "home_layout"
+    private const val KEY_FONT_STYLE = "font_style"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_SURFACE = "surface_style"
     private const val KEY_PERFORMANCE_MODE = "performance_mode"
@@ -162,6 +198,9 @@ internal object GlassPrefs {
     fun load(context: Context): ForkAlloyUiPreferences {
         val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
         return ForkAlloyUiPreferences(
+            uiStyle = ForkAlloyUiStyle.fromKey(prefs.getString(KEY_UI_STYLE, null)),
+            homeLayout = ForkAlloyHomeLayout.fromKey(prefs.getString(KEY_HOME_LAYOUT, null)),
+            fontStyle = ForkAlloyFontStyle.fromKey(prefs.getString(KEY_FONT_STYLE, null)),
             themeMode = ForkAlloyThemeMode.fromKey(prefs.getString(KEY_THEME, null)),
             surfaceStyle = ForkAlloySurfaceStyle.fromKey(prefs.getString(KEY_SURFACE, null)),
             performanceMode = ForkAlloyPerformanceMode.fromKey(prefs.getString(KEY_PERFORMANCE_MODE, null)),
@@ -169,7 +208,7 @@ internal object GlassPrefs {
             hdrEffects = prefs.getBoolean(KEY_HDR, false),
             adaptiveGlass = prefs.getBoolean(KEY_ADAPTIVE, false),
             separateSearchItem = prefs.getBoolean(KEY_SEPARATE_SEARCH, true),
-            gridLayout = prefs.getBoolean(KEY_GRID_LAYOUT, true),
+            gridLayout = prefs.getBoolean(KEY_GRID_LAYOUT, false),
             installedFirst = prefs.getBoolean(KEY_INSTALLED_FIRST, true),
             accentArgb = prefs.getLong(KEY_ACCENT_ARGB, 0L),
         )
@@ -178,6 +217,9 @@ internal object GlassPrefs {
     fun save(context: Context, value: ForkAlloyUiPreferences) {
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
             .edit()
+            .putString(KEY_UI_STYLE, value.uiStyle.key)
+            .putString(KEY_HOME_LAYOUT, value.homeLayout.key)
+            .putString(KEY_FONT_STYLE, value.fontStyle.key)
             .putString(KEY_THEME, value.themeMode.key)
             .putString(KEY_SURFACE, value.surfaceStyle.key)
             .putString(KEY_PERFORMANCE_MODE, value.performanceMode.key)

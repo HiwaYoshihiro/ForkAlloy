@@ -72,15 +72,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+internal const val ROUTE_HOME = "Home"
 internal const val ROUTE_APPS = "Apps"
-internal const val ROUTE_MATERIALS = "Materials"
 internal const val ROUTE_MODULE = "Module"
 internal const val ROUTE_ABOUT = "About"
 internal const val ROUTE_SEARCH = "SearchTab"
-internal const val ROUTE_ADAPTIVE_GLASS = "AdaptiveGlass"
 internal const val ROUTE_APP_PREFIX = "App:"
 
-internal val topLevelRoutes = listOf(ROUTE_APPS, ROUTE_MODULE, ROUTE_ABOUT)
+internal val topLevelRoutes = listOf(ROUTE_HOME, ROUTE_APPS, ROUTE_MODULE)
 
 internal fun appRoute(appName: String, highlightPatch: String? = null): String =
     if (highlightPatch.isNullOrBlank()) "$ROUTE_APP_PREFIX$appName"

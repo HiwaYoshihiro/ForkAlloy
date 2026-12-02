@@ -65,8 +65,12 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val initialDark = loadedPrefs.resolveDark(systemDarkInitial)
         appDarkAppearance = initialDark
-        configureGlassDynamicRange(window, loadedPrefs.effectiveHdrOutput(deviceLowEnd, powerSaveInitial))
-        if (initialSurface.usesWallpaper) {
+        configureGlassDynamicRange(
+            window,
+            loadedPrefs.uiStyle == ForkAlloyUiStyle.LiquidGlass &&
+                loadedPrefs.effectiveHdrOutput(deviceLowEnd, powerSaveInitial),
+        )
+        if (loadedPrefs.uiStyle == ForkAlloyUiStyle.LiquidGlass && initialSurface.usesWallpaper) {
             val dm = resources.displayMetrics
             ForkAlloyWallpaperCache.warmUpAsync(
                 applicationContext,
@@ -119,10 +123,27 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                 uiPrefs.effectiveSurfaceStyle(deviceLowEnd, powerSaveInitial)
             }
 
+            if (uiPrefs.uiStyle == ForkAlloyUiStyle.Miuix) {
+                ForkAlloyMiuixTheme(
+                    themeMode = uiPrefs.themeMode,
+                    customAccent = uiPrefs.resolveAccent(),
+                    fontStyle = uiPrefs.fontStyle,
+                ) {
+                    MiuixPatchDetailScreen(
+                        info = info,
+                        highlightPatch = null,
+                        service = service,
+                        onNavigateBack = { finish() },
+                    )
+                }
+                return@setContent
+            }
+
             ForkAlloyGlassTheme(
                 isDark = isDark,
                 appearance = appearance,
                 customAccent = uiPrefs.resolveAccent(),
+                fontStyle = uiPrefs.fontStyle,
             ) {
                 val listState = rememberLazyListState()
                 val collapseState = rememberGlasmioHeaderCollapseState(listState)

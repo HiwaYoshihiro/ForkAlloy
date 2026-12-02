@@ -188,6 +188,9 @@ dependencies {
     implementation(project(":glasmio-ui"))
     implementation(project(":glasmio-scaffold"))
     implementation(project(":glasmio-preference"))
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.icons)
+    implementation(libs.miuix.preference)
 }
 
 protobuf {
