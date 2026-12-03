@@ -5,9 +5,8 @@ privacy-hostile behaviour. Nothing is re-signed or repackaged: the module attach
 app's process and rewrites behaviour in memory, so the host app keeps working, keeps updating and
 keeps its own signature.
 
-230 patches across 19 apps. The deepest sets are Instagram (42), YouTube (31), TikTok (28), Zalo
-(27), Facebook (24) and Messenger (14) — including things most modules do not ship: Zalo call
-recording and ghost mode, Instagram ghost mode, TikTok ghost mode, and download buttons that know
+238 patches across 19 apps. The deepest sets are Instagram (42), YouTube (31), Zalo (29), TikTok
+(28), Facebook (24) and Messenger (14) — including things most modules do not ship: Zalo call recording, bubble chat and ghost mode, Instagram ghost mode, TikTok ghost mode, and download buttons that know
 about DASH, JXL and carousels.
 
 - **Package** `io.github.hiwayoshihiro.forkalloy`
