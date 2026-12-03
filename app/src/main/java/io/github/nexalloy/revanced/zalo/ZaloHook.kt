@@ -11,6 +11,8 @@ import io.github.nexalloy.revanced.zalo.ads.SkipFeedAdsBinding
 import io.github.nexalloy.revanced.zalo.adtima.DisableAdtimaAdRequests
 import io.github.nexalloy.revanced.zalo.backup.EnableDrivePhotoBackup
 import io.github.nexalloy.revanced.zalo.download.Download
+import io.github.nexalloy.revanced.zalo.features.EnableBubbleChat
+import io.github.nexalloy.revanced.zalo.features.EnableZCloud
 import io.github.nexalloy.revanced.zalo.adtima.DisableAdtimaOfflineAdsAndTracking
 import io.github.nexalloy.revanced.zalo.adtima.DisableAdtimaVideoAdRequests
 import io.github.nexalloy.revanced.zalo.adtima.OptOutAdtimaAdTracking
@@ -57,4 +59,6 @@ val ZaloPatches = arrayOf<Patch>(
     ViewRecalledMessages,
     ViewStoriesAnonymously,
     Download,
+    EnableBubbleChat,
+    EnableZCloud,
 )
