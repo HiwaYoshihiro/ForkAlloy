@@ -38,6 +38,22 @@ all in the YouTube glue:
 
 Java compilation never ran, so there may be more behind these.
 
+## A second blocker found later
+
+The bump also breaks resource compilation, independent of any Kotlin:
+
+```
+app/build/generated/res/generateStringsDebug/values-zh-rCN/strings.xml:2525:2:
+Multiple substitutions specified in non-positional format of string resource
+string/morphe_ghost_play_history_subtitle_size
+```
+
+`GenerateStringsTask` copies the extensions' translated strings into the module, and 2.4.0 ships a
+`zh-rCN` translation of that string with several `%s`-style placeholders that AAPT2 refuses without
+positional indices (`%1$s`). The string does not exist in 1.49.0-dev.4, so this only appears after
+the bump. Any port will have to either fix the translation upstream or skip it in the strings task.
+
+
 ## Why this is a port, not a bump
 
 Three of these cannot be fixed by renaming a call:
