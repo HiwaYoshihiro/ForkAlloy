@@ -139,9 +139,19 @@ internal object AutoHideNavigationBarOnDismissMiniplayerFingerprint : Fingerprin
     )
 )
 
+/**
+ * The bottom-margin update for the page, run whenever the keyboard or the window insets change.
+ *
+ * YouTube 21.47 added the edge-to-edge boolean to the signature — `(Rect)` became `(Rect, Z)` — so
+ * matching on a single parameter stopped resolving on that build, and every fingerprint derived
+ * from this one went with it (the navigation bar and, through it, the Shorts components).
+ *
+ * The keyboard-height helper is now read *after* the `Rect.bottom` read rather than before it, so it
+ * is matched as its own filter instead of being searched for between two earlier matches.
+ */
 internal object PageBottomMarginFingerprint : Fingerprint(
     returnType = "V",
-    parameters = listOf("Landroid/graphics/Rect;"),
+    parameters = listOf("Landroid/graphics/Rect;", "Z"),
     filters = listOf(
         methodCall(smali = "Landroid/view/View;->findFocus()Landroid/view/View;"),
         methodCall(
@@ -152,7 +162,15 @@ internal object PageBottomMarginFingerprint : Fingerprint(
             opcode = Opcode.IGET,
             definingClass = "Landroid/graphics/Rect;",
             name = "bottom"
-        )
+        ),
+        // Keyboard height, read through a helper that takes the view.
+        methodCall(
+            opcode = Opcode.INVOKE_STATIC,
+            parameters = listOf("Landroid/view/View;"),
+            returnType = "I",
+            location = MatchAfterWithin(10)
+        ),
+        opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately())
     )
 )
 
@@ -235,24 +253,17 @@ internal val shortsBottomRoomConstructor = findMethodDirect {
 
 internal val pageBottomMarginConstructor = findMethodDirect {
     val match = PageBottomMarginFingerprint.match()
-    match.method.instructions.drop(match.instructionMatches.last().index + 1).first {
+    // The constructor is invoked once the keyboard height is known, so start from the keyboard
+    // helper rather than from the start of the method.
+    match.method.instructions.drop(match.instructionMatches[3].index).first {
         it.methodRef?.name == "<init>" &&
                 it.methodRef?.paramTypes?.map { it.descriptor } == listOf("I", "I", "[B")
     }.methodRef!!
 }
 
 internal val pageKeyboardInsetsMethod = findMethodDirect {
-    val match = PageBottomMarginFingerprint.match()
-    val instructions = match.method.instructions
-    // Newer targets read the keyboard inset through a helper without calling getRootView.
-    // Both forms occur only on the keyboard branch, immediately before the Rect.bottom fallback.
-    instructions.subList(
-        match.instructionMatches[1].index + 1,
-        match.instructionMatches.last().index
-    ).last {
-            it.opcode in listOf(Opcode.INVOKE_STATIC.opCode, Opcode.INVOKE_STATIC_RANGE.opCode) &&
-                    it.methodRef?.paramTypes?.map { it.descriptor } == listOf("Landroid/view/View;")
-        }.methodRef!!
+    // Matched directly: the keyboard-height helper is the fourth filter of the owning fingerprint.
+    PageBottomMarginFingerprint.instructionMatches[3].instruction.methodRef!!
 }
 
 internal object PivotBarRendererFingerprint : Fingerprint(
