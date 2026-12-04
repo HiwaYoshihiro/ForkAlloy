@@ -14,8 +14,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # write is needed by the last step, which copies the built APK onto the `ci-apk`
+    # branch. The artifact API needs an authenticated request even for a public
+    # repository, so the app could not be fetched from a workflow run without a
+    # token; a branch can be fetched with the deploy key that already exists.
     permissions:
-      contents: read
+      contents: write
 
     steps:
     - uses: actions/checkout@v6
@@ -87,3 +91,28 @@ jobs:
         name: forkalloy-mapping-${{ steps.version.outputs.short }}
         path: app/build/outputs/mapping/release/mapping.txt
         if-no-files-found: warn
+
+    # GitHub refuses to serve a workflow artifact without an authenticated request,
+    # even when the repository is public, so a build could be seen in the run summary
+    # but never downloaded. Publishing the signed release APK to a branch instead
+    # makes it reachable with ordinary git access.
+    #
+    # Only the release APK is published: it is the signed one, and at ~17 MB it keeps
+    # the branch small. Each run replaces the branch wholesale, so it always holds
+    # exactly one build - the newest.
+    - name: Publish APK to ci-apk branch
+      if: github.event_name != 'pull_request'
+      run: |
+        set -euo pipefail
+        work=$(mktemp -d)
+        cp dist/*-release-*.apk "$work/"
+        cd "$work"
+        git init -q
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git checkout -q -b ci-apk
+        git add .
+        git commit -q -m "ci: ForkAlloy ${{ steps.version.outputs.name }} (${{ steps.version.outputs.short }})"
+        git push -q --force \
+          "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
+          ci-apk
