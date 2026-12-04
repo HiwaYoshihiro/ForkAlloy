@@ -95,6 +95,22 @@ val bottomSheetMenuItemTextFingerprint = findMethodDirect {
     }.distinct().single()
 }
 
+/**
+ * The synthetic builder that fills in a contextual menu item's text.
+ *
+ * The chain below (interpolate a CharSequence, read the item's TextView, set it, then ask the
+ * library for an int) is unique: searching all eight dex files of YouTube 21.47.483 for it returns
+ * exactly one method, `avlg->np(Lauvi;Object;)V`.
+ *
+ * The trailing `resourceLiteral(DIMEN, "poster_art_width_default")` filter was dropped. The resource
+ * still exists in 21.47, but the method no longer reads it — there is no constant in it after the
+ * int helper — so the filter could never match and took the whole fingerprint with it. That one
+ * fingerprint is what `Hide ads`, `Hide layout components`, `AI channel filter`, `Downloads`,
+ * `Add to queue` and `Channel whitelist` all depend on.
+ *
+ * Dropping the last filter leaves `instructionMatches[0]`, `[2]` and `[5]` — the only indices any
+ * caller reads — where they were.
+ */
 internal object ContextualMenuItemBuilderFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL, AccessFlags.SYNTHETIC),
     returnType = "V",
@@ -121,7 +137,6 @@ internal object ContextualMenuItemBuilderFingerprint : Fingerprint(
             returnType = "I",
             location = MatchAfterWithin(7),
         ),
-        resourceLiteral(ResourceType.DIMEN, "poster_art_width_default"),
     )
 )
 
