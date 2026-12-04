@@ -66,7 +66,20 @@ Two causes. `paramTypes` implies arity, so `(Rect)` could not match `(Rect, Z)` 
 edge-to-edge boolean. And the keyboard helper moved: it is now read after `Rect.bottom`, where the
 old search looked for it before. Chain confirmed on `classes/pqs->b(Rect,Z)V`.
 
-### 3. `browserIdProtoBuilder` — not fixed
+### 3. `pivotBarRendererListBuilderMethod` — surfaced after the first two were fixed
+
+Once `pageKeyboardInsetsMethod` resolved, the next thing Navigation bar needs failed:
+
+```
+Navigation bar -> pivotBarRendererListBuilderMethod not found: List is empty
+```
+
+`PivotBarRendererListFingerprint` anchors on `literal(45633821L)`, and `0x2b8511d` does not appear
+anywhere in 21.47.483's eight dex files. The rest of that fingerprint's shape (one object parameter,
+reads a field, calls a static returning an object, writes a field) matches 66 methods, so the anchor
+has to be replaced with something narrower rather than guessed at. Not fixed.
+
+### 4. `browserIdProtoBuilder` — not fixed
 
 `BrowseIdFingerprint` requires `literal(512)` then `IPUT_OBJECT String`, and 21.47 no longer contains
 that shape after `FEwhat_to_watch`. Searching the whole APK for the upstream 2.4.0 replacement
@@ -77,7 +90,40 @@ Picking one of five at random to keep `Change start page` green would mean hooki
 not the browse-id builder. That is worse than a patch that fails loudly, so it stays failing until
 the structure is re-derived from the dex.
 
-## Messenger — one failure, undiagnosed
+## Messenger — one failure, cause identified
+
+The device updated Messenger to **589.0.0.118.98** while this was being worked on, so the earlier
+smali walk (done on 588) no longer described the installed app.
+
+On 589 the string is still there — one occurrence in `classes14/X/ajy.smali` — but the method around
+it changed shape:
+
+```
+588:  .method public onClick(Landroid/view/View;)V
+589:  .method public static A02(LX/ajy;Landroid/view/View;I)V
+```
+
+`storyMenuBuilderFingerprint` matches on `name = "onClick"` and one `View` parameter, so it no longer
+matches anything. That much is a one-line fix.
+
+The rest is not: `StorySave` reads the `id`, `label`, `labelOf`, `icon` and `addItem` instructions from
+the twelve instructions after the `instance-of` chain, and on 589 that run is not there any more — the
+chain is one type long and is followed by unrelated code. Walking it by hand:
+
+```
+isOwn        1028  invoke-virtual LX/Yij;->A1z()Z                    ok
+menuFactory  1026  invoke-static LX/RQz;->A01(Context)               ok
+ownFlag        --  iget-boolean LX/Yij;->A12:Z                        ok, same class
+firstTest    1242  instance-of MontageViewerFragment                  ok
+controller   1240  invoke-static LX/Yij;->A16(LX/Yij;)V               ok
+chain        [MontageViewerFragment]                                  one type
+consts       --  (none in the following 12 instructions)              MISSING
+```
+
+So the menu-item data is built somewhere else in 589 and `StorySave` needs re-deriving, not patching.
+Recorded rather than guessed.
+
+## Earlier attempt on 588
 
 ```
 Save any story -> Fingerprint storyOwnCheckFingerprint not found:
