@@ -8,6 +8,7 @@ import io.github.nexalloy.morphe.InstructionLocation.MatchAfterImmediately
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.ResourceType
+import io.github.nexalloy.morphe.StrictQuery
 import io.github.nexalloy.morphe.StringComparisonType
 import io.github.nexalloy.morphe.checkCast
 import io.github.nexalloy.morphe.fieldAccess
@@ -111,6 +112,7 @@ val bottomSheetMenuItemTextFingerprint = findMethodDirect {
  * Dropping the last filter leaves `instructionMatches[0]`, `[2]` and `[5]` — the only indices any
  * caller reads — where they were.
  */
+@StrictQuery
 internal object ContextualMenuItemBuilderFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL, AccessFlags.SYNTHETIC),
     returnType = "V",
