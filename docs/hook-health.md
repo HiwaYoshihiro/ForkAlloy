@@ -66,7 +66,30 @@ Two causes. `paramTypes` implies arity, so `(Rect)` could not match `(Rect, Z)` 
 edge-to-edge boolean. And the keyboard helper moved: it is now read after `Rect.bottom`, where the
 old search looked for it before. Chain confirmed on `classes/pqs->b(Rect,Z)V`.
 
-### 3. `pivotBarRendererListBuilderMethod` — surfaced after the first two were fixed
+### 3. `contextualMenuItemMessageField` — surfaced after the above were fixed
+
+`contextualMenuItemStyleMethod` resolves now. The next link in the same chain fails:
+
+```
+Add to queue -> contextualMenuItemMessageField not found: getInstructionMatches failed
+```
+
+It reads `ContextualMenuItemBuilderOnClickFingerprint`, which wants `onClick(View)` in the same class
+as the builder with this exact run:
+
+```
+iget-object  p0, <field>:Ljava/lang/Object;   (immediately)
+check-cast                                    (immediately)
+invoke-static                                 (immediately)
+move-result-object                            (immediately)
+```
+
+In `avlg`'s `onClick` on 21.47 the `iget-object` at instruction 13 is followed by
+`new-instance v3, Lanne` — no `check-cast`. Searching all eight dex files for any `onClick` with one
+object parameter that carries the complete four-instruction run returns **zero** methods, so the
+shape is gone rather than moved.
+
+### 4. `pivotBarRendererListBuilderMethod` — surfaced after the first two were fixed
 
 Once `pageKeyboardInsetsMethod` resolved, the next thing Navigation bar needs failed:
 
@@ -79,7 +102,7 @@ anywhere in 21.47.483's eight dex files. The rest of that fingerprint's shape (o
 reads a field, calls a static returning an object, writes a field) matches 66 methods, so the anchor
 has to be replaced with something narrower rather than guessed at. Not fixed.
 
-### 4. `browserIdProtoBuilder` — not fixed
+### 5. `browserIdProtoBuilder` — not fixed
 
 `BrowseIdFingerprint` requires `literal(512)` then `IPUT_OBJECT String`, and 21.47 no longer contains
 that shape after `FEwhat_to_watch`. Searching the whole APK for the upstream 2.4.0 replacement
