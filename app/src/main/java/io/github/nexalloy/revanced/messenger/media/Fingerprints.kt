@@ -19,9 +19,19 @@ private const val OP_IGET_WIDE = 0x53
 
 private const val STORY_MENU_TAG = "toolbar_click_menu_button"
 
+/**
+ * The method that builds the story toolbar's menu, found by the tag it logs.
+ *
+ * 588 had this inline in `onClick(View)` on the fragment. 589 moved the body into a static
+ * `A02(fragment, View, int)` and left `onClick` with nothing but a `packed-switch` that dispatches
+ * to it, so matching on the name and signature stopped working while the body was still there.
+ *
+ * The tag is a literal in the code rather than a resource name, and it occurs exactly once in the
+ * whole APK, so the string alone identifies the method on both layouts.
+ */
 val storyMenuBuilderFingerprint = findMethodDirect {
     findMethod {
-        matcher { name = "onClick"; paramTypes("android.view.View"); usingEqStrings(STORY_MENU_TAG) }
+        matcher { usingEqStrings(STORY_MENU_TAG) }
     }.single()
 }
 
