@@ -7,7 +7,7 @@ State of every registered app on the test device, module `2.0.221`, read from
 | --- | --- | --- |
 | Instagram 457.0.0.55.73 | 36 / 36 enabled / 42 total | 6 patches switched off by choice |
 | Facebook 588.0.0.42.55 | 22 / 22 / 24 | 2 off by choice |
-| Messenger 588 | 13 / 14 / 14 | **1 real failure** |
+| Messenger 589.0.0.118.98 | 14 / 14 / 14 | clean after the 589 port |
 | Zalo 26.11.02 | 29 / 29 / 29 | clean |
 | YouTube 21.47.483 | 24 / 32 | **8 failures, 3 root causes** |
 | YT Music | 9 / 9 / 9 | clean |
@@ -113,7 +113,24 @@ Picking one of five at random to keep `Change start page` green would mean hooki
 not the browse-id builder. That is worse than a patch that fails loudly, so it stays failing until
 the structure is re-derived from the dex.
 
-## Messenger — one failure, cause identified
+## Messenger — fixed
+
+Verified on the device with `2.0.222 (121c1059)` against Messenger 589.0.0.118.98: `applied: 14 / 14
+enabled / 14 total`, nothing failed, no hook misses.
+
+Two separate breaks, both from the same 589 rewrite:
+
+1. `storyMenuBuilderFingerprint` matched `onClick` with one `View` parameter. 589 leaves only a
+   `packed-switch` dispatcher under that name and moves the body to a static
+   `A02(fragment, View, int)`. It is now found by the tag it logs, which occurs once in the APK.
+2. `StorySave` read the row call, label lookup and icon from the twelve instructions after the
+   `instance-of` chain. On 589 that call sits *above* the chain and the id and label constants are
+   the other way round. It is now located by signature, and each constant is read through the
+   register that consumes it.
+
+The earlier analysis below was written against 588, before the device updated.
+
+## Messenger — 588 analysis
 
 The device updated Messenger to **589.0.0.118.98** while this was being worked on, so the earlier
 smali walk (done on 588) no longer described the installed app.
