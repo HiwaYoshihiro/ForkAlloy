@@ -19,3 +19,6 @@ local.properties
 *.jks
 *.keystore
 signing.properties
+# build output that Gradle leaves in vendored modules
+third_party/**/build/
+third_party/**/.cxx/

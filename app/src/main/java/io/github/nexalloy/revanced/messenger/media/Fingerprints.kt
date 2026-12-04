@@ -58,14 +58,48 @@ private class StorySave(code: List<InstructionData>) {
         val types = mutableListOf<String>()
         while (code[i].opcode == OP_INSTANCE_OF) { types += code[i].classRef!!.name; i += 2 }
         saveable = types
-        val rest = code.drop(i).take(12)
-        val consts = rest.filter { it.opcode == OP_CONST }
-        id = consts[0].literal!!
-        label = consts[1].literal!!
-        labelOf = rest.first { it.opcode == OP_INVOKE_STATIC && it.methodRef?.returnTypeName == "java.lang.String" }.methodRef!!
-        icon = rest.first { it.opcode == OP_SGET_OBJECT }
-        addItem = rest.first { it.opcode == OP_INVOKE_STATIC && it.methodRef?.paramCount == 5 }.methodRef!!
-        check(addItem.paramTypeNames[1] == fragment && addItem.paramTypeNames[4] == "int")
+
+        // Builds a menu row: static, five parameters, the fragment second and an int last.
+        //
+        // 588 put that call in the twelve instructions after the type checks, with the id constant
+        // first and the label constant second. 589 moved it above the checks and swapped which
+        // constant comes first, so neither position nor order can be relied on any more.
+        //
+        // The call is located by its own signature instead, and the two constants are read through
+        // the registers that consume them: the label resource is the operand of the String lookup,
+        // the item id is the last operand of the row call. That names them by role rather than by
+        // where they happen to sit.
+        val addItemAt = (0 until code.size).first { index ->
+            val method = code[index].methodRef ?: return@first false
+            code[index].opcode == OP_INVOKE_STATIC &&
+                method.paramCount == 5 &&
+                method.paramTypeNames.getOrNull(1) == fragment &&
+                method.paramTypeNames.getOrNull(4) == "int"
+        }
+        addItem = code[addItemAt].methodRef!!
+
+        val leadingStart = maxOf(0, addItemAt - 12)
+        val leading = (leadingStart until addItemAt).map { code[it] }
+        val labelOfAt = (addItemAt - 1 downTo leadingStart).first {
+            code[it].opcode == OP_INVOKE_STATIC && code[it].methodRef?.returnTypeName == "java.lang.String"
+        }
+        labelOf = code[labelOfAt].methodRef!!
+        icon = leading.last { it.opcode == OP_SGET_OBJECT }
+
+        // The label resource is the second operand of the String lookup; the item id is the last
+        // operand of the row call. Reading them through those registers names each constant by the
+        // role it plays instead of by its position.
+        //
+        // Both constants often sit in the same register, so the two searches must not overlap: the
+        // label is looked for before the lookup and the id between the lookup and the row call.
+        fun literalIn(register: Int?, from: Int, until: Int): Long? = (until - 1 downTo from).firstOrNull {
+            code[it].opcode == OP_CONST && register != null && code[it].registerOrNull(0) == register
+        }?.let { code[it].literal }
+
+        label = literalIn(code[labelOfAt].registerOrNull(1), leadingStart, labelOfAt)
+            ?: error("no constant feeds the menu row's label lookup")
+        id = literalIn(code[addItemAt].registerOrNull(4), labelOfAt, addItemAt)
+            ?: error("no constant feeds the menu row's id")
     }
 }
 
