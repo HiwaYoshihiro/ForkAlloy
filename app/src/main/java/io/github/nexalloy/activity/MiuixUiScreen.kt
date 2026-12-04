@@ -10,7 +10,6 @@ import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,7 +17,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -50,7 +48,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -86,11 +83,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -99,6 +98,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -125,7 +125,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -180,6 +179,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal data class ForkAlloyAccentPreset(val label: String, val argb: Long)
 
@@ -194,6 +194,7 @@ internal val ForkAlloyAccentPresets: List<ForkAlloyAccentPreset> = listOf(
 )
 
 private val SceneRailWidth = 76.dp
+private val PanoramaSheetShape = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp)
 private val SceneOnWallpaper = Color.White
 private val SceneTextShadow = Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(0f, 1.5f), blurRadius = 6f)
 private val Hour24Formatter = DateTimeFormatter.ofPattern("HH")
@@ -256,7 +257,7 @@ internal fun ForkAlloyMiuixRoot(
         installedRefreshTick++
     }
 
-    val modifiedPackages = remember { mutableStateMapOf<String, Boolean>() }
+    var modifiedPackages by remember { mutableStateOf(emptySet<String>()) }
     var catalogSort by rememberSaveable(uiPrefs.installedFirst) {
         mutableStateOf(
             if (uiPrefs.installedFirst) ForkAlloyCatalogSort.InstalledFirst
@@ -317,7 +318,7 @@ internal fun ForkAlloyMiuixRoot(
                         highlightPatch = currentRoute.highlightPatch,
                         service = service,
                         isModifiedInSession = currentRoute.info.packageName in modifiedPackages,
-                        onPackageModified = { pkg -> modifiedPackages[pkg] = true },
+                        onPackageModified = { pkg -> modifiedPackages = modifiedPackages + pkg },
                         onNavigateBack = { subRoute = MiuixSubRoute.Main },
                     )
                 }
@@ -334,32 +335,30 @@ internal fun ForkAlloyMiuixRoot(
                 }
 
                 MiuixSubRoute.Main -> {
-                    val railProgress by animateFloatAsState(
+                    val railProgressState = animateFloatAsState(
                         targetValue = if (showPanoramaRail && railExpanded) 1f else 0f,
                         animationSpec = tween(240),
                         label = "aster_rail_progress",
                     )
-                    val activeRailWidth by animateDpAsState(
-                        targetValue = if (showPanoramaRail && railExpanded) SceneRailWidth else 0.dp,
-                        animationSpec = tween(240),
-                        label = "aster_rail_width",
-                    )
+                    val showSceneBackdrop by remember {
+                        derivedStateOf { railProgressState.value > 0.01f }
+                    }
                     val showBottomBar = !showPanoramaRail || !railExpanded
 
                     Box(Modifier.fillMaxSize()) {
-                        if (isPanoramaHome && railProgress > 0.01f) {
+                        if (isPanoramaHome && showSceneBackdrop) {
                             MiuixSceneBackdrop(
                                 isDark = isDark,
                                 liteActive = liteActive,
                                 railWidth = SceneRailWidth,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { alpha = railProgress },
+                                    .graphicsLayer { alpha = railProgressState.value },
                             )
                         }
 
                         Scaffold(
-                            containerColor = if (showPanoramaRail && railProgress > 0.01f) {
+                            containerColor = if (showPanoramaRail && showSceneBackdrop) {
                                 Color.Transparent
                             } else {
                                 MiuixTheme.colorScheme.background
@@ -386,21 +385,33 @@ internal fun ForkAlloyMiuixRoot(
                                             Box(
                                                 Modifier
                                                     .fillMaxSize()
-                                                    .padding(start = activeRailWidth),
+                                                    .layout { measurable, constraints ->
+                                                        val railPx = (SceneRailWidth.toPx() * railProgressState.value)
+                                                            .roundToInt()
+                                                            .coerceAtLeast(0)
+                                                        val contentMaxW = (constraints.maxWidth - railPx).coerceAtLeast(0)
+                                                        val contentMinW = (constraints.minWidth - railPx).coerceIn(0, contentMaxW)
+                                                        val placeable = measurable.measure(
+                                                            constraints.copy(minWidth = contentMinW, maxWidth = contentMaxW),
+                                                        )
+                                                        layout(constraints.maxWidth, placeable.height) {
+                                                            placeable.placeRelative(railPx, 0)
+                                                        }
+                                                    },
                                             ) {
                                                 MiuixAsterHomePanel(
                                                     service = service,
                                                     serviceApiVersion = serviceApiVersion,
                                                     installedCount = nonNullInstalled.size,
                                                     totalPatches = totalPatches,
-                                                    modifiedPackages = modifiedPackages.keys.toSet(),
+                                                    modifiedPackages = modifiedPackages,
                                                     versionLabel = versionLabel,
                                                     buildStamp = buildStamp,
                                                     uiPrefs = uiPrefs,
                                                     liteActive = liteActive,
                                                     isDark = isDark,
                                                     railExpanded = railExpanded,
-                                                    sceneProgress = railProgress,
+                                                    showSheetCorners = showSceneBackdrop,
                                                     extraBottomPadding = if (showBottomBar) mainPadding.calculateBottomPadding() else 0.dp,
                                                     onToggleRail = { railExpanded = !railExpanded },
                                                     onToggleDark = toggleQuickDark,
@@ -428,7 +439,7 @@ internal fun ForkAlloyMiuixRoot(
                                                 serviceApiVersion = serviceApiVersion,
                                                 installedCount = nonNullInstalled.size,
                                                 totalPatches = totalPatches,
-                                                modifiedPackages = modifiedPackages.keys.toSet(),
+                                                modifiedPackages = modifiedPackages,
                                                 versionLabel = versionLabel,
                                                 buildStamp = buildStamp,
                                                 uiPrefs = uiPrefs,
@@ -453,7 +464,7 @@ internal fun ForkAlloyMiuixRoot(
 
                                     1 -> MiuixAppsTab(
                                         nonNullInstalled = nonNullInstalled,
-                                        modifiedPackages = modifiedPackages.keys.toSet(),
+                                        modifiedPackages = modifiedPackages,
                                         gridLayout = uiPrefs.gridLayout,
                                         sortMode = catalogSort,
                                         filterIndex = appsFilterIndex,
@@ -470,7 +481,7 @@ internal fun ForkAlloyMiuixRoot(
                                             onUpdatePrefs(uiPrefs.copy(gridLayout = !uiPrefs.gridLayout))
                                         },
                                         onRefreshInstalled = refreshInstalled,
-                                        onClearModified = { modifiedPackages.clear() },
+                                        onClearModified = { modifiedPackages = emptySet() },
                                         onOpenApp = { info, patchName ->
                                             subRoute = MiuixSubRoute.AppDetail(info, patchName)
                                         },
@@ -497,7 +508,7 @@ internal fun ForkAlloyMiuixRoot(
                             }
                         }
 
-                        if (isPanoramaHome && railProgress > 0.01f) {
+                        if (isPanoramaHome && showSceneBackdrop) {
                             MiuixAsterSceneRail(
                                 selectedTab = selectedTab,
                                 installedCount = nonNullInstalled.size,
@@ -509,8 +520,9 @@ internal fun ForkAlloyMiuixRoot(
                                     .width(SceneRailWidth)
                                     .fillMaxHeight()
                                     .graphicsLayer {
-                                        alpha = railProgress
-                                        translationX = -(1f - railProgress) * 28.dp.toPx()
+                                        val progress = railProgressState.value
+                                        alpha = progress
+                                        translationX = -(1f - progress) * 28.dp.toPx()
                                     },
                             )
                         }
@@ -776,8 +788,11 @@ private fun MiuixSceneClock() {
     val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
     val now by produceState(initialValue = LocalTime.now()) {
         while (true) {
-            value = LocalTime.now()
-            delay(20_000L)
+            val current = LocalTime.now()
+            value = current
+            val msToNextMinute = ((60 - current.second) * 1000L - current.nano / 1_000_000L)
+                .coerceIn(500L, 60_500L)
+            delay(msToNextMinute)
         }
     }
     val hourText = remember(now.hour, is24Hour) {
@@ -824,41 +839,65 @@ private fun MiuixSceneClock() {
 @Composable
 private fun MiuixSceneBattery() {
     val context = LocalContext.current
-    val level by rememberBatteryPercentage(context)
+    val levelState = rememberBatteryPercentage(context)
+    val level = levelState.value
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Canvas(Modifier.size(width = 26.dp, height = 13.dp)) {
-            val stroke = 1.4.dp.toPx()
-            val capWidth = 2.dp.toPx()
-            val bodyWidth = size.width - capWidth - 1.5.dp.toPx()
-            drawRoundRect(
-                color = SceneOnWallpaper.copy(alpha = 0.85f),
-                topLeft = Offset(stroke / 2f, stroke / 2f),
-                size = Size(bodyWidth - stroke, size.height - stroke),
-                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                style = Stroke(width = stroke),
-            )
-            val fillFraction = (level.coerceIn(0, 100)) / 100f
-            val innerPad = 2.6.dp.toPx()
-            val maxFillWidth = (bodyWidth - innerPad * 2f).coerceAtLeast(0f)
-            if (fillFraction > 0f) {
-                drawRoundRect(
-                    color = if (level <= 15) Color(0xFFFF6B6B) else SceneOnWallpaper.copy(alpha = 0.92f),
-                    topLeft = Offset(innerPad, innerPad),
-                    size = Size(maxFillWidth * fillFraction, (size.height - innerPad * 2f).coerceAtLeast(0f)),
-                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
-                )
-            }
-            val capHeight = size.height * 0.42f
-            drawRoundRect(
-                color = SceneOnWallpaper.copy(alpha = 0.72f),
-                topLeft = Offset(bodyWidth + 1.5.dp.toPx(), (size.height - capHeight) / 2f),
-                size = Size(capWidth, capHeight),
-                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-            )
-        }
+        Box(
+            Modifier
+                .size(width = 26.dp, height = 13.dp)
+                .drawWithCache {
+                    val strokePx = 1.4.dp.toPx()
+                    val capWidth = 2.dp.toPx()
+                    val capGap = 1.5.dp.toPx()
+                    val bodyWidth = size.width - capWidth - capGap
+                    val bodyTopLeft = Offset(strokePx / 2f, strokePx / 2f)
+                    val bodySize = Size(bodyWidth - strokePx, size.height - strokePx)
+                    val bodyCorner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                    val bodyStroke = Stroke(width = strokePx)
+                    val innerPad = 2.6.dp.toPx()
+                    val maxFillWidth = (bodyWidth - innerPad * 2f).coerceAtLeast(0f)
+                    val fillHeight = (size.height - innerPad * 2f).coerceAtLeast(0f)
+                    val fillTopLeft = Offset(innerPad, innerPad)
+                    val fillCorner = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    val capHeight = size.height * 0.42f
+                    val capTopLeft = Offset(bodyWidth + capGap, (size.height - capHeight) / 2f)
+                    val capSize = Size(capWidth, capHeight)
+                    val capCorner = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                    val outlineColor = SceneOnWallpaper.copy(alpha = 0.85f)
+                    val capColor = SceneOnWallpaper.copy(alpha = 0.72f)
+                    val normalFillColor = SceneOnWallpaper.copy(alpha = 0.92f)
+                    val lowFillColor = Color(0xFFFF6B6B)
+
+                    onDrawBehind {
+                        val currentLevel = levelState.value
+                        drawRoundRect(
+                            color = outlineColor,
+                            topLeft = bodyTopLeft,
+                            size = bodySize,
+                            cornerRadius = bodyCorner,
+                            style = bodyStroke,
+                        )
+                        val fillFraction = currentLevel.coerceIn(0, 100) / 100f
+                        if (fillFraction > 0f) {
+                            drawRoundRect(
+                                color = if (currentLevel <= 15) lowFillColor else normalFillColor,
+                                topLeft = fillTopLeft,
+                                size = Size(maxFillWidth * fillFraction, fillHeight),
+                                cornerRadius = fillCorner,
+                            )
+                        }
+                        drawRoundRect(
+                            color = capColor,
+                            topLeft = capTopLeft,
+                            size = capSize,
+                            cornerRadius = capCorner,
+                        )
+                    }
+                },
+        )
         Text(
             text = "$level%",
             style = TextStyle(
@@ -926,7 +965,7 @@ private fun MiuixAsterHomePanel(
     liteActive: Boolean,
     isDark: Boolean,
     railExpanded: Boolean,
-    sceneProgress: Float,
+    showSheetCorners: Boolean,
     extraBottomPadding: Dp = 0.dp,
     onToggleRail: () -> Unit,
     onToggleDark: () -> Unit,
@@ -952,13 +991,13 @@ private fun MiuixAsterHomePanel(
         val availableHeight = (maxHeight - topInset - bottomInset).coerceAtLeast(0.dp)
         val heroHeight = (availableHeight * if (availableHeight < 480.dp) 0.46f else 0.54f).coerceIn(270.dp, 420.dp)
         val scrollState = rememberScrollState()
-        val sheetCorner = 26.dp * sceneProgress
+        val sheetShape = if (showSheetCorners) PanoramaSheetShape else RectangleShape
 
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(top = topInset)
-                .clip(RoundedCornerShape(topStart = sheetCorner, bottomStart = sheetCorner))
+                .clip(sheetShape)
                 .background(MiuixTheme.colorScheme.background),
         ) {
             if (across) {
@@ -1411,7 +1450,7 @@ private fun MiuixAsterInfoColumn(
             )
             ArrowPreference(
                 title = "About & Credits",
-                summary = "ForkAlloy · Morphe · Miuix · Glasmio",
+                summary = "ForkAlloy · Morphe · Miuix · Aster",
                 startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                 onClick = onOpenAbout,
             )
@@ -1473,9 +1512,9 @@ private fun MiuixDeviceInfoCard(
         val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
         "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · $abi"
     }
-    val renderSummary = remember(uiPrefs.uiStyle, uiPrefs.fontStyle, liteActive) {
+    val renderSummary = remember(uiPrefs.homeLayout, uiPrefs.fontStyle, liteActive) {
         val mode = if (liteActive) "Lite" else "Standard"
-        "${uiPrefs.uiStyle.label} · ${uiPrefs.fontStyle.label} · $mode"
+        "Miuix (${uiPrefs.homeLayout.label}) · ${uiPrefs.fontStyle.label} · $mode"
     }
 
     Card(Modifier.fillMaxWidth()) {
@@ -1572,7 +1611,7 @@ private fun MiuixClassicHomeTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "ksu-status-hero") {
+            item(key = "ksu-status-hero", contentType = "status-hero") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.defaultColors(color = statusContainer),
@@ -1620,7 +1659,7 @@ private fun MiuixClassicHomeTab(
             }
 
             if (modifiedPackages.isNotEmpty()) {
-                item(key = "ksu-modified-banner") {
+                item(key = "ksu-modified-banner", contentType = "banner") {
                     val firstPkg = modifiedPackages.first()
                     MiuixPendingRestartCard(
                         title = if (modifiedPackages.size == 1) "Restart modified app" else "${modifiedPackages.size} apps modified",
@@ -1631,7 +1670,7 @@ private fun MiuixClassicHomeTab(
                 }
             }
 
-            item(key = "ksu-stats") {
+            item(key = "ksu-stats", contentType = "stats-row") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1653,7 +1692,7 @@ private fun MiuixClassicHomeTab(
                 }
             }
 
-            item(key = "ksu-device-info") {
+            item(key = "ksu-device-info", contentType = "device-info") {
                 MiuixDeviceInfoCard(
                     versionLabel = versionLabel,
                     buildStamp = buildStamp,
@@ -1663,7 +1702,7 @@ private fun MiuixClassicHomeTab(
                 )
             }
 
-            item(key = "ksu-links") {
+            item(key = "ksu-links", contentType = "links-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "Documentation & FAQ",
@@ -1733,6 +1772,7 @@ private fun MiuixAppsTab(
             }
         }
     }
+    val gridRows = remember(displayedApps) { displayedApps.chunked(2) }
     val filterCounts = remember(nonNullInstalled.size) {
         val avail = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
         listOf(
@@ -1854,8 +1894,7 @@ private fun MiuixAppsTab(
                     }
                 }
             } else if (gridLayout && query.isEmpty()) {
-                val rows = displayedApps.chunked(2)
-                items(items = rows, key = { "grid-${it.first().packageName}" }, contentType = { "app-grid-row" }) { row ->
+                items(items = gridRows, key = { "grid-${it.first().packageName}" }, contentType = { "app-grid-row" }) { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2226,7 +2265,7 @@ internal fun MiuixPatchDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "detail-summary") {
+            item(key = "detail-summary", contentType = "summary") {
                 Card(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -2291,7 +2330,7 @@ internal fun MiuixPatchDetailScreen(
             }
 
             if (showPending) {
-                item(key = "detail-pending") {
+                item(key = "detail-pending", contentType = "banner") {
                     MiuixPendingRestartCard(
                         title = "Force Stop to Apply",
                         subtitle = if (isInstalled) "Changes saved — restart ${info.appName} so hooks reload." else "Changes saved for ${info.appName}.",
@@ -2306,7 +2345,7 @@ internal fun MiuixPatchDetailScreen(
             }
 
             if (patches.size >= 6) {
-                item(key = "detail-search") {
+                item(key = "detail-search", contentType = "search") {
                     TextField(
                         state = searchState,
                         label = "Filter ${patches.size} patches…",
@@ -2333,7 +2372,7 @@ internal fun MiuixPatchDetailScreen(
             }
 
             if (patches.size >= 4) {
-                item(key = "detail-filters") {
+                item(key = "detail-filters", contentType = "chips") {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2346,7 +2385,7 @@ internal fun MiuixPatchDetailScreen(
             }
 
             if (filteredPatches.isEmpty()) {
-                item(key = "detail-empty") {
+                item(key = "detail-empty", contentType = "empty") {
                     Card(Modifier.fillMaxWidth()) {
                         BasicComponent(
                             title = "No matching patches",
@@ -2360,59 +2399,16 @@ internal fun MiuixPatchDetailScreen(
                 }
             } else {
                 items(items = filteredPatches, key = { it.name }, contentType = { "miuix-patch-card" }) { patch ->
-                    val checked = states[patch.name] ?: patch.use
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { setPatch(patch.name, !checked) },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = patch.name,
-                                    style = MiuixTheme.textStyles.headline1,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (patch.description.isNotBlank()) {
-                                    Text(
-                                        text = patch.description,
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (patch.description.length > 52) {
-                                IconButton(
-                                    onClick = { inspectedPatch = patch },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(
-                                        MiuixIcons.Info,
-                                        contentDescription = "Details",
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = checked,
-                                onCheckedChange = { setPatch(patch.name, it) },
-                            )
-                        }
-                    }
+                    MiuixPatchRowCard(
+                        patch = patch,
+                        checkedProvider = { states[patch.name] ?: patch.use },
+                        onToggle = setPatch,
+                        onInspect = { inspectedPatch = it },
+                    )
                 }
             }
 
-            item(key = "detail-footer") {
+            item(key = "detail-footer", contentType = "footer") {
                 Text(
                     text = if (service == null) {
                         "Preview Mode changes are temporary. Activate ForkAlloy in LSPosed Manager and force stop ${info.appName}."
@@ -2576,7 +2572,6 @@ private fun MiuixSettingsTab(
     val context = LocalContext.current
     val scrollBehavior = MiuixScrollBehavior()
 
-    val uiStyleLabels = remember { ForkAlloyUiStyle.entries.map { it.label } }
     val homeLayoutLabels = remember { ForkAlloyHomeLayout.entries.map { it.label } }
     val fontLabels = remember { ForkAlloyFontStyle.entries.map { it.label } }
     val themeLabels = remember { ForkAlloyThemeMode.entries.map { it.label } }
@@ -2620,7 +2615,7 @@ private fun MiuixSettingsTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Card 1: Module & Updates (KernelSU top-card style)
-            item(key = "miuix-settings-module") {
+            item(key = "miuix-settings-module", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     BasicComponent(
                         title = "LSPosed Service",
@@ -2660,20 +2655,9 @@ private fun MiuixSettingsTab(
                 }
             }
 
-            // Card 2: UI Style, Layout, Font, Theme, Accent & Low-End Performance (all inline — no separate Materials page!)
-            item(key = "miuix-settings-ui") {
+            // Card 2: Layout, Font, Theme, Accent & Low-End Performance
+            item(key = "miuix-settings-ui", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
-                    OverlayDropdownPreference(
-                        title = "UI Style",
-                        summary = uiPrefs.uiStyle.summary,
-                        items = uiStyleLabels,
-                        selectedIndex = ForkAlloyUiStyle.entries.indexOf(uiPrefs.uiStyle),
-                        startAction = { MiuixPrefIcon(MiuixIcons.Layers) },
-                        onSelectedIndexChange = { idx ->
-                            val picked = ForkAlloyUiStyle.entries.getOrElse(idx) { ForkAlloyUiStyle.Miuix }
-                            onUpdatePrefs(uiPrefs.copy(uiStyle = picked))
-                        },
-                    )
                     OverlayDropdownPreference(
                         title = "Home Layout",
                         summary = uiPrefs.homeLayout.summary,
@@ -2733,7 +2717,7 @@ private fun MiuixSettingsTab(
             }
 
             // Card 3: Apps Catalog
-            item(key = "miuix-settings-catalog") {
+            item(key = "miuix-settings-catalog", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     OverlayDropdownPreference(
                         title = "Catalog Layout",
@@ -2762,7 +2746,7 @@ private fun MiuixSettingsTab(
             }
 
             // Card 4: About (KernelSU bottom-row style)
-            item(key = "miuix-settings-about") {
+            item(key = "miuix-settings-about", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "About",
@@ -2815,7 +2799,7 @@ private fun MiuixAboutScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "miuix-about-hero") {
+            item(key = "miuix-about-hero", contentType = "about-hero") {
                 Card(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -2846,7 +2830,7 @@ private fun MiuixAboutScreen(
                 }
             }
 
-            item(key = "miuix-about-resources") {
+            item(key = "miuix-about-resources", contentType = "about-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "ForkAlloy Repository & FAQ",
@@ -2869,7 +2853,7 @@ private fun MiuixAboutScreen(
                 }
             }
 
-            item(key = "miuix-about-credits") {
+            item(key = "miuix-about-credits", contentType = "about-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "Miuix",
@@ -2882,12 +2866,6 @@ private fun MiuixAboutScreen(
                         summary = "Panorama Home & manager UX inspiration",
                         startAction = { MiuixPrefIcon(MiuixIcons.Sidebar) },
                         onClick = { onOpenUrl("https://github.com/LyraVoid/Aster") },
-                    )
-                    ArrowPreference(
-                        title = "Glasmio",
-                        summary = "NEORUAA — iOS 27 Liquid Glass UI for Compose",
-                        startAction = { MiuixPrefIcon(MiuixIcons.Photos) },
-                        onClick = { onOpenUrl("https://github.com/NEORUAA/Glasmio") },
                     )
                     ArrowPreference(
                         title = "NexAlloy / ChsBuffer & gnadgnaoh",
@@ -2999,6 +2977,64 @@ private fun MiuixFilterChip(
             color = fg,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun MiuixPatchRowCard(
+    patch: Patch,
+    checkedProvider: () -> Boolean,
+    onToggle: (String, Boolean) -> Unit,
+    onInspect: (Patch) -> Unit,
+) {
+    val checked = checkedProvider()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { onToggle(patch.name, !checked) },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = patch.name,
+                    style = MiuixTheme.textStyles.headline1,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (patch.description.isNotBlank()) {
+                    Text(
+                        text = patch.description,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (patch.description.length > 52) {
+                IconButton(
+                    onClick = { onInspect(patch) },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        MiuixIcons.Info,
+                        contentDescription = "Details",
+                        modifier = Modifier.size(18.dp),
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = { onToggle(patch.name, it) },
+            )
+        }
     }
 }
 

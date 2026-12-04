@@ -14,6 +14,7 @@ import app.morphe.extension.shared.Utils
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
+import io.github.libxposed.api.XposedInterface
 import io.github.nexalloy.BuildConfig
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +33,7 @@ import kotlin.random.Random
 data class ReleaseInfo(
     val tagName: String,
     val releaseNoteHtml: String,
-    val releaseUrl: String
+    val releaseUrl: String,
 )
 
 internal fun parseReleaseInfoJson(json: String): ReleaseInfo {
@@ -52,11 +53,9 @@ data class VersionInfo(val versionCode: Int, val versionName: String) {
 
             val split = tagName.split('-', limit = 2)
             if (split.count() == 2) {
-                // VersionCode-VersionName
                 versionCode = split[0].toIntOrNull() ?: 0
                 versionName = split[1]
             } else {
-                // X.Y.Z, Z is versionCode
                 versionCode = tagName.split('.').last().toIntOrNull() ?: 0
                 versionName = tagName
             }
@@ -69,20 +68,33 @@ const val OWNER = "HiwaYoshihiro"
 const val REPO = "ForkAlloy"
 const val currentVersionCode = BuildConfig.VERSION_CODE
 
-class UpdateChecker() : CoroutineScope {
+class UpdateChecker : CoroutineScope {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 10_000
+
+        /**
+         * Rolls the 10% auto-update check BEFORE reading remote preferences or allocating a
+         * coroutine scope, eliminating IPC and allocations on 90% of target app cold starts.
+         */
+        fun maybeHookNewActivity(xposed: XposedInterface) {
+            if (Random.nextInt(0, 10) != 0) return
+            val prefs = xposed.getRemotePreferences("prefs")
+            if (prefs.getBoolean("disable_auto_check_update", false)) return
+            UpdateChecker().installActivityHook()
+        }
     }
 
+    private val job = SupervisorJob()
     override val coroutineContext: CoroutineContext =
-        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, err ->
+        job + Dispatchers.IO + CoroutineExceptionHandler { _, err ->
             Logger.printException({ "coroutineContext error" }, err)
         }
 
     private var currentActivity = WeakReference<Activity>(null)
     private lateinit var latestVersionInfo: VersionInfo
     private lateinit var latestRelease: ReleaseInfo
+    private val checking = AtomicBoolean(false)
 
     @Volatile
     var runOnce = false
@@ -91,10 +103,11 @@ class UpdateChecker() : CoroutineScope {
         currentActivity = WeakReference(activity)
     }
 
-    fun hookNewActivity() {
-        // Skip installing a global Instrumentation.newActivity hook on 90% of app launches.
-        if (Random.nextInt(0, 10) != 0) return
+    fun cancel() {
+        job.cancel()
+    }
 
+    private fun installActivityHook() {
         val fired = AtomicBoolean(false)
         val unhookRef = AtomicReference<XC_MethodHook.Unhook?>(null)
         val method = XposedHelpers.findMethodExact(
@@ -102,7 +115,7 @@ class UpdateChecker() : CoroutineScope {
             "newActivity",
             ClassLoader::class.java,
             String::class.java,
-            Intent::class.java
+            Intent::class.java,
         )
         val unhook = XposedBridge.hookMethod(method, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
@@ -149,11 +162,16 @@ class UpdateChecker() : CoroutineScope {
     }
 
     fun checkUpdate(silent: Boolean = true) {
+        if (!checking.compareAndSet(false, true)) return
         launch {
             try {
                 val content = fetchGitHubReleaseJson(
-                    "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
-                ) ?: return@launch
+                    "https://api.github.com/repos/$OWNER/$REPO/releases/latest",
+                )
+                if (content == null) {
+                    if (!silent) Utils.showToastLong("Could not check for updates.")
+                    return@launch
+                }
 
                 Logger.printDebug { content }
                 latestRelease = parseReleaseInfoJson(content)
@@ -168,26 +186,12 @@ class UpdateChecker() : CoroutineScope {
                 }
             } catch (e: Throwable) {
                 Logger.printException({ "checkUpdate error" }, e)
+                if (!silent) Utils.showToastLong("Could not check for updates.")
+            } finally {
+                checking.set(false)
             }
         }
     }
-
-    @Deprecated("Test only.")
-    fun showRelease(version: String) {
-        launch {
-            val content = fetchGitHubReleaseJson(
-                "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$version"
-            ) ?: return@launch
-
-            Logger.printDebug { content }
-
-            latestRelease = parseReleaseInfoJson(content)
-            latestVersionInfo = VersionInfo.fromTagName(latestRelease.tagName)
-            showUpdateDialog()
-        }
-    }
-
-    fun requireActivity() = currentActivity.get()!!
 
     private fun showUpdateDialog() {
         launch(Dispatchers.Main) {
@@ -200,7 +204,7 @@ class UpdateChecker() : CoroutineScope {
                 val dialog = AlertDialog.Builder(activity, theme)
                     .setTitle("Found new version of ForkAlloy ${latestVersionInfo.versionName}")
                     .setMessage(
-                        Html.fromHtml(latestRelease.releaseNoteHtml, Html.FROM_HTML_MODE_LEGACY)
+                        Html.fromHtml(latestRelease.releaseNoteHtml, Html.FROM_HTML_MODE_LEGACY),
                     ).setPositiveButton(R.string.ok) { _, _ ->
                         openReleasePage()
                     }.setNegativeButton(activity.getString(R.string.cancel), null)

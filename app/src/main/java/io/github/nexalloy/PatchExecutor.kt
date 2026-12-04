@@ -8,6 +8,7 @@ import android.app.Application
 import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.webkit.WebView
@@ -295,7 +296,15 @@ class PatchExecutor(
     // cache
     private val moduleRel = BuildConfig.COMMIT_HASH
     private val hostPackageInfo: PackageInfo by lazy(LazyThreadSafetyMode.NONE) {
-        appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appContext.packageManager.getPackageInfo(
+                appContext.packageName,
+                PackageManager.PackageInfoFlags.of(0),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        }
     }
     private var cache = SharedPrefCache(appContext) { DexKitNative.ensureLoaded() }
     private val dexSource: DexSource = dexSourceByPackage[lpparam.packageName] ?: DexSource.APK_PATH
@@ -450,14 +459,16 @@ class PatchExecutor(
         val targetPackage = lpparam.applicationInfo.packageName
         val targetVersion = getAppVersion()
         val patchList = patches
-        val failedSnapshot = failedPatches.toHashSet()
-        val skippedSnapshot = skippedPatches.toHashSet()
-        val failuresSnapshot = hookFailures.toSortedMap()
-        val missesSnapshot = hookMisses.toList().sorted()
-        val filesDir = appContext.filesDir
+        val failedSnapshot = HashSet(failedPatches)
+        val skippedSnapshot = HashSet(skippedPatches)
+        val failuresSnapshot = HashMap(hookFailures)
+        val missesSnapshot = ArrayList(hookMisses)
+        val ctx = appContext
         DiagnosticsWriter.submit {
             val applied = patchList.filter { it !in failedSnapshot && it !in skippedSnapshot }
             val enabledCount = patchList.size - skippedSnapshot.size
+            val sortedFailures = if (failuresSnapshot.isEmpty()) null else failuresSnapshot.toSortedMap()
+            if (missesSnapshot.size > 1) missesSnapshot.sort()
             val text = buildString(1024) {
                 append("ForkAlloy ").append(BuildConfig.VERSION_NAME)
                     .append(" (").append(BuildConfig.COMMIT_HASH).append(")\n")
@@ -478,10 +489,10 @@ class PatchExecutor(
                         append("  off      ").append(it.name).append('\n')
                     }
                 }
-                if (failuresSnapshot.isNotEmpty()) {
+                if (sortedFailures != null) {
                     append('\n')
                     append("why each patch aborted:\n")
-                    failuresSnapshot.forEach { (name, why) ->
+                    sortedFailures.forEach { (name, why) ->
                         append("  ").append(name).append(" -> ").append(why).append('\n')
                     }
                 }
@@ -490,6 +501,7 @@ class PatchExecutor(
                 if (missesSnapshot.isEmpty()) append("  none\n")
                 else missesSnapshot.forEach { append("  - ").append(it).append('\n') }
             }
+            val filesDir = ctx.filesDir
             filesDir.mkdirs()
             java.io.File(filesDir, "forkalloy-report.txt").writeText(text)
         }

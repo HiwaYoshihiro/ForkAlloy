@@ -133,7 +133,6 @@ kotlin {
             "-Xno-param-assertions",
             "-Xno-receiver-assertions",
             "-Xno-call-assertions",
-            "-Xcontext-parameters"
         )
         jvmTarget = JvmTarget.JVM_21
     }
@@ -174,20 +173,12 @@ dependencies {
     implementation(libs.androidx.javascriptengine)
     implementation(libs.protobuf.javalite)
     implementation(libs.collections4)
-    implementation(libs.lang3)
 
-    // Settings UI. Glasmio is an iOS 27 Liquid Glass recreation; it needs minSdk 31 and
-    // Java 21 bytecode, both of which this module now targets.
+    // Settings UI (HyperOS Miuix + Jetpack Compose).
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
-    implementation(libs.compose.material3)
     implementation(libs.compose.activity)
-    implementation(project(":glasmio-core"))
-    implementation(project(":glasmio-glass"))
-    implementation(project(":glasmio-ui"))
-    implementation(project(":glasmio-scaffold"))
-    implementation(project(":glasmio-preference"))
     implementation(libs.miuix.ui)
     implementation(libs.miuix.icons)
     implementation(libs.miuix.preference)

@@ -1,118 +1,54 @@
 package io.github.nexalloy.activity
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import com.kyant.capsule.ContinuousRoundedRectangle
-import com.kyant.shapes.Capsule
-import io.github.neoruaa.glasmio.core.IosTypography
-import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
-import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
-import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.DexSource
+import io.github.nexalloy.Patch
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
-
-internal const val ROUTE_HOME = "Home"
-internal const val ROUTE_APPS = "Apps"
-internal const val ROUTE_MODULE = "Module"
-internal const val ROUTE_ABOUT = "About"
-internal const val ROUTE_SEARCH = "SearchTab"
-internal const val ROUTE_APP_PREFIX = "App:"
-
-internal val topLevelRoutes = listOf(ROUTE_HOME, ROUTE_APPS, ROUTE_MODULE)
-
-internal fun appRoute(appName: String, highlightPatch: String? = null): String =
-    if (highlightPatch.isNullOrBlank()) "$ROUTE_APP_PREFIX$appName"
-    else "$ROUTE_APP_PREFIX$appName|$highlightPatch"
-
-internal fun String.isSearchRoute(): Boolean = this == ROUTE_SEARCH
-internal fun String.isAppDetailRoute(): Boolean = startsWith(ROUTE_APP_PREFIX)
-internal fun String.appDetailName(): String = removePrefix(ROUTE_APP_PREFIX).substringBefore('|')
-internal fun String.appDetailPatch(): String? = removePrefix(ROUTE_APP_PREFIX)
-    .substringAfter('|', "")
-    .takeIf { it.isNotEmpty() }
-
-internal fun entryKey(
-    route: String,
-    tab: String = route.takeIf { it in topLevelRoutes || it == ROUTE_SEARCH } ?: ROUTE_APPS,
-    level: Int = 0,
-    id: String = UUID.randomUUID().toString(),
-): String = "$route#$tab#$id#$level"
-
-internal fun String.routeName(): String = substringBefore('#')
-
-internal fun String.entryTabKey(defaultTab: String = ROUTE_APPS): String =
-    split('#').getOrNull(1)?.takeIf { it.isNotEmpty() }
-        ?: routeName().takeIf { it in topLevelRoutes || it == ROUTE_SEARCH }
-        ?: defaultTab
-
-internal fun String.entryLevel(): Int = split('#').getOrNull(3)?.toIntOrNull() ?: 0
-
-internal fun usesTabTransition(fromKey: String?, toKey: String?): Boolean {
-    if (fromKey == null || toKey == null) return false
-    return fromKey.entryTabKey() != toKey.entryTabKey() ||
-        (fromKey.entryLevel() == 0 && toKey.entryLevel() == 0)
-}
+import top.yukonga.miuix.kmp.basic.Text
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 internal enum class ForkAlloyCatalogSort(val label: String) {
     InstalledFirst("Installed First"),
@@ -175,319 +111,201 @@ internal fun DexSource.displayLabel(): String = when (this) {
     DexSource.CLASS_LOADER -> "ClassLoader"
 }
 
-internal fun groupedListAlphaFor(style: ForkAlloySurfaceStyle, isDark: Boolean): Float = when (style) {
-    ForkAlloySurfaceStyle.Clean -> 1f
-    ForkAlloySurfaceStyle.Regular -> if (isDark) 0.66f else 0.78f
-    ForkAlloySurfaceStyle.Clear -> if (isDark) 0.46f else 0.56f
+private val visiblePatchesCache = ConcurrentHashMap<String, List<Patch>>()
+
+/** Hidden patches are internal plumbing; skip blank names and `<`-prefixed entries. */
+internal fun visiblePatches(info: AppPatchInfo): List<Patch> =
+    visiblePatchesCache.getOrPut(info.packageName) {
+        info.patches
+            .filterNot { it.name.isBlank() || it.name.startsWith("<") }
+            .sortedBy { it.name.lowercase(Locale.ROOT) }
+    }
+
+/** Cache loaded launcher icons (and missing-package misses) to avoid Binder IPC and bitmap uploads on scroll. */
+private object AppIconCache {
+    private val missing = Any()
+    private val cache = ConcurrentHashMap<String, Any>()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun getCached(pkg: String): ImageBitmap? = cache[pkg] as? ImageBitmap
+
+    fun hasEntry(pkg: String): Boolean = cache.containsKey(pkg)
+
+    fun get(context: Context, pkg: String): ImageBitmap? {
+        cache[pkg]?.let { cached -> return cached as? ImageBitmap }
+        val loaded = runCatching {
+            val targetSize = if (ForkAlloyDeviceTier.isLowEndDevice(context)) 96 else 128
+            val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
+            val bitmap = when (drawable) {
+                is BitmapDrawable -> {
+                    val src = drawable.bitmap
+                    if (src.width > targetSize || src.height > targetSize) {
+                        Bitmap.createScaledBitmap(src, targetSize, targetSize, true)
+                    } else {
+                        src
+                    }
+                }
+                else -> {
+                    Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
+                        drawable.setBounds(0, 0, targetSize, targetSize)
+                        drawable.draw(android.graphics.Canvas(bmp))
+                    }
+                }
+            }
+            bitmap.prepareToDraw()
+            bitmap.asImageBitmap()
+        }.getOrNull()
+        cache[pkg] = loaded ?: missing
+        return loaded
+    }
+
+    fun prefetchAsync(context: Context, packages: List<String>) {
+        val appContext = context.applicationContext ?: context
+        ioScope.launch {
+            packages.forEach { pkg ->
+                if (!cache.containsKey(pkg)) {
+                    get(appContext, pkg)
+                }
+            }
+        }
+    }
+
+    fun clear() = cache.clear()
 }
 
-internal class ForkAlloyHeaderEntry {
-    var scroll by mutableStateOf<GlasmioHeaderScrollState?>(null)
-    var actions by mutableStateOf<List<GlasmioHeaderAction>?>(null)
-    var trailingGroups by mutableStateOf<List<GlasmioHeaderGroup>?>(null)
-    var leadingGroups by mutableStateOf<List<GlasmioHeaderGroup>?>(null)
-    var scrollable by mutableStateOf<ScrollableState?>(null)
-}
+internal fun clearAppIconCache() = AppIconCache.clear()
 
-internal val LocalForkAlloyHeaderEntry = staticCompositionLocalOf<ForkAlloyHeaderEntry> {
-    error("Missing ForkAlloyHeaderEntry")
-}
-
-internal val LocalForkAlloyHeaderPadding = staticCompositionLocalOf { PaddingValues() }
+internal fun prefetchAppIcons(context: Context, packages: List<String>) =
+    AppIconCache.prefetchAsync(context, packages)
 
 @Composable
-internal fun BindForkAlloyScroll(
-    listState: LazyListState,
-    entry: ForkAlloyHeaderEntry = LocalForkAlloyHeaderEntry.current,
-    distance: Dp = 44.dp,
-    scrollToTopTrigger: Int = 0,
-    onRegisterNavigationScroll: ((ScrollableState?) -> Unit)? = null,
-) {
-    val collapseState = rememberGlasmioHeaderCollapseState(listState, enterBreakpoint = distance)
-    val edgeState = rememberGlasmioHeaderScrollEdgeState(listState, distance)
-    val latestCollapse by rememberUpdatedState(collapseState)
-    val latestEdge by rememberUpdatedState(edgeState)
-    DisposableEffect(entry, listState) {
-        val headerScroll = GlasmioHeaderScrollState(
-            collapseProgress = { latestCollapse.value },
-            scrollEdgeProgress = { latestEdge.value },
-        )
-        entry.scroll = headerScroll
-        entry.scrollable = listState
-        onRegisterNavigationScroll?.invoke(listState)
-        onDispose {
-            if (entry.scroll === headerScroll) entry.scroll = null
-            if (entry.scrollable === listState) entry.scrollable = null
-            onRegisterNavigationScroll?.invoke(null)
+internal fun rememberAppIcon(context: Context, pkg: String): ImageBitmap? {
+    val cached = remember(pkg) { AppIconCache.getCached(pkg) }
+    val loaded by produceState(initialValue = cached, pkg) {
+        if (!AppIconCache.hasEntry(pkg)) {
+            value = withContext(Dispatchers.IO) {
+                AppIconCache.get(context.applicationContext ?: context, pkg)
+            }
         }
     }
-    LaunchedEffect(scrollToTopTrigger) {
-        if (scrollToTopTrigger > 0 && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-            listState.animateScrollToItem(0)
+    return loaded
+}
+
+private object InstalledVersionCache {
+    private val missing = Any()
+    private val cache = ConcurrentHashMap<String, Any>()
+
+    fun getCached(pkg: String): String? = cache[pkg] as? String
+
+    fun hasEntry(pkg: String): Boolean = cache.containsKey(pkg)
+
+    fun put(pkg: String, version: String?) {
+        cache[pkg] = version ?: missing
+    }
+
+    fun clear() = cache.clear()
+}
+
+internal fun clearInstalledVersionCache() = InstalledVersionCache.clear()
+
+internal fun installedVersionName(context: Context, packageName: String): String? {
+    if (InstalledVersionCache.hasEntry(packageName)) {
+        return InstalledVersionCache.getCached(packageName)
+    }
+    val resolved = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, 0)
+        }
+        info.versionName ?: info.longVersionCode.toString()
+    }.getOrNull()
+    InstalledVersionCache.put(packageName, resolved)
+    return resolved
+}
+
+internal fun openAndroidAppInfo(context: Context, packageName: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:$packageName"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+@Volatile
+private var cachedVibrator: Vibrator? = null
+
+@Volatile
+private var vibratorResolved = false
+
+internal fun vibrateTick(context: Context) {
+    runCatching {
+        if (!vibratorResolved) {
+            val appCtx = context.applicationContext ?: context
+            cachedVibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                appCtx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibratorResolved = true
+        }
+        val vibrator = cachedVibrator
+        if (vibrator?.hasVibrator() == true) {
+            vibrator.vibrate(VibrationEffect.createOneShot(32L, VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 }
 
-@Composable
-internal fun BindForkAlloyGridScroll(
-    gridState: LazyGridState,
-    entry: ForkAlloyHeaderEntry = LocalForkAlloyHeaderEntry.current,
-    distance: Dp = 44.dp,
-    scrollToTopTrigger: Int = 0,
-    onRegisterNavigationScroll: ((ScrollableState?) -> Unit)? = null,
-) {
-    val collapseState = rememberGlasmioHeaderCollapseState(gridState, enterBreakpoint = distance)
-    val edgeState = rememberGlasmioHeaderScrollEdgeState(gridState, distance)
-    val latestCollapse by rememberUpdatedState(collapseState)
-    val latestEdge by rememberUpdatedState(edgeState)
-    DisposableEffect(entry, gridState) {
-        val headerScroll = GlasmioHeaderScrollState(
-            collapseProgress = { latestCollapse.value },
-            scrollEdgeProgress = { latestEdge.value },
-        )
-        entry.scroll = headerScroll
-        entry.scrollable = gridState
-        onRegisterNavigationScroll?.invoke(gridState)
-        onDispose {
-            if (entry.scroll === headerScroll) entry.scroll = null
-            if (entry.scrollable === gridState) entry.scrollable = null
-            onRegisterNavigationScroll?.invoke(null)
-        }
-    }
-    LaunchedEffect(scrollToTopTrigger) {
-        if (scrollToTopTrigger > 0 && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
-            gridState.animateScrollToItem(0)
-        }
-    }
-}
+private val AppBadgePalettes = listOf(
+    Color(0xFF0A84FF) to Color(0xFF5AC8FA),
+    Color(0xFFFF375F) to Color(0xFFFF6961),
+    Color(0xFFBF5AF2) to Color(0xFF5E5CE6),
+    Color(0xFF30D158) to Color(0xFF34C759),
+    Color(0xFFFF9F0A) to Color(0xFFFF6B00),
+    Color(0xFF64D2FF) to Color(0xFF007AFF),
+    Color(0xFFFF2D55) to Color(0xFFAF52DE),
+)
 
-private val PillCapsuleShape = Capsule()
-private val PendingBannerShape = ContinuousRoundedRectangle(22.dp)
-private val TopSheenColor = Color.White.copy(alpha = 0.22f)
-
-/**
- * iOS 27 / Miuix hybrid squircle icon badge for grouped list rows, menus, and headers.
- */
 @Composable
-internal fun SquircleIconTile(
-    systemName: String,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 30.dp,
-    iconSize: Dp = 15.dp,
-    cornerRadius: Dp = 8.dp,
+internal fun AppIconBadge(
+    appName: String,
+    icon: ImageBitmap?,
+    size: Dp = 32.dp,
 ) {
-    val shape = remember(cornerRadius) { ContinuousRoundedRectangle(cornerRadius) }
-    val gradient = remember(tint) {
-        Brush.verticalGradient(
-            colors = listOf(
-                tint,
-                tint.copy(
-                    red = (tint.red * 0.88f).coerceIn(0f, 1f),
-                    green = (tint.green * 0.88f).coerceIn(0f, 1f),
-                    blue = (tint.blue * 0.92f).coerceIn(0f, 1f),
-                ),
-            ),
-        )
-    }
-    Box(
-        modifier
-            .size(size)
-            .clip(shape)
-            .background(gradient)
-            .border(0.5.dp, TopSheenColor, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        SfIcon(
-            systemName = systemName,
+    val shape = remember(size) { RoundedCornerShape((size.value * 0.25f).dp) }
+    if (icon != null) {
+        Image(
+            bitmap = icon,
             contentDescription = null,
-            size = iconSize,
-            tint = Color.White,
+            modifier = Modifier
+                .size(size)
+                .clip(shape),
         )
-    }
-}
-
-/**
- * Crisp HyperOS Miuix × iOS capsule status/telemetry badge pill.
- */
-@Composable
-internal fun StatusBadgePill(
-    text: String,
-    containerColor: Color,
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-    dotColor: Color? = null,
-    systemName: String? = null,
-) {
-    val colors = LocalGlassColors.current
-    val borderColor = contentColor.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
-    Row(
-        modifier = modifier
-            .clip(PillCapsuleShape)
-            .background(containerColor)
-            .border(0.6.dp, borderColor, PillCapsuleShape)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (dotColor != null) {
-            Box(
-                Modifier
-                    .size(6.5.dp)
-                    .clip(PillCapsuleShape)
-                    .background(dotColor),
-            )
-        } else if (systemName != null) {
-            SfIcon(
-                systemName = systemName,
-                contentDescription = null,
-                size = 11.dp,
-                tint = contentColor,
-            )
+    } else {
+        val palette = remember(appName) {
+            AppBadgePalettes[abs(appName.hashCode()) % AppBadgePalettes.size]
         }
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            lineHeight = 14.sp,
-            fontWeight = FontWeight(600),
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * Contextual Miuix-style notification banner surfaced only when patches were edited in-session.
- */
-@Composable
-internal fun PendingRestartBanner(
-    title: String,
-    subtitle: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier,
-    onDismiss: (() -> Unit)? = null,
-) {
-    val colors = LocalGlassColors.current
-    val amber = if (colors.isDark) Color(0xFFFFB340) else Color(0xFFD97706)
-    val bannerBg = if (colors.isDark) amber.copy(alpha = 0.14f) else amber.copy(alpha = 0.10f)
-    val borderTint = amber.copy(alpha = if (colors.isDark) 0.34f else 0.24f)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(PendingBannerShape)
-            .background(bannerBg)
-            .drawWithCache {
-                val strokePx = 0.8.dp.toPx()
-                val stroke = Stroke(strokePx)
-                val halfStroke = strokePx * 0.5f
-                val insetOffset = Offset(halfStroke, halfStroke)
-                val insetSize = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f))
-                val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
-                onDrawBehind {
-                    drawRoundRect(
-                        color = borderTint,
-                        topLeft = insetOffset,
-                        size = insetSize,
-                        cornerRadius = corner,
-                        style = stroke,
-                    )
-                }
-            }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SquircleIconTile(
-            systemName = "arrow.clockwise",
-            tint = amber,
-            size = 34.dp,
-            iconSize = 16.dp,
-            cornerRadius = 10.dp,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = IosTypography.subheadline.copy(fontWeight = FontWeight(650)),
-                color = colors.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = IosTypography.caption1,
-                color = colors.secondaryContent,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val gradient = remember(palette) {
+            Brush.linearGradient(listOf(palette.first, palette.second))
         }
-        GlasmioButton(
-            onClick = onAction,
-            size = GlasmioButtonSize.Small,
-            emphasis = GlassEmphasis.Prominent,
-            sampleBackdrop = false,
+        val initial = remember(appName) { appName.take(1).uppercase(Locale.ROOT) }
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(gradient),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(actionLabel)
-        }
-        if (onDismiss != null) {
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .clip(PillCapsuleShape)
-                    .clickable(role = Role.Button, onClick = onDismiss),
-                contentAlignment = Alignment.Center,
-            ) {
-                SfIcon("xmark", contentDescription = "Dismiss", size = 12.dp, tint = colors.secondaryContent)
-            }
-        }
-    }
-}
-
-/**
- * Horizontally scrollable capsule filter chips inspired by Miuix Filter tags & iOS 27 pills.
- */
-@Composable
-internal fun QuickFilterChipsRow(
-    chips: List<String>,
-    selectedChip: String?,
-    onChipClick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGlassColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        chips.forEach { chip ->
-            val selected = chip == selectedChip
-            val bg = if (selected) colors.accent else colors.elevatedBackground
-            val fg = if (selected) Color.White else colors.content
-            val borderColor = if (selected) Color.Transparent else colors.separator.copy(alpha = 0.7f)
-            Row(
-                modifier = Modifier
-                    .height(34.dp)
-                    .clip(PillCapsuleShape)
-                    .background(bg)
-                    .border(0.6.dp, borderColor, PillCapsuleShape)
-                    .clickable(role = Role.Button) { onChipClick(chip) }
-                    .padding(horizontal = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (!selected) {
-                    SfIcon("sparkle", contentDescription = null, size = 11.dp, tint = colors.accent)
-                }
-                Text(
-                    text = chip,
-                    style = IosTypography.subheadline.copy(fontWeight = FontWeight(590)),
-                    color = fg,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                text = initial,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = (size.value * 0.48f).sp,
+            )
         }
     }
 }
@@ -518,40 +336,4 @@ internal fun rememberSelfAppIcon(): ImageBitmap? {
         bitmap = loaded
     }
     return bitmap
-}
-
-@Composable
-internal fun AppCrestLogo(
-    size: Dp = 84.dp,
-    modifier: Modifier = Modifier,
-) {
-    val icon = rememberSelfAppIcon()
-    val colors = LocalGlassColors.current
-    val shape = remember(size) { ContinuousRoundedRectangle((size.value * 0.27f).dp) }
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        colors.accent.copy(alpha = 0.22f),
-                        colors.elevatedBackground,
-                    ),
-                ),
-            )
-            .border(1.dp, colors.content.copy(alpha = 0.12f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (icon != null) {
-            Image(
-                bitmap = icon,
-                contentDescription = "ForkAlloy Logo",
-                modifier = Modifier.size(size),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            SfIcon("square.3.layers.3d", contentDescription = "ForkAlloy Logo", size = size * 0.45f, tint = colors.accent)
-        }
-    }
 }

@@ -13,8 +13,8 @@ about DASH, JXL and carousels.
 - **Min Android** 12 (API 31) — the settings app needs it
 - **Target / compile** API 37
 - **Framework** LSPosed / libxposed, module API 102
-- **Build** JDK 21, Android SDK Platform 37, NDK 27.2 + CMake 3.22.1
-- **License** GPL-3.0 (the vendored Glasmio copy keeps its own Apache-2.0)
+- **Build** JDK 21, Android SDK Platform 37
+- **License** GPL-3.0
 
 ## What it does
 
@@ -48,55 +48,30 @@ disable the old one first, then re-select your patches; toggles do not carry acr
 
 ## The settings app
 
-ForkAlloy does not ship a settings list, and it no longer ships one look. There are two whole UI
-stacks, switchable at runtime in **Module → UI style**:
+ForkAlloy ships a HyperOS-style settings manager built on
+[Miuix](https://github.com/compose-miuix-ui/miuix) and bundled with HarmonyOS Sans, with two
+home layouts switchable at runtime in **Settings → Home Layout**:
 
-- **Miuix** (default) — HyperOS / Aster & KernelSU aesthetic on
-  [Miuix](https://github.com/compose-miuix-ui/miuix), bundled with HarmonyOS Sans. Two home layouts:
-  *Aster Panorama* (left vertical clock and dock rail under a full-bleed hero card) and
-  *KernelSU Classic* (status dashboard plus bottom navigation). No shader work, so it holds a full
-  120 Hz frame on the reference device.
-- **Liquid Glass** — the iOS 27 recreation built on a vendored copy of
-  [Glasmio](https://github.com/NEORUAA/Glasmio). A shared backdrop is recorded from the rendered
-  page and bent through real-time shader refraction, so the bar, cards and sheets behave like
-  physical glass instead of drawing a translucent rectangle. Costs GPU time; see the note below.
+- **Aster Panorama** (default) — left vertical clock, battery and dock rail alongside a full-bleed
+  hero card with parallax wallpaper and smooth bottom dissolve.
+- **KernelSU Classic** — clean status dashboard card with device info and bottom navigation bar.
 
-Both share the same patch list, the same remote store and the same search.
+What it includes:
 
-What is true for either style:
+- **Apps** — All / Installed / Available filters, list or 2-column grid, real launcher icons,
+  installed version, patch count per app, sort sheet and inline search matching app names, package
+  names, patch names and descriptions.
+- **App page** — collapsing header, progress summary card, All / On / Off patch filter, inline
+  patch search, bulk actions (Enable All / Disable All / Restore Defaults) with confirmation
+  dialogs, App Details sheet and direct link to system App Info. Also reachable as a standalone
+  activity for deep links.
+- **Settings** — Home Layout, Typography (HarmonyOS Sans or System), Theme, Accent Color,
+  Rendering Mode (Auto / Lite / Full Quality), catalog layout, Installed First toggle, hide
+  launcher icon and update check.
 
-- **Apps** — segmented All / Installed filter, list or grid, real launcher icons, installed
-  version, patch count per app, pull to refresh.
-- **App page** — pinned header with a collapsing large title, an All / On / Off filter, and a patch
-  menu. Each patch is a switch with its description. The App Details sheet reports the package,
-  installed version, enabled count, dex loader and LSPosed connection, and links straight to the
-  system app-info screen. The same screen is reachable as a standalone activity for deep links.
-- **Materials** — Liquid Glass only: Standard, Regular Glass and Clear Glass applied live across the
-  app, an Adaptive Glass playground you drag through light and shade, and samples of the four
-  navigation materials.
-- **Module** — UI style, home layout, font, accent, theme, surface material, performance mode
-  (Auto / Quality / Lite), Adaptive Glass, Separate Search Button, HDR Effects, Reduce Transparency,
-  hide the launcher icon, update check.
-- **Search** — matches app names, package names, patch names and patch descriptions, then jumps into
-  the app page with the matching patch highlighted.
-- **Navigation** — iOS push/pop with interactive edge-swipe back under Liquid Glass, morphing header
-  buttons, bottom sheets and the Liquid Glass tab bar with its lifted lens.
-
-Glass is GPU work: every glass surface samples a recorded backdrop through a refraction shader. On a
-1440×3200 120 Hz panel the measured cost of a scroll is p50 5 ms under Miuix and p50 14 ms under
-Liquid Glass; the 120 Hz budget is 8.3 ms, so only Miuix holds a full frame there. Three ways down:
-
-1. **Module → UI style → Miuix.** No shader work at all.
-2. **Module → Performance mode → Lite.** Disables live blur, shaders and the wallpaper while
-   keeping the Liquid Glass layout. Measured at p50 8 ms on the same device.
-3. **Module → Reduce Transparency.** Flat opaque surfaces, same controls, no per-frame shader.
-
-`Auto` picks Lite on its own for low-RAM devices and under Battery Saver. The wallpaper behind
-Regular and Clear is generated once per light/dark appearance at display resolution and cached, not
-redrawn per frame.
-
-UI preferences are separate from patch toggles. They live in the `forkalloy-ui` shared preferences
-file and never touch the module's patch store.
+`Auto` picks Lite mode automatically on low-RAM devices and under Battery Saver, disabling the
+hero wallpaper and blur for minimal memory use and smooth 60–120 Hz scrolling. UI preferences live
+in the `forkalloy-ui` shared preferences file and never touch the module's remote patch store.
 
 ## Build
 
@@ -122,19 +97,8 @@ EOF
 Without `signing.properties` the release task still produces an APK, just unsigned — it will not
 install.
 
-`glasmio-glass` compiles `liquid_menu_sdf.cpp` through CMake, so the build needs an NDK 27 or newer
-and CMake 3.22.1:
-
-```bash
-sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
-```
-
-`glasmio-glass/build.gradle.kts` scans `$ANDROID_HOME/ndk` and uses the highest installed 27+ NDK, so
-an existing newer NDK is fine; the pinned 27.2.12479018 is only the fallback.
-
 `morphe-patches` and `morphe-patches-library` are submodules supplying shared extension code. A
-plain `git clone` without `--recurse-submodules` will not configure. Glasmio is **not** a submodule:
-it is vendored under `third_party/glasmio` so the UI can be fixed in-tree.
+plain `git clone` without `--recurse-submodules` will not configure.
 
 ## Versioning
 
@@ -230,16 +194,6 @@ cannot take and leaves a line in the report instead.
 shape of their call rather than by source-information strings, because Meta and ByteDance delete
 those on every rewrite.
 
-**The UI is a dependency, not a skin.** Glasmio is vendored, pinned and built from source in this
-repository. A Compose or Material bump cannot silently change how the glass looks, and a rendering
-bug can be fixed here instead of waiting for an upstream release.
-
-**Glass has a floor.** The expensive part of the UI is not the layout, it is recording the backdrop
-and running refraction over it. Anything that increases the number of live glass surfaces increases
-frame time on the same GPU. That is why Liquid Glass is a style you choose rather than the only
-style, why Performance mode exists on top of it, and why the wallpaper is rasterized once per
-appearance at display resolution instead of being re-recorded per frame.
-
 **A report that flatters itself is worse than no report.** Counting a switched-off patch as applied
 makes the one number everyone reads meaningless, so the report separates applied, enabled and total,
 and lists the switched-off ones by name.
@@ -257,25 +211,16 @@ app/src/main/java/io/github/nexalloy/
 ├── mrxsin/                  # Gmail
 ├── v4n1x/                   # SoundCloud
 └── activity/                # settings app
-    ├── SettingsActivity.kt          # Liquid Glass shell: tabs, navigation, search, Materials
-    ├── MiuixUiScreen.kt             # Miuix shell: Aster Panorama and KernelSU Classic layouts
-    ├── ForkAlloyUiComponents.kt     # shared cards, rows and badges used by both shells
-    ├── PatchEditorScreen.kt         # per-app patch list, sheets, menus
+    ├── SettingsActivity.kt          # main activity hosting Miuix theme & lifecycle
+    ├── MiuixUiScreen.kt             # Miuix shell: Aster Panorama, KernelSU Classic, Apps, Patch Detail & Settings
+    ├── ForkAlloyUiComponents.kt     # shared catalog sorting, icon/version caches & badges
     ├── AppPatchSettingsActivity.kt  # single-app entry for deep links
-    ├── ForkAlloyGlassTheme.kt       # theme tokens and the icon resolver
-    ├── GlassBackdrop.kt             # generated silk wallpaper, cached per appearance
+    ├── ForkAlloyGlassTheme.kt       # Miuix Monet theme & HarmonyOS Sans typography
+    ├── GlassBackdrop.kt             # Aster Panorama silk wallpaper cache
     └── GlassPrefs.kt                # UI preferences, kept apart from patch toggles
 
 app/src/test/java/io/github/nexalloy/
 └── FingerprintsKtTest.kt    # fingerprint gate
-
-third_party/glasmio/         # vendored Glasmio (upstream 7a2ef85, Apache-2.0)
-├── glasmio-core/            # theme, typography, spacing, safe area
-├── glasmio-glass/           # backdrop capture, refraction, liquid menus (native SDF kernel)
-├── glasmio-ui/              # grouped lists, sheets, menus, switches
-├── glasmio-scaffold/        # navigation scaffold, header motion, floating search
-├── glasmio-preference/      # preference row built on the glass surfaces
-└── glasmio-icons/           # SF Symbols resolver and bundled artwork
 
 morphe-patches/              # submodule: ReVanced/Morphe extension sources
 morphe-patches-library/      # submodule: shared extension library
@@ -310,40 +255,22 @@ that this project is built on.
   consumed here as submodules.
 
 **Settings UI**
-- **[NEORUAA / Glasmio](https://github.com/NEORUAA/Glasmio)** — the iOS 27 Liquid Glass recreation one
-  of the two settings shells is built on, vendored under `third_party/glasmio` at upstream `7a2ef85`
-  (Apache-2.0). Backdrop hosting, the navigation scaffold, grouped lists, Liquid Menus, bottom
-  sheets, the floating navigation bar, the preference rows and the SF Symbols catalog are all
-  Glasmio's.
 - **[Miuix](https://github.com/compose-miuix-ui/miuix)** — the HyperOS / Miuix component set the
-  default settings shell is built on, plus the display-cutout safe-area repair and overscroll
-  behaviour adapted alongside it (Apache-2.0).
+  settings manager is built on (Apache-2.0).
+- **[Aster](https://github.com/LyraVoid/Aster)** & **[KernelSU](https://github.com/tiann/KernelSU)** —
+  Panorama Home and classic dashboard UX inspiration.
 - **HarmonyOS Sans** — the bundled UI font. Huawei retains copyright; it is redistributed under the
   terms the HarmonyOS Sans release carries, not under this project's GPL.
-- **[Kyant](https://github.com/Kyant0)** — `AndroidLiquidGlass` (the refraction math, backdrop
-  capture and magnifier optics Glasmio adapts), and `Capsule` + `Shapes`, the continuous-corner
-  primitives the glass is drawn with.
-- **Calvin Liang** — [Reorderable](https://github.com/Calvin-LL/Reorderable), drag reordering.
-- **AndroidX / Google** — Compose, Material, lifecycle, activity, and the vector icon fallbacks.
-
-Glasmio's own notices — including the Apache-2.0 text and the per-file attributions — ship with the
-code at
-[`third_party/glasmio/THIRD_PARTY_NOTICES.md`](third_party/glasmio/THIRD_PARTY_NOTICES.md) and
-[`third_party/glasmio/licenses/`](third_party/glasmio/licenses/). Apple's iOS 27 design library is a
-visual reference only; no Apple fonts are bundled, and the Apple-owned artwork Glasmio ships in its
-demo is not redistributed here.
+- **AndroidX / Google** — Compose, lifecycle and activity.
 
 **Framework**
 - **[LSPosed](https://github.com/LSPosed/LSPosed)** and **libxposed** — the hooking framework and the
   API this module compiles against.
 
-**Iconography**
-- Apple's SF Symbols codepoints, as catalogued by Glasmio. The font itself is not distributed here.
-
 **Fork maintenance**
-- **HiwaYoshihiro** — the fork itself: new module identity, CI, the Glasmio settings rebuild
-  (navigation architecture, Materials studio, silk wallpaper, patch editor), and the fingerprint work
-  for Instagram, Threads, Facebook, TikTok and X.
+- **HiwaYoshihiro** — the fork itself: new module identity, CI, the Miuix settings rebuild
+  (Aster Panorama & KernelSU Classic layouts, HarmonyOS Sans, patch editor), and the fingerprint
+  work for Instagram, Threads, Facebook, TikTok and X.
 
 ### A note on attribution
 
@@ -355,5 +282,4 @@ file exists.
 
 ## License
 
-GPL-3.0. See [`LICENSE`](LICENSE). Forks inherit it. The vendored `third_party/glasmio` tree remains
-Apache-2.0, with its notices preserved.
+GPL-3.0. See [`LICENSE`](LICENSE). Forks inherit it.

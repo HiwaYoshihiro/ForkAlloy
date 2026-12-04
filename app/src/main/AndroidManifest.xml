@@ -52,7 +52,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:showForAllUsers="true"
-            android:theme="@style/GlasmioSettingsTheme">
+            android:theme="@style/MiuixSettingsTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
@@ -63,6 +63,6 @@
             android:name=".activity.AppPatchSettingsActivity"
             android:exported="false"
             android:parentActivityName=".activity.SettingsActivity"
-            android:theme="@style/GlasmioSettingsTheme" />
+            android:theme="@style/MiuixSettingsTheme" />
     </application>
 </manifest>

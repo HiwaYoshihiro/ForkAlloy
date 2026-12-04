@@ -231,6 +231,28 @@ class PerformanceOptimizationTest {
         assertFalse(check("who-to-follow-1", hideWhoToFollow = false))
         assertTrue(check("who-to-follow-1", hideWhoToFollow = true))
     }
+
+    @Test
+    fun `AppPatchInfo resolves patches lazily without touching other target apps`() {
+        var providerCalls = 0
+        val info = AppPatchInfo(
+            appName = "Sample",
+            packageName = "com.example.sample",
+            patchesProvider = {
+                providerCalls++
+                emptyArray()
+            },
+        )
+        assertEquals(0, providerCalls)
+        assertEquals("com.example.sample", info.packageName)
+        assertEquals(0, providerCalls)
+
+        val first = info.patches
+        val second = info.patches
+        assertEquals(1, providerCalls)
+        assertEquals(0, first.size)
+        assertTrue(first === second)
+    }
 }
 
 private class InMemorySharedPreferences(

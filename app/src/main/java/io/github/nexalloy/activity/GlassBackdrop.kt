@@ -19,16 +19,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Density
-import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.nexalloy.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,21 +30,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Lightweight flat backdrop for Standard mode without offscreen layer allocation or recording. */
-internal data class SolidColorBackdrop(private val color: Color) : Backdrop {
-    override val isCoordinatesDependent: Boolean get() = false
-
-    override fun DrawScope.drawBackdrop(
-        density: Density,
-        coordinates: LayoutCoordinates?,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        drawRect(color)
-    }
-}
-
 /**
- * Authentic iOS 27 Liquid Glass studio wallpaper cache decoded once asynchronously per appearance
+ * Sculpted silk wallpaper cache decoded once asynchronously per appearance for Aster Panorama
  * (backed by compact 1080p WebP assets with a procedural sculpted-silk fallback).
  */
 internal object ForkAlloyWallpaperCache {
@@ -161,7 +142,8 @@ internal object ForkAlloyWallpaperCache {
     private fun renderSilkWallpaper(isDark: Boolean, w: Int, h: Int): Bitmap {
         val wf = w.toFloat()
         val hf = h.toFloat()
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        // Opaque silk wallpaper needs no alpha channel; RGB_565 halves fallback GPU texture RAM.
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
 
@@ -375,8 +357,8 @@ private val LightFallbackBrush = Brush.linearGradient(
 
 @Composable
 internal fun ForkAlloyWallpaper(
+    isDark: Boolean,
     modifier: Modifier = Modifier,
-    isDark: Boolean = LocalGlassColors.current.isDark,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val context = LocalContext.current.applicationContext ?: LocalContext.current

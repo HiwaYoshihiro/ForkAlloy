@@ -5,7 +5,7 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
--optimizations
+# Keep rules for Protobuf Lite, DexKit fingerprints, Morphe XML views/drawables, and libxposed entry.
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:

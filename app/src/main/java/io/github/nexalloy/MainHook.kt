@@ -2,7 +2,6 @@ package io.github.nexalloy
 
 import android.app.Application
 import app.morphe.extension.shared.Utils
-import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
@@ -10,7 +9,6 @@ import io.github.libxposed.api.XposedModuleInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.nexalloy.common.UpdateChecker
 import io.github.nexalloy.morphe.CachingResourceFinder
-import io.github.nexalloy.morphe.ResourceFinder
 import io.github.nexalloy.morphe.resourceMappings
 
 class MainHook : XposedModule() {
@@ -19,7 +17,7 @@ class MainHook : XposedModule() {
     var targetPackageName: String? = null
 
     fun shouldHook(packageName: String): Boolean {
-        if (!patchesByPackage.containsKey(packageName)) return false
+        if (!appPatchByPackage.containsKey(packageName)) return false
         if (targetPackageName == null) targetPackageName = packageName
         return targetPackageName == packageName
     }
@@ -44,23 +42,27 @@ class MainHook : XposedModule() {
                 app.resources.getIdentifier(name, type, param.packageName)
             }
 
-            val patches = patchesByPackage[param.packageName] ?: return@inContext
+            val patches = patchesForPackage(param.packageName) ?: return@inContext
             PatchExecutor(app, param, this).applyPatches(patches)
         }
     }
 
     private fun isReVancedPatched(param: PackageReadyParam): Boolean {
-        return runCatching {
-            param.classLoader.loadClass("app.morphe.extension.shared.Utils")
-        }.isSuccess || runCatching {
-            param.classLoader.loadClass("app.morphe.extension.shared.utils.Utils")
-        }.isSuccess || runCatching {
-            param.classLoader.loadClass("app.revanced.integrations.shared.Utils")
-        }.isSuccess || runCatching {
-            param.classLoader.loadClass("app.revanced.integrations.shared.utils.Utils")
-        }.isSuccess
+        val cl = param.classLoader
+        for (name in PATCHED_MARKER_CLASSES) {
+            if (runCatching { Class.forName(name, false, cl) }.isSuccess) return true
+        }
+        return false
     }
 
+    private companion object {
+        val PATCHED_MARKER_CLASSES = arrayOf(
+            "app.morphe.extension.shared.Utils",
+            "app.morphe.extension.shared.utils.Utils",
+            "app.revanced.integrations.shared.Utils",
+            "app.revanced.integrations.shared.utils.Utils",
+        )
+    }
 }
 
 context(xposed: XposedInterface)
@@ -72,10 +74,7 @@ fun inContext(lpparam: PackageReadyParam, f: (Application) -> Unit) {
             Utils.setContext(app)
             f(app)
             if (modulePath.startsWith("/data/app/")) {
-                val prefs = xposed.getRemotePreferences("prefs")
-                if (!prefs.getBoolean("disable_auto_check_update", false)) {
-                    UpdateChecker().hookNewActivity()
-                }
+                UpdateChecker.maybeHookNewActivity(xposed)
             }
         }
     }

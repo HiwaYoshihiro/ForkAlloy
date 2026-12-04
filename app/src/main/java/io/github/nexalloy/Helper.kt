@@ -92,6 +92,7 @@ inline fun Member.hookMethod(
 fun Member.hookMethodInternal(
     before: IHookCallback?, after: IHookCallback?, priority: Int
 ) {
+    if (before == null && after == null) return
     XposedBridge.hookMethod(this, object : XC_MethodHook(priority) {
         override fun beforeHookedMethod(param: MethodHookParam) {
             before?.invoke(param)
@@ -279,9 +280,11 @@ class ScopedHook : XC_MethodHook() {
 
 lateinit var modulePath: String
 
-private val resourceLoader by lazy @RequiresApi(Build.VERSION_CODES.R) {
+private val moduleApkFile: File by lazy(LazyThreadSafetyMode.PUBLICATION) { File(modulePath) }
+
+private val resourceLoader by lazy {
     val fileDescriptor = ParcelFileDescriptor.open(
-        File(modulePath), ParcelFileDescriptor.MODE_READ_ONLY
+        moduleApkFile, ParcelFileDescriptor.MODE_READ_ONLY
     )
     val provider = ResourcesProvider.loadFromApk(fileDescriptor)
     val loader = ResourcesLoader()
@@ -290,18 +293,12 @@ private val resourceLoader by lazy @RequiresApi(Build.VERSION_CODES.R) {
 }
 
 fun Context.addModuleAssets() {
-    val modulePath = File(modulePath)
-    if (!modulePath.exists()) {
+    if (!moduleApkFile.exists()) {
         Utils.showToastLong("ForkAlloy has been updated")
         Utils.restartApp(this)
-    }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        resources.addLoaders(resourceLoader)
         return
     }
-
-    resources.assets.callMethod("addAssetPath", modulePath.path)
+    resources.addLoaders(resourceLoader)
 }
 
 // Module layouts (e.g. morphe_sb_inline_sponsor_overlay.xml) reference module classes
