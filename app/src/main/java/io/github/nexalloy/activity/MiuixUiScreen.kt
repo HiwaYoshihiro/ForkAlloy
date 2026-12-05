@@ -8,7 +8,12 @@ import android.content.SharedPreferences
 import android.os.BatteryManager
 import android.os.Build
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -67,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +104,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +136,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -179,16 +187,16 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal data class ForkAlloyAccentPreset(val label: String, val argb: Long)
+internal data class ForkAlloyAccentPreset(val label: String, val argb: Long, @StringRes val labelRes: Int)
 
 internal val ForkAlloyAccentPresets: List<ForkAlloyAccentPreset> = listOf(
-    ForkAlloyAccentPreset("System Dynamic", 0L),
-    ForkAlloyAccentPreset("Ocean Blue", 0xFF0A84FFL),
-    ForkAlloyAccentPreset("Emerald", 0xFF28A745L),
-    ForkAlloyAccentPreset("Violet", 0xFF7C4DFFL),
-    ForkAlloyAccentPreset("Amber", 0xFFFF9500L),
-    ForkAlloyAccentPreset("Rose", 0xFFFF375FL),
-    ForkAlloyAccentPreset("Teal", 0xFF00A8B5L),
+    ForkAlloyAccentPreset("System Dynamic", 0L, R.string.fa_accent_system),
+    ForkAlloyAccentPreset("Ocean Blue", 0xFF0A84FFL, R.string.fa_accent_ocean),
+    ForkAlloyAccentPreset("Emerald", 0xFF28A745L, R.string.fa_accent_emerald),
+    ForkAlloyAccentPreset("Violet", 0xFF7C4DFFL, R.string.fa_accent_violet),
+    ForkAlloyAccentPreset("Amber", 0xFFFF9500L, R.string.fa_accent_amber),
+    ForkAlloyAccentPreset("Rose", 0xFFFF375FL, R.string.fa_accent_rose),
+    ForkAlloyAccentPreset("Teal", 0xFF00A8B5L, R.string.fa_accent_teal),
 )
 
 private val SceneRailWidth = 76.dp
@@ -265,6 +273,68 @@ internal fun ForkAlloyMiuixRoot(
     var appsFilterIndex by rememberSaveable { mutableIntStateOf(0) }
     var railExpanded by rememberSaveable { mutableStateOf(true) }
     var subRoute by remember { mutableStateOf<MiuixSubRoute>(MiuixSubRoute.Main) }
+    var showWallpaperSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingWallpaperSlot by remember { mutableStateOf(ForkAlloyWallpaperSlot.Light) }
+    var importingWallpaper by remember { mutableStateOf(false) }
+
+    val latestUiPrefs by rememberUpdatedState(uiPrefs)
+    val latestOnUpdatePrefs by rememberUpdatedState(onUpdatePrefs)
+    val wallpaperImportFailedMsg = stringResource(R.string.fa_wallpaper_import_failed)
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            val targetSlot = pendingWallpaperSlot
+            importingWallpaper = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    ForkAlloyCustomWallpaperStore.importFromUri(context, uri, targetSlot)
+                }
+                importingWallpaper = false
+                result.onSuccess { rev ->
+                    latestOnUpdatePrefs(
+                        latestUiPrefs.withSlotRevision(targetSlot, rev, resetCrop = true),
+                    )
+                }.onFailure {
+                    Toast.makeText(context, wallpaperImportFailedMsg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val launchWallpaperPicker: (ForkAlloyWallpaperSlot) -> Unit = { slot ->
+        pendingWallpaperSlot = slot
+        runCatching {
+            wallpaperPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }.onFailure {
+            Toast.makeText(context, wallpaperImportFailedMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val removeWallpaperSlot: (ForkAlloyWallpaperSlot) -> Unit = { slot ->
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                ForkAlloyCustomWallpaperStore.deleteSlot(context, slot)
+            }
+            val current = latestUiPrefs
+            val next = when (slot) {
+                ForkAlloyWallpaperSlot.Light -> {
+                    val hasDark = current.customDarkWallpaperRev > 0L
+                    current.copy(
+                        customLightWallpaperRev = 0L,
+                        lightWallpaperCrop = ForkAlloyWallpaperCrop.Default,
+                        separateDarkWallpaper = if (hasDark) current.separateDarkWallpaper else false,
+                    )
+                }
+                ForkAlloyWallpaperSlot.Dark -> current.copy(
+                    customDarkWallpaperRev = 0L,
+                    darkWallpaperCrop = ForkAlloyWallpaperCrop.Default,
+                    separateDarkWallpaper = false,
+                )
+            }
+            latestOnUpdatePrefs(next)
+        }
+    }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val selectedTab = pagerState.currentPage
@@ -349,6 +419,8 @@ internal fun ForkAlloyMiuixRoot(
                                 isDark = isDark,
                                 liteActive = liteActive,
                                 railWidth = SceneRailWidth,
+                                customSlot = uiPrefs.activeCustomSlot(isDark),
+                                customRevision = uiPrefs.activeWallpaperRevision(isDark),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer { alpha = railProgressState.value },
@@ -423,6 +495,7 @@ internal fun ForkAlloyMiuixRoot(
                                                     },
                                                     onOpenSettings = { navigateToTab(2) },
                                                     onOpenAbout = { subRoute = MiuixSubRoute.About },
+                                                    onOpenWallpaper = { showWallpaperSheet = true },
                                                     onRefreshInstalled = refreshInstalled,
                                                     onCheckUpdate = onCheckUpdate,
                                                     onOpenUrl = onOpenUrl,
@@ -500,6 +573,7 @@ internal fun ForkAlloyMiuixRoot(
                                         onHideIconChange = onHideIconChange,
                                         onCheckUpdate = onCheckUpdate,
                                         onRefreshInstalled = refreshInstalled,
+                                        onOpenWallpaper = { showWallpaperSheet = true },
                                         onOpenAbout = { subRoute = MiuixSubRoute.About },
                                     )
                                 }
@@ -528,6 +602,23 @@ internal fun ForkAlloyMiuixRoot(
                 }
             }
         }
+
+        MiuixPanoramaWallpaperSheet(
+            show = showWallpaperSheet,
+            uiPrefs = uiPrefs,
+            isDark = isDark,
+            liteActive = liteActive,
+            importing = importingWallpaper,
+            onDismissRequest = { showWallpaperSheet = false },
+            onChooseImage = launchWallpaperPicker,
+            onResetSlot = removeWallpaperSlot,
+            onSeparateDarkChange = { enabled ->
+                onUpdatePrefs(uiPrefs.copy(separateDarkWallpaper = enabled))
+            },
+            onCropChange = { slot, crop ->
+                onUpdatePrefs(uiPrefs.withSlotCrop(slot, crop))
+            },
+        )
     }
 }
 
@@ -543,14 +634,14 @@ private fun MiuixBottomNavigationBar(
         NavigationBarItem(
             modifier = Modifier.weight(1f),
             icon = MiuixIcons.Home,
-            label = "Home",
+            label = stringResource(R.string.fa_nav_home),
             selected = selectedTab == 0,
             onClick = { onSelectTab(0) },
         )
         NavigationBarItem(
             modifier = Modifier.weight(1f),
             icon = MiuixIcons.GridView,
-            label = "Apps",
+            label = stringResource(R.string.fa_nav_apps),
             selected = selectedTab == 1,
             onClick = { onSelectTab(1) },
             badge = if (installedCount > 0) {
@@ -567,7 +658,7 @@ private fun MiuixBottomNavigationBar(
         NavigationBarItem(
             modifier = Modifier.weight(1f),
             icon = MiuixIcons.Settings,
-            label = "Settings",
+            label = stringResource(R.string.fa_nav_settings),
             selected = selectedTab == 2,
             onClick = { onSelectTab(2) },
         )
@@ -579,6 +670,8 @@ private fun MiuixSceneBackdrop(
     isDark: Boolean,
     liteActive: Boolean,
     railWidth: Dp,
+    customSlot: ForkAlloyWallpaperSlot? = null,
+    customRevision: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.clipToBounds()) {
@@ -598,6 +691,8 @@ private fun MiuixSceneBackdrop(
         if (!liteActive) {
             ForkAlloyBlurredWallpaper(
                 isDark = isDark,
+                customSlot = customSlot,
+                customRevision = customRevision,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -681,7 +776,7 @@ private fun MiuixAsterSceneRail(
                     MiuixRailNavItem(
                         selected = selectedTab == 0,
                         icon = MiuixIcons.Home,
-                        label = "Home",
+                        label = stringResource(R.string.fa_nav_home),
                         showLabel = showLabels,
                         compact = compact,
                         onClick = { onSelectTab(0) },
@@ -689,7 +784,11 @@ private fun MiuixAsterSceneRail(
                     MiuixRailNavItem(
                         selected = selectedTab == 1,
                         icon = MiuixIcons.GridView,
-                        label = if (installedCount > 0) "Apps ($installedCount)" else "Apps",
+                        label = if (installedCount > 0) {
+                            stringResource(R.string.fa_nav_apps_count, installedCount)
+                        } else {
+                            stringResource(R.string.fa_nav_apps)
+                        },
                         showLabel = showLabels,
                         compact = compact,
                         onClick = { onSelectTab(1) },
@@ -697,7 +796,7 @@ private fun MiuixAsterSceneRail(
                     MiuixRailNavItem(
                         selected = selectedTab == 2,
                         icon = MiuixIcons.Settings,
-                        label = "Settings",
+                        label = stringResource(R.string.fa_nav_settings),
                         showLabel = showLabels,
                         compact = compact,
                         onClick = { onSelectTab(2) },
@@ -706,7 +805,7 @@ private fun MiuixAsterSceneRail(
                     MiuixRailNavItem(
                         selected = false,
                         icon = MiuixIcons.Theme,
-                        label = if (isDark) "Light" else "Dark",
+                        label = stringResource(if (isDark) R.string.fa_theme_light else R.string.fa_theme_dark),
                         showLabel = showLabels,
                         compact = compact,
                         onClick = onToggleDark,
@@ -714,7 +813,7 @@ private fun MiuixAsterSceneRail(
                     MiuixRailNavItem(
                         selected = false,
                         icon = MiuixIcons.Info,
-                        label = "About",
+                        label = stringResource(R.string.fa_nav_about),
                         showLabel = showLabels,
                         compact = compact,
                         onClick = onOpenAbout,
@@ -938,6 +1037,14 @@ internal fun timeGreetingForHour(hour: Int): String = when (hour) {
     else -> "Good night"
 }
 
+@StringRes
+internal fun timeGreetingResForHour(hour: Int): Int = when (hour) {
+    in 5..11 -> R.string.fa_greeting_morning
+    in 12..17 -> R.string.fa_greeting_afternoon
+    in 18..22 -> R.string.fa_greeting_evening
+    else -> R.string.fa_greeting_night
+}
+
 private fun deviceDisplayName(): String {
     val brand = Build.BRAND.orEmpty().trim()
     val model = Build.MODEL.orEmpty().trim()
@@ -969,6 +1076,7 @@ private fun MiuixAsterHomePanel(
     onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenWallpaper: () -> Unit,
     onRefreshInstalled: () -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -1001,6 +1109,7 @@ private fun MiuixAsterHomePanel(
                     MiuixAsterHeroCard(
                         service = service,
                         serviceApiVersion = serviceApiVersion,
+                        uiPrefs = uiPrefs,
                         liteActive = liteActive,
                         isDark = isDark,
                         railExpanded = railExpanded,
@@ -1008,6 +1117,7 @@ private fun MiuixAsterHomePanel(
                         scrollsWithPage = false,
                         shape = RoundedCornerShape(24.dp),
                         onToggleRail = onToggleRail,
+                        onOpenWallpaper = onOpenWallpaper,
                         onOpenTools = { showQuickActions = true },
                         modifier = Modifier
                             .weight(0.46f)
@@ -1051,6 +1161,7 @@ private fun MiuixAsterHomePanel(
                     MiuixAsterHeroCard(
                         service = service,
                         serviceApiVersion = serviceApiVersion,
+                        uiPrefs = uiPrefs,
                         liteActive = liteActive,
                         isDark = isDark,
                         railExpanded = railExpanded,
@@ -1058,6 +1169,7 @@ private fun MiuixAsterHomePanel(
                         scrollsWithPage = true,
                         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                         onToggleRail = onToggleRail,
+                        onOpenWallpaper = onOpenWallpaper,
                         onOpenTools = { showQuickActions = true },
                         modifier = Modifier
                             .padding(horizontal = 14.dp)
@@ -1095,7 +1207,7 @@ private fun MiuixAsterHomePanel(
 
     OverlayBottomSheet(
         show = showQuickActions,
-        title = "Quick Actions",
+        title = stringResource(R.string.fa_quick_actions),
         onDismissRequest = { showQuickActions = false },
     ) {
         Column(
@@ -1106,35 +1218,41 @@ private fun MiuixAsterHomePanel(
         ) {
             Card(Modifier.fillMaxWidth()) {
                 ArrowPreference(
-                    title = "Refresh Installed Apps",
-                    summary = "Re-scan packages detected on this device",
+                    title = stringResource(R.string.fa_action_refresh_installed),
+                    summary = stringResource(R.string.fa_action_refresh_installed_summary),
                     startAction = { MiuixPrefIcon(MiuixIcons.Refresh) },
                     onClick = { showQuickActions = false; onRefreshInstalled() },
                 )
                 ArrowPreference(
-                    title = "Check for Updates",
-                    summary = "Current build v${BuildConfig.VERSION_NAME}",
+                    title = stringResource(R.string.fa_action_check_updates),
+                    summary = stringResource(R.string.fa_action_current_build, BuildConfig.VERSION_NAME),
                     startAction = { MiuixPrefIcon(MiuixIcons.Update) },
                     onClick = { showQuickActions = false; onCheckUpdate() },
                 )
                 ArrowPreference(
-                    title = if (isDark) "Switch to Light Theme" else "Switch to Dark Theme",
+                    title = stringResource(R.string.fa_wallpaper_title),
+                    summary = wallpaperSummaryLabel(uiPrefs),
+                    startAction = { MiuixPrefIcon(MiuixIcons.Photos) },
+                    onClick = { showQuickActions = false; onOpenWallpaper() },
+                )
+                ArrowPreference(
+                    title = stringResource(if (isDark) R.string.fa_action_switch_light else R.string.fa_action_switch_dark),
                     startAction = { MiuixPrefIcon(MiuixIcons.Theme) },
                     onClick = { showQuickActions = false; onToggleDark() },
                 )
                 ArrowPreference(
-                    title = "Switch to KernelSU Classic Home",
-                    summary = "Use classic status dashboard & bottom bar",
+                    title = stringResource(R.string.fa_action_switch_classic),
+                    summary = stringResource(R.string.fa_action_switch_classic_summary),
                     startAction = { MiuixPrefIcon(MiuixIcons.HorizontalSplit) },
                     onClick = { showQuickActions = false; onSwitchToClassic() },
                 )
                 ArrowPreference(
-                    title = "Settings",
+                    title = stringResource(R.string.fa_nav_settings),
                     startAction = { MiuixPrefIcon(MiuixIcons.Settings) },
                     onClick = { showQuickActions = false; onOpenSettings() },
                 )
                 ArrowPreference(
-                    title = "About ForkAlloy",
+                    title = stringResource(R.string.fa_link_about_forkalloy),
                     startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                     onClick = { showQuickActions = false; onOpenAbout() },
                 )
@@ -1147,6 +1265,7 @@ private fun MiuixAsterHomePanel(
 private fun MiuixAsterHeroCard(
     service: XposedService?,
     serviceApiVersion: Int?,
+    uiPrefs: ForkAlloyUiPreferences,
     liteActive: Boolean,
     isDark: Boolean,
     railExpanded: Boolean,
@@ -1154,6 +1273,7 @@ private fun MiuixAsterHeroCard(
     scrollsWithPage: Boolean,
     shape: Shape,
     onToggleRail: () -> Unit,
+    onOpenWallpaper: () -> Unit,
     onOpenTools: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1171,6 +1291,9 @@ private fun MiuixAsterHeroCard(
         if (!liteActive) {
             ForkAlloyWallpaper(
                 isDark = isDark,
+                customSlot = uiPrefs.activeCustomSlot(isDark),
+                customRevision = uiPrefs.activeWallpaperRevision(isDark),
+                crop = uiPrefs.activeWallpaperCrop(isDark),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1212,22 +1335,44 @@ private fun MiuixAsterHeroCard(
                 ),
         )
 
-        // Top-right rail collapse/expand pill button (Aster signature affordance).
-        IconButton(
-            onClick = onToggleRail,
+        // Top-right wallpaper picker & rail collapse/expand pill buttons (Aster signature affordances).
+        Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.24f)),
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = MiuixIcons.Sidebar,
-                contentDescription = if (railExpanded) "Collapse rail" else "Expand rail",
-                modifier = Modifier.size(20.dp),
-                tint = Color.White,
-            )
+            if (!liteActive) {
+                IconButton(
+                    onClick = onOpenWallpaper,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.24f)),
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Photos,
+                        contentDescription = stringResource(R.string.fa_cd_wallpaper),
+                        modifier = Modifier.size(19.dp),
+                        tint = Color.White,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onToggleRail,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.24f)),
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Sidebar,
+                    contentDescription = stringResource(if (railExpanded) R.string.fa_cd_collapse_rail else R.string.fa_cd_expand_rail),
+                    modifier = Modifier.size(20.dp),
+                    tint = Color.White,
+                )
+            }
         }
 
         // Status header + 2-column version strip anchored cleanly at the hero foot.
@@ -1259,7 +1404,7 @@ private fun MiuixAsterHeroCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (active) "ForkAlloy Active" else "Preview Mode",
+                        text = stringResource(if (active) R.string.fa_status_active else R.string.fa_status_preview),
                         style = MiuixTheme.textStyles.title4,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface,
@@ -1267,7 +1412,7 @@ private fun MiuixAsterHeroCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (active) "LSPosed remote hooks connected" else "Enable ForkAlloy in LSPosed Manager",
+                        text = stringResource(if (active) R.string.fa_status_lsposed_connected else R.string.fa_status_activate_prompt),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
@@ -1277,7 +1422,7 @@ private fun MiuixAsterHeroCard(
                 IconButton(onClick = onOpenTools, modifier = Modifier.size(42.dp)) {
                     Icon(
                         imageVector = MiuixIcons.More,
-                        contentDescription = "Quick Actions",
+                        contentDescription = stringResource(R.string.fa_quick_actions),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -1288,7 +1433,7 @@ private fun MiuixAsterHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MiuixSceneStatusColumn(
-                    title = "Module",
+                    title = stringResource(R.string.fa_label_module),
                     value = "v${BuildConfig.VERSION_NAME}",
                     modifier = Modifier.weight(1f),
                 )
@@ -1300,11 +1445,11 @@ private fun MiuixAsterHeroCard(
                         .background(MiuixTheme.colorScheme.dividerLine),
                 )
                 MiuixSceneStatusColumn(
-                    title = "LSPosed",
+                    title = stringResource(R.string.fa_label_lsposed),
                     value = when {
                         serviceApiVersion != null -> "API v$serviceApiVersion"
-                        active -> "Connected"
-                        else -> "Inactive"
+                        active -> stringResource(R.string.fa_state_connected)
+                        else -> stringResource(R.string.fa_state_inactive)
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -1341,7 +1486,8 @@ private fun MiuixSceneStatusColumn(
 
 @Composable
 private fun MiuixAsterGreeting(modifier: Modifier = Modifier) {
-    val greeting = remember { timeGreetingForHour(LocalTime.now().hour) }
+    val greetingHour = remember { LocalTime.now().hour }
+    val greeting = stringResource(timeGreetingResForHour(greetingHour))
     val device = remember { deviceDisplayName() }
     Column(modifier) {
         Text(
@@ -1353,7 +1499,7 @@ private fun MiuixAsterGreeting(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "ForkAlloy Patch Manager",
+            text = stringResource(R.string.fa_subtitle_patch_manager),
             style = MiuixTheme.textStyles.title3,
             fontWeight = FontWeight.SemiBold,
             color = MiuixTheme.colorScheme.onSurface,
@@ -1390,7 +1536,11 @@ private fun MiuixAsterInfoColumn(
                 colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 Text(
-                    text = if (modifiedPackages.size == 1) "Force Stop Modified App" else "Force Stop ${modifiedPackages.size} Modified Apps",
+                    text = if (modifiedPackages.size == 1) {
+                        stringResource(R.string.fa_cta_force_stop_one)
+                    } else {
+                        stringResource(R.string.fa_cta_force_stop_many, modifiedPackages.size)
+                    },
                     color = MiuixTheme.colorScheme.onPrimary,
                     fontWeight = FontWeight.Medium,
                 )
@@ -1402,7 +1552,11 @@ private fun MiuixAsterInfoColumn(
                 colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 Text(
-                    text = if (installedCount > 0) "Manage Installed Apps ($installedCount)" else "Browse Supported Apps",
+                    text = if (installedCount > 0) {
+                        stringResource(R.string.fa_cta_manage_installed, installedCount)
+                    } else {
+                        stringResource(R.string.fa_cta_browse_supported)
+                    },
                     color = MiuixTheme.colorScheme.onPrimary,
                     fontWeight = FontWeight.Medium,
                 )
@@ -1414,16 +1568,16 @@ private fun MiuixAsterInfoColumn(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MiuixStatCountCard(
-                label = "Installed Apps",
+                label = stringResource(R.string.fa_stat_installed_apps),
                 count = installedCount,
-                subtitle = "of ${appPatchConfigurations.size} supported",
+                subtitle = stringResource(R.string.fa_stat_of_supported, appPatchConfigurations.size),
                 onClick = onOpenInstalledApps,
                 modifier = Modifier.weight(1f),
             )
             MiuixStatCountCard(
-                label = "Total Patches",
+                label = stringResource(R.string.fa_stat_total_patches),
                 count = totalPatches,
-                subtitle = "runtime hooks",
+                subtitle = stringResource(R.string.fa_stat_runtime_hooks),
                 onClick = onOpenAllApps,
                 modifier = Modifier.weight(1f),
             )
@@ -1439,13 +1593,13 @@ private fun MiuixAsterInfoColumn(
 
         Card(Modifier.fillMaxWidth()) {
             ArrowPreference(
-                title = "Documentation & FAQ",
+                title = stringResource(R.string.fa_link_docs_title),
                 summary = "github.com/HiwaYoshihiro/ForkAlloy",
                 startAction = { MiuixPrefIcon(MiuixIcons.Help) },
                 onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
             )
             ArrowPreference(
-                title = "About & Credits",
+                title = stringResource(R.string.fa_link_about_credits),
                 summary = "ForkAlloy · Morphe · Miuix · Aster",
                 startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                 onClick = onOpenAbout,
@@ -1508,29 +1662,29 @@ private fun MiuixDeviceInfoCard(
         val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
         "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · $abi"
     }
-    val renderSummary = remember(uiPrefs.homeLayout, uiPrefs.fontStyle, liteActive) {
-        val mode = if (liteActive) "Lite" else "Standard"
-        "Miuix (${uiPrefs.homeLayout.label}) · ${uiPrefs.fontStyle.label} · $mode"
-    }
+    val layoutLabel = stringResource(uiPrefs.homeLayout.labelRes)
+    val fontLabel = stringResource(uiPrefs.fontStyle.labelRes)
+    val modeLabel = stringResource(if (liteActive) R.string.fa_render_mode_lite_short else R.string.fa_render_mode_standard_short)
+    val renderSummary = "Miuix ($layoutLabel) · $fontLabel · $modeLabel"
 
     Card(Modifier.fillMaxWidth()) {
         BasicComponent(
-            title = "Module Version",
+            title = stringResource(R.string.fa_info_module_version),
             summary = "v$versionLabel · $buildStamp",
             startAction = { MiuixPrefIcon(MiuixIcons.Layers) },
         )
         BasicComponent(
-            title = "Device Model",
+            title = stringResource(R.string.fa_info_device_model),
             summary = device,
             startAction = { MiuixPrefIcon(MiuixIcons.Phone) },
         )
         BasicComponent(
-            title = "System Environment",
+            title = stringResource(R.string.fa_info_system_env),
             summary = androidLabel,
             startAction = { MiuixPrefIcon(MiuixIcons.All) },
         )
         BasicComponent(
-            title = "Interface Engine",
+            title = stringResource(R.string.fa_info_interface_engine),
             summary = if (serviceActive) "$renderSummary · LSPosed OK" else renderSummary,
             startAction = { MiuixPrefIcon(MiuixIcons.Tune) },
         )
@@ -1584,10 +1738,10 @@ private fun MiuixClassicHomeTab(
                 scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = onRefreshInstalled) {
-                        Icon(MiuixIcons.Refresh, contentDescription = "Refresh", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Refresh, contentDescription = stringResource(R.string.fa_cd_refresh), tint = MiuixTheme.colorScheme.onSurface)
                     }
                     IconButton(onClick = onToggleDark) {
-                        Icon(MiuixIcons.Theme, contentDescription = "Toggle theme", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Theme, contentDescription = stringResource(R.string.fa_cd_toggle_theme), tint = MiuixTheme.colorScheme.onSurface)
                     }
                 },
             )
@@ -1626,25 +1780,27 @@ private fun MiuixClassicHomeTab(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = if (active) "Working" else "Preview Mode",
+                                text = stringResource(if (active) R.string.fa_status_working else R.string.fa_status_preview),
                                 style = MiuixTheme.textStyles.title2,
                                 fontWeight = FontWeight.Bold,
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (serviceApiVersion != null) {
-                                    "LSPosed API v$serviceApiVersion · v${BuildConfig.VERSION_NAME}"
-                                } else if (active) {
-                                    "LSPosed Active · v${BuildConfig.VERSION_NAME}"
-                                } else {
-                                    "Activate ForkAlloy in LSPosed Manager"
+                                text = when {
+                                    serviceApiVersion != null -> stringResource(
+                                        R.string.fa_status_lsposed_api_version,
+                                        serviceApiVersion,
+                                        BuildConfig.VERSION_NAME,
+                                    )
+                                    active -> stringResource(R.string.fa_status_lsposed_active_version, BuildConfig.VERSION_NAME)
+                                    else -> stringResource(R.string.fa_status_activate_prompt)
                                 },
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = if (liteActive) "LSPosed · Lite Mode" else "LSPosed Module",
+                                text = stringResource(if (liteActive) R.string.fa_status_lsposed_lite else R.string.fa_status_lsposed_module),
                                 style = MiuixTheme.textStyles.footnote1,
                                 fontWeight = FontWeight.Medium,
                                 color = statusAccent,
@@ -1658,9 +1814,13 @@ private fun MiuixClassicHomeTab(
                 item(key = "ksu-modified-banner", contentType = "banner") {
                     val firstPkg = modifiedPackages.first()
                     MiuixPendingRestartCard(
-                        title = if (modifiedPackages.size == 1) "Restart modified app" else "${modifiedPackages.size} apps modified",
-                        subtitle = "Force stop target app(s) so updated patches take effect.",
-                        actionLabel = "App Info",
+                        title = if (modifiedPackages.size == 1) {
+                            stringResource(R.string.fa_pending_restart_one)
+                        } else {
+                            stringResource(R.string.fa_pending_restart_many, modifiedPackages.size)
+                        },
+                        subtitle = stringResource(R.string.fa_pending_restart_subtitle),
+                        actionLabel = stringResource(R.string.fa_action_app_info),
                         onAction = { openAndroidAppInfo(context, firstPkg) },
                     )
                 }
@@ -1672,16 +1832,16 @@ private fun MiuixClassicHomeTab(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     MiuixStatCountCard(
-                        label = "Installed Apps",
+                        label = stringResource(R.string.fa_stat_installed_apps),
                         count = installedCount,
-                        subtitle = "of ${appPatchConfigurations.size} supported",
+                        subtitle = stringResource(R.string.fa_stat_of_supported, appPatchConfigurations.size),
                         onClick = onOpenInstalledApps,
                         modifier = Modifier.weight(1f),
                     )
                     MiuixStatCountCard(
-                        label = "Total Patches",
+                        label = stringResource(R.string.fa_stat_total_patches),
                         count = totalPatches,
-                        subtitle = "runtime hooks",
+                        subtitle = stringResource(R.string.fa_stat_runtime_hooks),
                         onClick = onOpenAllApps,
                         modifier = Modifier.weight(1f),
                     )
@@ -1701,14 +1861,14 @@ private fun MiuixClassicHomeTab(
             item(key = "ksu-links", contentType = "links-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
-                        title = "Documentation & FAQ",
+                        title = stringResource(R.string.fa_link_docs_title),
                         summary = "github.com/HiwaYoshihiro/ForkAlloy",
                         startAction = { MiuixPrefIcon(MiuixIcons.Help) },
                         onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
                     )
                     ArrowPreference(
-                        title = "About ForkAlloy",
-                        summary = "Credits, Morphe patches & open-source licenses",
+                        title = stringResource(R.string.fa_link_about_forkalloy),
+                        summary = stringResource(R.string.fa_link_about_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                         onClick = onOpenAbout,
                     )
@@ -1769,33 +1929,31 @@ private fun MiuixAppsTab(
         }
     }
     val gridRows = remember(displayedApps) { displayedApps.chunked(2) }
-    val filterCounts = remember(nonNullInstalled.size) {
-        val avail = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
-        listOf(
-            0 to "All (${appPatchConfigurations.size})",
-            1 to "Installed (${nonNullInstalled.size})",
-            2 to "Available ($avail)",
-        )
-    }
+    val availCount = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
+    val filterCounts = listOf(
+        0 to stringResource(R.string.fa_filter_all_count, appPatchConfigurations.size),
+        1 to stringResource(R.string.fa_filter_installed_count, nonNullInstalled.size),
+        2 to stringResource(R.string.fa_filter_available_count, availCount),
+    )
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = "Apps",
+                title = stringResource(R.string.fa_nav_apps),
                 scrollBehavior = scrollBehavior,
                 actions = {
                     IconButton(onClick = onToggleLayout) {
                         Icon(
                             imageVector = if (gridLayout) MiuixIcons.ListView else MiuixIcons.GridView,
-                            contentDescription = if (gridLayout) "List view" else "Grid view",
+                            contentDescription = stringResource(if (gridLayout) R.string.fa_cd_list_view else R.string.fa_cd_grid_view),
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
                     }
                     IconButton(onClick = { showSortSheet = true }) {
-                        Icon(MiuixIcons.Sort, contentDescription = "Sort apps", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Sort, contentDescription = stringResource(R.string.fa_cd_sort_apps), tint = MiuixTheme.colorScheme.onSurface)
                     }
                     IconButton(onClick = onRefreshInstalled) {
-                        Icon(MiuixIcons.Refresh, contentDescription = "Refresh", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Refresh, contentDescription = stringResource(R.string.fa_cd_refresh), tint = MiuixTheme.colorScheme.onSurface)
                     }
                 },
             )
@@ -1818,7 +1976,7 @@ private fun MiuixAppsTab(
             item(key = "apps-search", contentType = "search") {
                 TextField(
                     state = searchState,
-                    label = "Search apps or patches…",
+                    label = stringResource(R.string.fa_search_apps_hint),
                     useLabelAsPlaceholder = true,
                     lineLimits = TextFieldLineLimits.SingleLine,
                     leadingIcon = {
@@ -1834,7 +1992,7 @@ private fun MiuixAppsTab(
                             IconButton(onClick = { searchState.clearText() }) {
                                 Icon(
                                     MiuixIcons.Clear,
-                                    contentDescription = "Clear",
+                                    contentDescription = stringResource(R.string.fa_cd_clear),
                                     modifier = Modifier.size(18.dp),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -1852,9 +2010,13 @@ private fun MiuixAppsTab(
                         appPatchConfigurations.find { it.packageName == firstPkg }?.appName ?: firstPkg
                     }
                     MiuixPendingRestartCard(
-                        title = if (modifiedPackages.size == 1) "Restart $firstName" else "${modifiedPackages.size} apps modified",
-                        subtitle = "Force stop target app(s) so updated patches reload.",
-                        actionLabel = "App Info",
+                        title = if (modifiedPackages.size == 1) {
+                            stringResource(R.string.fa_pending_restart_named, firstName)
+                        } else {
+                            stringResource(R.string.fa_pending_restart_many, modifiedPackages.size)
+                        },
+                        subtitle = stringResource(R.string.fa_pending_restart_subtitle),
+                        actionLabel = stringResource(R.string.fa_action_app_info),
                         onAction = { openAndroidAppInfo(context, firstPkg) },
                         onDismiss = onClearModified,
                     )
@@ -1880,8 +2042,12 @@ private fun MiuixAppsTab(
                 item(key = "apps-empty", contentType = "empty") {
                     Card(Modifier.fillMaxWidth()) {
                         BasicComponent(
-                            title = "No matching apps",
-                            summary = if (query.isNotEmpty()) "Try another keyword or clear search." else "Switch filter above to view all ${appPatchConfigurations.size} apps.",
+                            title = stringResource(R.string.fa_empty_no_apps_title),
+                            summary = if (query.isNotEmpty()) {
+                                stringResource(R.string.fa_empty_no_apps_query)
+                            } else {
+                                stringResource(R.string.fa_empty_no_apps_filter, appPatchConfigurations.size)
+                            },
                             onClick = {
                                 searchState.clearText()
                                 onFilterIndexChange(0)
@@ -1923,7 +2089,7 @@ private fun MiuixAppsTab(
             if (patchMatches.isNotEmpty()) {
                 item(key = "patch-matches-header", contentType = "header") {
                     Text(
-                        text = "Matching Patches (${patchMatches.size})",
+                        text = stringResource(R.string.fa_matching_patches_header, patchMatches.size),
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -1960,18 +2126,18 @@ private fun MiuixAppsTab(
 
     OverlayBottomSheet(
         show = showSortSheet,
-        title = "Sort Apps",
+        title = stringResource(R.string.fa_sort_apps_title),
         onDismissRequest = { showSortSheet = false },
     ) {
         Card(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             ForkAlloyCatalogSort.entries.forEach { mode ->
                 BasicComponent(
-                    title = mode.label,
+                    title = stringResource(mode.labelRes),
                     endActions = {
                         if (mode == sortMode) {
                             Icon(
                                 MiuixIcons.Ok,
-                                contentDescription = "Selected",
+                                contentDescription = stringResource(R.string.fa_cd_selected),
                                 tint = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -2035,7 +2201,7 @@ private fun MiuixAppListCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 when {
-                    modifiedInSession -> MiuixTagPill("EDITED", Color(0xFFD97706))
+                    modifiedInSession -> MiuixTagPill(stringResource(R.string.fa_pill_edited), Color(0xFFD97706))
                     installedVersion != null -> MiuixTagPill("v$installedVersion", MiuixTheme.colorScheme.primary)
                     else -> MiuixTagPill("$count", MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
@@ -2081,8 +2247,8 @@ private fun MiuixAppGridCard(
                     AppIconBadge(info.appName, icon, size = 38.dp)
                 }
                 when {
-                    modifiedInSession -> MiuixTagPill("EDITED", Color(0xFFD97706))
-                    isInstalled -> MiuixTagPill("ON", MiuixTheme.colorScheme.primary)
+                    modifiedInSession -> MiuixTagPill(stringResource(R.string.fa_pill_edited), Color(0xFFD97706))
+                    isInstalled -> MiuixTagPill(stringResource(R.string.fa_pill_on), MiuixTheme.colorScheme.primary)
                 }
             }
             Text(
@@ -2093,7 +2259,11 @@ private fun MiuixAppGridCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (installedVersion != null) "v$installedVersion · $count" else if (count == 1) "1 patch" else "$count patches",
+                text = when {
+                    installedVersion != null -> "v$installedVersion · $count"
+                    count == 1 -> stringResource(R.string.fa_patch_count_one)
+                    else -> stringResource(R.string.fa_patch_count_many, count)
+                },
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -2232,15 +2402,15 @@ internal fun MiuixPatchDetailScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "Back", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Back, contentDescription = stringResource(R.string.fa_cd_back), tint = MiuixTheme.colorScheme.onSurface)
                     }
                 },
                 actions = {
                     IconButton(onClick = { showDetailsSheet = true }) {
-                        Icon(MiuixIcons.Info, contentDescription = "App Info", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Info, contentDescription = stringResource(R.string.fa_action_app_info), tint = MiuixTheme.colorScheme.onSurface)
                     }
                     IconButton(onClick = { showBulkSheet = true }) {
-                        Icon(MiuixIcons.More, contentDescription = "Actions", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.More, contentDescription = stringResource(R.string.fa_cd_actions), tint = MiuixTheme.colorScheme.onSurface)
                     }
                 },
             )
@@ -2279,17 +2449,17 @@ internal fun MiuixPatchDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "$enabledCount / ${patches.size} enabled",
+                                        text = stringResource(R.string.fa_detail_enabled_ratio, enabledCount, patches.size),
                                         style = MiuixTheme.textStyles.headline1,
                                         color = MiuixTheme.colorScheme.onSurface,
                                     )
-                                    if (service == null) MiuixTagPill("PREVIEW", Color(0xFFD97706))
+                                    if (service == null) MiuixTagPill(stringResource(R.string.fa_state_preview_pill), Color(0xFFD97706))
                                 }
                                 Text(
                                     text = if (isInstalled) {
                                         "v$installedVersion · ${info.dexSource.displayLabel()}"
                                     } else {
-                                        "Not installed · ${info.packageName}"
+                                        stringResource(R.string.fa_detail_not_installed_pkg, info.packageName)
                                     },
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -2299,7 +2469,7 @@ internal fun MiuixPatchDetailScreen(
                             }
                             if (isInstalled) {
                                 TextButton(
-                                    text = "App Info",
+                                    text = stringResource(R.string.fa_action_app_info),
                                     onClick = { openAndroidAppInfo(context, info.packageName) },
                                 )
                             }
@@ -2328,9 +2498,13 @@ internal fun MiuixPatchDetailScreen(
             if (showPending) {
                 item(key = "detail-pending", contentType = "banner") {
                     MiuixPendingRestartCard(
-                        title = "Force Stop to Apply",
-                        subtitle = if (isInstalled) "Changes saved — restart ${info.appName} so hooks reload." else "Changes saved for ${info.appName}.",
-                        actionLabel = if (isInstalled) "App Info" else "OK",
+                        title = stringResource(R.string.fa_detail_force_stop_title),
+                        subtitle = if (isInstalled) {
+                            stringResource(R.string.fa_detail_changes_saved_installed, info.appName)
+                        } else {
+                            stringResource(R.string.fa_detail_changes_saved_uninstalled, info.appName)
+                        },
+                        actionLabel = stringResource(if (isInstalled) R.string.fa_action_app_info else R.string.fa_action_ok),
                         onAction = {
                             if (isInstalled) openAndroidAppInfo(context, info.packageName)
                             else localModified = false
@@ -2344,7 +2518,7 @@ internal fun MiuixPatchDetailScreen(
                 item(key = "detail-search", contentType = "search") {
                     TextField(
                         state = searchState,
-                        label = "Filter ${patches.size} patches…",
+                        label = stringResource(R.string.fa_detail_filter_hint, patches.size),
                         useLabelAsPlaceholder = true,
                         lineLimits = TextFieldLineLimits.SingleLine,
                         leadingIcon = {
@@ -2358,7 +2532,7 @@ internal fun MiuixPatchDetailScreen(
                         trailingIcon = if (searchState.text.isNotEmpty()) {
                             {
                                 IconButton(onClick = { searchState.clearText() }) {
-                                    Icon(MiuixIcons.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                    Icon(MiuixIcons.Clear, contentDescription = stringResource(R.string.fa_cd_clear), modifier = Modifier.size(18.dp))
                                 }
                             }
                         } else null,
@@ -2373,9 +2547,9 @@ internal fun MiuixPatchDetailScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        MiuixFilterChip("All (${patches.size})", filterIndex == 0) { filterIndex = 0 }
-                        MiuixFilterChip("On ($enabledCount)", filterIndex == 1) { filterIndex = 1 }
-                        MiuixFilterChip("Off (${patches.size - enabledCount})", filterIndex == 2) { filterIndex = 2 }
+                        MiuixFilterChip(stringResource(R.string.fa_filter_all_count, patches.size), filterIndex == 0) { filterIndex = 0 }
+                        MiuixFilterChip(stringResource(R.string.fa_detail_chip_on, enabledCount), filterIndex == 1) { filterIndex = 1 }
+                        MiuixFilterChip(stringResource(R.string.fa_detail_chip_off, patches.size - enabledCount), filterIndex == 2) { filterIndex = 2 }
                     }
                 }
             }
@@ -2384,8 +2558,8 @@ internal fun MiuixPatchDetailScreen(
                 item(key = "detail-empty", contentType = "empty") {
                     Card(Modifier.fillMaxWidth()) {
                         BasicComponent(
-                            title = "No matching patches",
-                            summary = "Clear search or switch filter above.",
+                            title = stringResource(R.string.fa_detail_empty_title),
+                            summary = stringResource(R.string.fa_detail_empty_summary),
                             onClick = {
                                 searchState.clearText()
                                 filterIndex = 0
@@ -2407,9 +2581,9 @@ internal fun MiuixPatchDetailScreen(
             item(key = "detail-footer", contentType = "footer") {
                 Text(
                     text = if (service == null) {
-                        "Preview Mode changes are temporary. Activate ForkAlloy in LSPosed Manager and force stop ${info.appName}."
+                        stringResource(R.string.fa_detail_preview_footer, info.appName)
                     } else {
-                        context.getString(R.string.force_stop_to_apply_summary)
+                        stringResource(R.string.force_stop_to_apply_summary)
                     },
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -2420,29 +2594,29 @@ internal fun MiuixPatchDetailScreen(
 
         OverlayBottomSheet(
             show = showBulkSheet,
-            title = "Patch Actions",
+            title = stringResource(R.string.fa_detail_actions_title),
             onDismissRequest = { showBulkSheet = false },
         ) {
             Card(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                 ArrowPreference(
-                    title = "Enable All",
+                    title = stringResource(R.string.fa_detail_enable_all),
                     startAction = { MiuixPrefIcon(MiuixIcons.Ok) },
                     onClick = { showBulkSheet = false; setAll(true) },
                 )
                 ArrowPreference(
-                    title = "Restore Defaults",
+                    title = stringResource(R.string.fa_detail_restore_defaults),
                     startAction = { MiuixPrefIcon(MiuixIcons.Reset) },
                     onClick = { showBulkSheet = false; confirmBulkAction = "reset" },
                 )
                 if (isInstalled) {
                     ArrowPreference(
-                        title = "Open Android App Info",
+                        title = stringResource(R.string.fa_detail_open_app_info),
                         startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                         onClick = { showBulkSheet = false; openAndroidAppInfo(context, info.packageName) },
                     )
                 }
                 ArrowPreference(
-                    title = "Disable All",
+                    title = stringResource(R.string.fa_detail_disable_all),
                     startAction = { MiuixPrefIcon(MiuixIcons.Close) },
                     onClick = { showBulkSheet = false; confirmBulkAction = "disable" },
                 )
@@ -2451,22 +2625,22 @@ internal fun MiuixPatchDetailScreen(
 
         OverlayDialog(
             show = confirmBulkAction != null,
-            title = if (confirmBulkAction == "disable") "Disable All Patches?" else "Restore Defaults?",
+            title = stringResource(if (confirmBulkAction == "disable") R.string.fa_dialog_disable_all_title else R.string.fa_dialog_restore_title),
             summary = if (confirmBulkAction == "disable") {
-                "All ${patches.size} patches for ${info.appName} will be turned off."
+                stringResource(R.string.fa_dialog_disable_all_summary, patches.size, info.appName)
             } else {
-                "Every patch for ${info.appName} will revert to its default state."
+                stringResource(R.string.fa_dialog_restore_summary, info.appName)
             },
             onDismissRequest = { confirmBulkAction = null },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(
-                    text = "Cancel",
+                    text = stringResource(R.string.fa_action_cancel),
                     onClick = { confirmBulkAction = null },
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
-                    text = if (confirmBulkAction == "disable") "Disable All" else "Restore",
+                    text = stringResource(if (confirmBulkAction == "disable") R.string.fa_detail_disable_all else R.string.fa_action_restore),
                     onClick = {
                         if (confirmBulkAction == "disable") setAll(false) else restoreDefaults()
                         confirmBulkAction = null
@@ -2480,7 +2654,7 @@ internal fun MiuixPatchDetailScreen(
         val detail = inspectedPatch
         OverlayBottomSheet(
             show = detail != null,
-            title = detail?.name ?: "Patch Details",
+            title = detail?.name ?: stringResource(R.string.fa_sheet_patch_details),
             onDismissRequest = { inspectedPatch = null },
         ) {
             if (detail != null) {
@@ -2491,13 +2665,13 @@ internal fun MiuixPatchDetailScreen(
                 ) {
                     Card(Modifier.fillMaxWidth()) {
                         SwitchPreference(
-                            title = "Enabled for ${info.appName}",
+                            title = stringResource(R.string.fa_sheet_enabled_for, info.appName),
                             checked = active,
                             onCheckedChange = { setPatch(detail.name, it) },
                         )
                         BasicComponent(
-                            title = "Default State",
-                            summary = if (detail.use) "Enabled by default" else "Off by default",
+                            title = stringResource(R.string.fa_sheet_default_state),
+                            summary = stringResource(if (detail.use) R.string.fa_sheet_default_on else R.string.fa_sheet_default_off),
                         )
                     }
                     if (detail.description.isNotBlank()) {
@@ -2524,11 +2698,21 @@ internal fun MiuixPatchDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Card(Modifier.fillMaxWidth()) {
-                    BasicComponent(title = "Package", summary = info.packageName)
-                    BasicComponent(title = "Status", summary = if (isInstalled) "Installed (v$installedVersion)" else "Not installed")
-                    BasicComponent(title = "Enabled Patches", summary = "$enabledCount / ${patches.size}")
-                    BasicComponent(title = "Dex Loader", summary = info.dexSource.displayLabel())
-                    BasicComponent(title = "LSPosed Service", summary = if (service != null) "Connected" else "Preview")
+                    BasicComponent(title = stringResource(R.string.fa_sheet_package), summary = info.packageName)
+                    BasicComponent(
+                        title = stringResource(R.string.fa_sheet_status),
+                        summary = if (isInstalled) {
+                            stringResource(R.string.fa_sheet_status_installed, installedVersion.orEmpty())
+                        } else {
+                            stringResource(R.string.fa_sheet_status_not_installed)
+                        },
+                    )
+                    BasicComponent(title = stringResource(R.string.fa_sheet_enabled_patches), summary = "$enabledCount / ${patches.size}")
+                    BasicComponent(title = stringResource(R.string.fa_sheet_dex_loader), summary = info.dexSource.displayLabel())
+                    BasicComponent(
+                        title = stringResource(R.string.fa_sheet_lsposed_service),
+                        summary = stringResource(if (service != null) R.string.fa_state_connected else R.string.fa_sheet_lsposed_preview),
+                    )
                 }
                 if (isInstalled) {
                     Button(
@@ -2539,7 +2723,7 @@ internal fun MiuixPatchDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColorsPrimary(),
                     ) {
-                        Text("Open Android App Info", color = MiuixTheme.colorScheme.onPrimary)
+                        Text(stringResource(R.string.fa_detail_open_app_info), color = MiuixTheme.colorScheme.onPrimary)
                     }
                 }
             }
@@ -2563,35 +2747,40 @@ private fun MiuixSettingsTab(
     onHideIconChange: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
     onRefreshInstalled: () -> Unit,
+    onOpenWallpaper: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scrollBehavior = MiuixScrollBehavior()
 
-    val homeLayoutLabels = remember { ForkAlloyHomeLayout.entries.map { it.label } }
-    val fontLabels = remember { ForkAlloyFontStyle.entries.map { it.label } }
-    val themeLabels = remember { ForkAlloyThemeMode.entries.map { it.label } }
-    val accentLabels = remember { ForkAlloyAccentPresets.map { it.label } }
-    val perfLabels = remember { ForkAlloyPerformanceMode.entries.map { it.label } }
-    val catalogLayoutLabels = remember { listOf("List", "Grid") }
+    val homeLayoutLabels = ForkAlloyHomeLayout.entries.map { stringResource(it.labelRes) }
+    val fontLabels = ForkAlloyFontStyle.entries.map { stringResource(it.labelRes) }
+    val themeLabels = ForkAlloyThemeMode.entries.map { stringResource(it.labelRes) }
+    val accentLabels = ForkAlloyAccentPresets.map { stringResource(it.labelRes) }
+    val perfLabels = ForkAlloyPerformanceMode.entries.map { stringResource(it.labelRes) }
+    val catalogLayoutLabels = listOf(
+        stringResource(R.string.fa_catalog_list),
+        stringResource(R.string.fa_catalog_grid),
+    )
 
     val selectedAccentIndex = remember(uiPrefs.accentArgb) {
         ForkAlloyAccentPresets.indexOfFirst { it.argb == uiPrefs.accentArgb }.takeIf { it >= 0 } ?: 0
     }
-    val performanceSummary = when (uiPrefs.performanceMode) {
-        ForkAlloyPerformanceMode.Auto -> when {
-            powerSaveMode -> "Auto · Lite active (Battery Saver)"
-            deviceLowEnd -> "Auto · Lite active (low-end device)"
-            else -> "Auto · Standard quality active"
-        }
-        ForkAlloyPerformanceMode.Lite -> "Lite · Disables blur & wallpaper for max speed"
-        ForkAlloyPerformanceMode.Quality -> "Full Quality · Always enables visual effects"
-    }
+    val performanceSummary = stringResource(
+        when (uiPrefs.performanceMode) {
+            ForkAlloyPerformanceMode.Auto -> when {
+                powerSaveMode -> R.string.fa_perf_summary_auto_battery
+                deviceLowEnd -> R.string.fa_perf_summary_auto_lowend
+                else -> R.string.fa_perf_summary_auto_std
+            }
+            ForkAlloyPerformanceMode.Lite -> R.string.fa_perf_summary_lite
+            ForkAlloyPerformanceMode.Quality -> R.string.fa_perf_summary_quality
+        },
+    )
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = "Settings",
+                title = stringResource(R.string.fa_nav_settings),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -2614,33 +2803,32 @@ private fun MiuixSettingsTab(
             item(key = "miuix-settings-module", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     BasicComponent(
-                        title = "LSPosed Service",
-                        summary = if (service != null) {
-                            "Remote Xposed Preferences active"
-                        } else {
-                            context.getString(R.string.module_not_activated_summary)
-                        },
+                        title = stringResource(R.string.fa_sheet_lsposed_service),
+                        summary = stringResource(
+                            if (service != null) R.string.fa_settings_lsposed_active_summary
+                            else R.string.module_not_activated_summary,
+                        ),
                         startAction = { MiuixPrefIcon(if (service != null) MiuixIcons.Ok else MiuixIcons.Lock) },
                         endActions = {
                             MiuixTagPill(
                                 text = when {
                                     serviceApiVersion != null -> "API v$serviceApiVersion"
-                                    service != null -> "ACTIVE"
-                                    else -> "PREVIEW"
+                                    service != null -> stringResource(R.string.fa_state_active_pill)
+                                    else -> stringResource(R.string.fa_state_preview_pill)
                                 },
                                 color = if (service != null) MiuixTheme.colorScheme.primary else Color(0xFFD97706),
                             )
                         },
                     )
                     SwitchPreference(
-                        title = context.getString(R.string.hide_icon_title),
-                        summary = context.getString(R.string.hide_icon_summary),
+                        title = stringResource(R.string.hide_icon_title),
+                        summary = stringResource(R.string.hide_icon_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Hide) },
                         checked = isIconHidden,
                         onCheckedChange = onHideIconChange,
                     )
                     ArrowPreference(
-                        title = "Check for Updates",
+                        title = stringResource(R.string.fa_action_check_updates),
                         summary = buildStamp,
                         startAction = { MiuixPrefIcon(MiuixIcons.Update) },
                         endActions = {
@@ -2655,8 +2843,8 @@ private fun MiuixSettingsTab(
             item(key = "miuix-settings-ui", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     OverlayDropdownPreference(
-                        title = "Home Layout",
-                        summary = uiPrefs.homeLayout.summary,
+                        title = stringResource(R.string.fa_settings_home_layout),
+                        summary = stringResource(uiPrefs.homeLayout.summaryRes),
                         items = homeLayoutLabels,
                         selectedIndex = ForkAlloyHomeLayout.entries.indexOf(uiPrefs.homeLayout),
                         startAction = { MiuixPrefIcon(MiuixIcons.Sidebar) },
@@ -2665,9 +2853,17 @@ private fun MiuixSettingsTab(
                             onUpdatePrefs(uiPrefs.copy(homeLayout = picked))
                         },
                     )
+                    if (uiPrefs.homeLayout == ForkAlloyHomeLayout.Panorama) {
+                        ArrowPreference(
+                            title = stringResource(R.string.fa_wallpaper_title),
+                            summary = wallpaperSummaryLabel(uiPrefs),
+                            startAction = { MiuixPrefIcon(MiuixIcons.Photos) },
+                            onClick = onOpenWallpaper,
+                        )
+                    }
                     OverlayDropdownPreference(
-                        title = "Typography",
-                        summary = "Bundled Huawei HarmonyOS Sans (VN/Latin) or system font",
+                        title = stringResource(R.string.fa_settings_typography),
+                        summary = stringResource(R.string.fa_settings_typography_summary),
                         items = fontLabels,
                         selectedIndex = ForkAlloyFontStyle.entries.indexOf(uiPrefs.fontStyle),
                         startAction = { MiuixPrefIcon(MiuixIcons.Translate) },
@@ -2677,8 +2873,8 @@ private fun MiuixSettingsTab(
                         },
                     )
                     OverlayDropdownPreference(
-                        title = "Theme",
-                        summary = "Follow system or force Light / Dark mode",
+                        title = stringResource(R.string.fa_settings_theme),
+                        summary = stringResource(R.string.fa_settings_theme_summary),
                         items = themeLabels,
                         selectedIndex = ForkAlloyThemeMode.entries.indexOf(uiPrefs.themeMode),
                         startAction = { MiuixPrefIcon(MiuixIcons.Theme) },
@@ -2688,8 +2884,8 @@ private fun MiuixSettingsTab(
                         },
                     )
                     OverlayDropdownPreference(
-                        title = "Accent Color",
-                        summary = "Monet dynamic palette or preset seed color",
+                        title = stringResource(R.string.fa_settings_accent),
+                        summary = stringResource(R.string.fa_settings_accent_summary),
                         items = accentLabels,
                         selectedIndex = selectedAccentIndex,
                         startAction = { MiuixPrefIcon(MiuixIcons.Photos) },
@@ -2699,7 +2895,7 @@ private fun MiuixSettingsTab(
                         },
                     )
                     OverlayDropdownPreference(
-                        title = "Rendering Mode",
+                        title = stringResource(R.string.fa_settings_rendering),
                         summary = performanceSummary,
                         items = perfLabels,
                         selectedIndex = ForkAlloyPerformanceMode.entries.indexOf(uiPrefs.performanceMode),
@@ -2716,8 +2912,8 @@ private fun MiuixSettingsTab(
             item(key = "miuix-settings-catalog", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     OverlayDropdownPreference(
-                        title = "Catalog Layout",
-                        summary = "Display apps as KernelSU-style cards or compact 2-column grid",
+                        title = stringResource(R.string.fa_settings_catalog_layout),
+                        summary = stringResource(R.string.fa_settings_catalog_layout_summary),
                         items = catalogLayoutLabels,
                         selectedIndex = if (uiPrefs.gridLayout) 1 else 0,
                         startAction = { MiuixPrefIcon(if (uiPrefs.gridLayout) MiuixIcons.GridView else MiuixIcons.ListView) },
@@ -2726,15 +2922,15 @@ private fun MiuixSettingsTab(
                         },
                     )
                     SwitchPreference(
-                        title = "Installed Apps First",
-                        summary = "Pin detected device packages above uninstalled catalog entries",
+                        title = stringResource(R.string.fa_settings_installed_first),
+                        summary = stringResource(R.string.fa_settings_installed_first_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Sort) },
                         checked = uiPrefs.installedFirst,
                         onCheckedChange = { onUpdatePrefs(uiPrefs.copy(installedFirst = it)) },
                     )
                     ArrowPreference(
-                        title = "Scan Installed Packages",
-                        summary = "$installedCount of ${appPatchConfigurations.size} detected",
+                        title = stringResource(R.string.fa_settings_scan_packages),
+                        summary = stringResource(R.string.fa_settings_scan_summary, installedCount, appPatchConfigurations.size),
                         startAction = { MiuixPrefIcon(MiuixIcons.Refresh) },
                         onClick = onRefreshInstalled,
                     )
@@ -2745,7 +2941,7 @@ private fun MiuixSettingsTab(
             item(key = "miuix-settings-about", contentType = "settings-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
-                        title = "About",
+                        title = stringResource(R.string.fa_nav_about),
                         summary = "ForkAlloy v${BuildConfig.VERSION_NAME}",
                         startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                         onClick = onOpenAbout,
@@ -2771,11 +2967,11 @@ private fun MiuixAboutScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = "About",
+                title = stringResource(R.string.fa_nav_about),
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "Back", tint = MiuixTheme.colorScheme.onSurface)
+                        Icon(MiuixIcons.Back, contentDescription = stringResource(R.string.fa_cd_back), tint = MiuixTheme.colorScheme.onSurface)
                     }
                 },
             )
@@ -2815,10 +3011,10 @@ private fun MiuixAboutScreen(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MiuixTagPill("${appPatchConfigurations.size} APPS", MiuixTheme.colorScheme.primary)
-                            MiuixTagPill("$totalPatches PATCHES", MiuixTheme.colorScheme.primary)
+                            MiuixTagPill(stringResource(R.string.fa_about_apps_pill, appPatchConfigurations.size), MiuixTheme.colorScheme.primary)
+                            MiuixTagPill(stringResource(R.string.fa_about_patches_pill, totalPatches), MiuixTheme.colorScheme.primary)
                             MiuixTagPill(
-                                if (service != null) "LSPOSED" else "PREVIEW",
+                                if (service != null) "LSPOSED" else stringResource(R.string.fa_state_preview_pill),
                                 if (service != null) Color(0xFF28A745) else Color(0xFFD97706),
                             )
                         }
@@ -2829,20 +3025,20 @@ private fun MiuixAboutScreen(
             item(key = "miuix-about-resources", contentType = "about-card") {
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
-                        title = "ForkAlloy Repository & FAQ",
+                        title = stringResource(R.string.fa_about_repo_title),
                         summary = "github.com/HiwaYoshihiro/ForkAlloy",
                         startAction = { MiuixPrefIcon(MiuixIcons.Link) },
                         onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#readme") },
                     )
                     ArrowPreference(
                         title = "Morphe Patches",
-                        summary = "Upstream patch suite & extension code",
+                        summary = stringResource(R.string.fa_about_morphe_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Download) },
                         onClick = { onOpenUrl("https://morphe.software") },
                     )
                     ArrowPreference(
-                        title = "Open Source Licenses",
-                        summary = "GPL-3.0 and third-party notices",
+                        title = stringResource(R.string.fa_about_licenses_title),
+                        summary = stringResource(R.string.fa_about_licenses_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Info) },
                         onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#credits") },
                     )
@@ -2853,25 +3049,25 @@ private fun MiuixAboutScreen(
                 Card(Modifier.fillMaxWidth()) {
                     ArrowPreference(
                         title = "Miuix",
-                        summary = "compose-miuix-ui — HyperOS UI toolkit for Compose",
+                        summary = stringResource(R.string.fa_about_miuix_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Layers) },
                         onClick = { onOpenUrl("https://github.com/compose-miuix-ui/miuix") },
                     )
                     ArrowPreference(
                         title = "Aster & KernelSU",
-                        summary = "Panorama Home & manager UX inspiration",
+                        summary = stringResource(R.string.fa_about_aster_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Sidebar) },
                         onClick = { onOpenUrl("https://github.com/LyraVoid/Aster") },
                     )
                     ArrowPreference(
                         title = "NexAlloy / ChsBuffer & gnadgnaoh",
-                        summary = "Original Xposed module & Zalo patches",
+                        summary = stringResource(R.string.fa_about_nexalloy_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.All) },
                         onClick = { onOpenUrl("https://github.com/NexAlloy/NexAlloy") },
                     )
                     ArrowPreference(
                         title = "LSPosed / libxposed",
-                        summary = "Modern Android Xposed hooking framework",
+                        summary = stringResource(R.string.fa_about_lsposed_summary),
                         startAction = { MiuixPrefIcon(MiuixIcons.Lock) },
                         onClick = { onOpenUrl("https://github.com/LSPosed/LSPosed") },
                     )
@@ -3020,7 +3216,7 @@ private fun MiuixPatchRowCard(
                 ) {
                     Icon(
                         MiuixIcons.Info,
-                        contentDescription = "Details",
+                        contentDescription = stringResource(R.string.fa_cd_details),
                         modifier = Modifier.size(18.dp),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -3073,9 +3269,299 @@ private fun MiuixPendingRestartCard(
             TextButton(text = actionLabel, onClick = onAction)
             if (onDismiss != null) {
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(MiuixIcons.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                    Icon(MiuixIcons.Close, contentDescription = stringResource(R.string.fa_cd_dismiss), modifier = Modifier.size(16.dp))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun wallpaperSummaryLabel(uiPrefs: ForkAlloyUiPreferences): String = when {
+    uiPrefs.separateDarkWallpaper && uiPrefs.customLightWallpaperRev > 0L && uiPrefs.customDarkWallpaperRev > 0L ->
+        stringResource(R.string.fa_wallpaper_summary_custom_dual)
+    uiPrefs.hasCustomWallpaper -> stringResource(R.string.fa_wallpaper_summary_custom)
+    else -> stringResource(R.string.fa_wallpaper_summary_default)
+}
+
+@Composable
+private fun MiuixPanoramaWallpaperSheet(
+    show: Boolean,
+    uiPrefs: ForkAlloyUiPreferences,
+    isDark: Boolean,
+    liteActive: Boolean,
+    importing: Boolean,
+    onDismissRequest: () -> Unit,
+    onChooseImage: (ForkAlloyWallpaperSlot) -> Unit,
+    onResetSlot: (ForkAlloyWallpaperSlot) -> Unit,
+    onSeparateDarkChange: (Boolean) -> Unit,
+    onCropChange: (ForkAlloyWallpaperSlot, ForkAlloyWallpaperCrop) -> Unit,
+) {
+    var editingSlot by rememberSaveable { mutableStateOf(ForkAlloyWallpaperSlot.Light) }
+    LaunchedEffect(show) {
+        if (show) {
+            editingSlot = if (isDark && uiPrefs.separateDarkWallpaper) {
+                ForkAlloyWallpaperSlot.Dark
+            } else {
+                ForkAlloyWallpaperSlot.Light
+            }
+        }
+    }
+    LaunchedEffect(uiPrefs.separateDarkWallpaper) {
+        if (!uiPrefs.separateDarkWallpaper) {
+            editingSlot = ForkAlloyWallpaperSlot.Light
+        }
+    }
+
+    val storedCrop = uiPrefs.cropFor(editingSlot)
+    val slotRevision = uiPrefs.revisionFor(editingSlot)
+    var zoom by remember(editingSlot, slotRevision, storedCrop.zoom) { mutableFloatStateOf(storedCrop.zoom) }
+    var biasX by remember(editingSlot, slotRevision, storedCrop.biasX) { mutableFloatStateOf(storedCrop.biasX) }
+    var biasY by remember(editingSlot, slotRevision, storedCrop.biasY) { mutableFloatStateOf(storedCrop.biasY) }
+    val draftCrop = ForkAlloyWallpaperCrop(zoom = zoom, biasX = biasX, biasY = biasY).normalized()
+
+    val slotHasImage = uiPrefs.hasCustomSlot(editingSlot)
+    val previewIsDark = if (uiPrefs.separateDarkWallpaper) editingSlot == ForkAlloyWallpaperSlot.Dark else isDark
+    val previewCustomSlot = when {
+        slotHasImage -> editingSlot
+        editingSlot == ForkAlloyWallpaperSlot.Dark && uiPrefs.hasCustomSlot(ForkAlloyWallpaperSlot.Light) -> ForkAlloyWallpaperSlot.Light
+        else -> null
+    }
+    val previewRevision = previewCustomSlot?.let(uiPrefs::revisionFor) ?: 0L
+    val previewCrop = if (slotHasImage) draftCrop else previewCustomSlot?.let(uiPrefs::cropFor) ?: ForkAlloyWallpaperCrop.Default
+
+    OverlayBottomSheet(
+        show = show,
+        title = stringResource(R.string.fa_wallpaper_title),
+        onDismissRequest = onDismissRequest,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (liteActive) {
+                Text(
+                    text = stringResource(R.string.fa_wallpaper_lite_hint),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(176.dp)
+                        .clipToBounds(),
+                ) {
+                    ForkAlloyWallpaper(
+                        isDark = previewIsDark,
+                        customSlot = previewCustomSlot,
+                        customRevision = previewRevision,
+                        crop = previewCrop,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.64f to Color.Transparent,
+                                    1f to MiuixTheme.colorScheme.background.copy(alpha = 0.92f),
+                                ),
+                            ),
+                    )
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = stringResource(R.string.fa_wallpaper_separate_dark),
+                    summary = stringResource(R.string.fa_wallpaper_separate_dark_summary),
+                    checked = uiPrefs.separateDarkWallpaper,
+                    enabled = !importing,
+                    onCheckedChange = { enabled ->
+                        onSeparateDarkChange(enabled)
+                        if (enabled && isDark) editingSlot = ForkAlloyWallpaperSlot.Dark
+                    },
+                )
+            }
+
+            if (uiPrefs.separateDarkWallpaper) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MiuixWallpaperSlotButton(
+                        label = stringResource(R.string.fa_wallpaper_slot_light),
+                        selected = editingSlot == ForkAlloyWallpaperSlot.Light,
+                        onClick = { editingSlot = ForkAlloyWallpaperSlot.Light },
+                        modifier = Modifier.weight(1f),
+                    )
+                    MiuixWallpaperSlotButton(
+                        label = stringResource(R.string.fa_wallpaper_slot_dark),
+                        selected = editingSlot == ForkAlloyWallpaperSlot.Dark,
+                        onClick = { editingSlot = ForkAlloyWallpaperSlot.Dark },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            when {
+                importing -> {
+                    Text(
+                        text = stringResource(R.string.fa_wallpaper_importing),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                slotHasImage -> {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            MiuixWallpaperSlider(
+                                label = stringResource(R.string.fa_wallpaper_zoom),
+                                valueLabel = String.format(Locale.ROOT, "%.2fx", zoom),
+                                value = zoom,
+                                valueRange = ForkAlloyWallpaperCrop.MIN_ZOOM..ForkAlloyWallpaperCrop.MAX_ZOOM,
+                                enabled = !importing,
+                                onValueChange = { zoom = it },
+                                onValueChangeFinished = { onCropChange(editingSlot, draftCrop) },
+                            )
+                            MiuixWallpaperSlider(
+                                label = stringResource(R.string.fa_wallpaper_horizontal),
+                                valueLabel = "${(biasX * 100f).roundToInt()}%",
+                                value = biasX,
+                                valueRange = -1f..1f,
+                                enabled = !importing,
+                                onValueChange = { biasX = it },
+                                onValueChangeFinished = { onCropChange(editingSlot, draftCrop) },
+                            )
+                            MiuixWallpaperSlider(
+                                label = stringResource(R.string.fa_wallpaper_vertical),
+                                valueLabel = "${(biasY * 100f).roundToInt()}%",
+                                value = biasY,
+                                valueRange = -1f..1f,
+                                enabled = !importing,
+                                onValueChange = { biasY = it },
+                                onValueChangeFinished = { onCropChange(editingSlot, draftCrop) },
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Text(
+                        text = stringResource(
+                            if (editingSlot == ForkAlloyWallpaperSlot.Dark && uiPrefs.hasCustomSlot(ForkAlloyWallpaperSlot.Light)) {
+                                R.string.fa_wallpaper_dark_empty
+                            } else {
+                                R.string.fa_wallpaper_using_default
+                            },
+                        ),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = { onChooseImage(editingSlot) },
+                    enabled = !importing,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(if (slotHasImage) R.string.fa_wallpaper_change else R.string.fa_wallpaper_choose),
+                        color = MiuixTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (slotHasImage) {
+                    TextButton(
+                        text = stringResource(R.string.fa_wallpaper_reset),
+                        onClick = { onResetSlot(editingSlot) },
+                        enabled = !importing,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiuixWallpaperSlotButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = if (selected) {
+            ButtonDefaults.buttonColorsPrimary()
+        } else {
+            ButtonDefaults.buttonColors()
+        },
+    ) {
+        Text(
+            text = label,
+            color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MiuixWallpaperSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Text(
+                text = valueLabel,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            enabled = enabled,
+        )
     }
 }

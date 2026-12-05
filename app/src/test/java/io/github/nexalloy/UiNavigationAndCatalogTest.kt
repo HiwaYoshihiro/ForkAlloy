@@ -1,6 +1,7 @@
 package io.github.nexalloy
 
 import androidx.compose.ui.graphics.Color
+import io.github.nexalloy.activity.ForkAlloyAccentPresets
 import io.github.nexalloy.activity.ForkAlloyCatalogFilter
 import io.github.nexalloy.activity.ForkAlloyCatalogSort
 import io.github.nexalloy.activity.ForkAlloyDeviceTier
@@ -9,14 +10,20 @@ import io.github.nexalloy.activity.ForkAlloyHomeLayout
 import io.github.nexalloy.activity.ForkAlloyPerformanceMode
 import io.github.nexalloy.activity.ForkAlloyThemeMode
 import io.github.nexalloy.activity.ForkAlloyUiPreferences
+import io.github.nexalloy.activity.ForkAlloyWallpaperCrop
+import io.github.nexalloy.activity.ForkAlloyWallpaperSlot
+import io.github.nexalloy.activity.computeWallpaperCropTranslation
 import io.github.nexalloy.activity.sortAndFilterCatalog
 import io.github.nexalloy.activity.timeGreetingForHour
+import io.github.nexalloy.activity.timeGreetingResForHour
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 class UiNavigationAndCatalogTest {
 
@@ -144,5 +151,159 @@ class UiNavigationAndCatalogTest {
 
         val forcedLitePrefs = autoPrefs.copy(performanceMode = ForkAlloyPerformanceMode.Lite)
         assertTrue(forcedLitePrefs.isLiteActive(deviceLowEnd = false, powerSaveMode = false))
+    }
+
+    @Test
+    fun `localization resources maintain full en vi zh-rCN key and placeholder parity`() {
+        val resRoot = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
+        val enStrings = parseXmlStrings(File(resRoot, "values/manager_strings.xml"))
+        val viStrings = parseXmlStrings(File(resRoot, "values-vi/manager_strings.xml"))
+        val zhStrings = parseXmlStrings(File(resRoot, "values-zh-rCN/manager_strings.xml"))
+        val xpStrings = parseXmlStrings(File(resRoot, "values/xp_strings.xml"))
+
+        assertTrue(enStrings.size >= 140, "Expected full manager_strings catalog, found ${enStrings.size}")
+        val enFaKeys = enStrings.keys.filter { it.startsWith("fa_") }.toSet()
+        val viFaKeys = viStrings.keys.filter { it.startsWith("fa_") }.toSet()
+        val zhFaKeys = zhStrings.keys.filter { it.startsWith("fa_") }.toSet()
+
+        assertEquals(enFaKeys, viFaKeys, "Vietnamese manager_strings fa_* keys must match English")
+        assertEquals(enFaKeys, zhFaKeys, "Simplified Chinese manager_strings fa_* keys must match English")
+
+        val formatArgRegex = Regex("""%\d+\$[ds]""")
+        for (key in enFaKeys) {
+            val enVal = enStrings.getValue(key)
+            val viVal = viStrings.getValue(key)
+            val zhVal = zhStrings.getValue(key)
+            assertTrue(enVal.isNotBlank(), "Blank en string: $key")
+            assertTrue(viVal.isNotBlank(), "Blank vi string: $key")
+            assertTrue(zhVal.isNotBlank(), "Blank zh-rCN string: $key")
+            val expectedPlaceholders = formatArgRegex.findAll(enVal).map { it.value }.sorted().toList()
+            assertEquals(expectedPlaceholders, formatArgRegex.findAll(viVal).map { it.value }.sorted().toList(), "vi placeholders mismatch for $key")
+            assertEquals(expectedPlaceholders, formatArgRegex.findAll(zhVal).map { it.value }.sorted().toList(), "zh-rCN placeholders mismatch for $key")
+        }
+
+        val xpOverrides = setOf(
+            "force_stop_to_apply_summary",
+            "hide_icon_title",
+            "hide_icon_summary",
+            "module_not_activated_summary",
+        )
+        for (key in xpOverrides) {
+            assertTrue(key in xpStrings, "Missing base xp_strings key: $key")
+            assertFalse(key in enStrings, "Duplicate default key in values/manager_strings.xml: $key")
+            assertTrue(viStrings[key]?.isNotBlank() == true, "Missing vi override for $key")
+            assertTrue(zhStrings[key]?.isNotBlank() == true, "Missing zh-rCN override for $key")
+        }
+
+        // Verify Compose StringRes wiring on UI enums & greetings.
+        assertEquals(
+            setOf(
+                R.string.fa_greeting_morning,
+                R.string.fa_greeting_afternoon,
+                R.string.fa_greeting_evening,
+                R.string.fa_greeting_night,
+            ),
+            setOf(8, 14, 20, 1).map(::timeGreetingResForHour).toSet(),
+        )
+        assertTrue(ForkAlloyHomeLayout.entries.all { it.labelRes != 0 && it.summaryRes != 0 })
+        assertTrue(ForkAlloyFontStyle.entries.all { it.labelRes != 0 })
+        assertTrue(ForkAlloyThemeMode.entries.all { it.labelRes != 0 })
+        assertTrue(ForkAlloyPerformanceMode.entries.all { it.labelRes != 0 })
+        assertTrue(ForkAlloyCatalogSort.entries.all { it.labelRes != 0 })
+        assertTrue(ForkAlloyAccentPresets.all { it.labelRes != 0 })
+    }
+
+    @Test
+    fun `forged titanium silk wallpapers replace legacy ios27 assets`() {
+        val drawableDir = listOf(
+            File("src/main/res/drawable-nodpi"),
+            File("app/src/main/res/drawable-nodpi"),
+        ).first { it.isDirectory }
+
+        val dark = File(drawableDir, "forkalloy_wallpaper_dark.webp")
+        val light = File(drawableDir, "forkalloy_wallpaper_light.webp")
+        assertTrue(dark.isFile && dark.length() > 8_000L, "Missing or empty dark wallpaper")
+        assertTrue(light.isFile && light.length() > 8_000L, "Missing or empty light wallpaper")
+
+        for (file in listOf(dark, light)) {
+            val header = file.inputStream().use { it.readNBytes(12) }
+            assertEquals("RIFF", String(header, 0, 4), "${file.name} must have RIFF header")
+            assertEquals("WEBP", String(header, 8, 4), "${file.name} must have WEBP signature")
+        }
+
+        assertFalse(File(drawableDir, "ios27_wallpaper_dark.webp").exists(), "Legacy ios27 dark wallpaper should be removed")
+        assertFalse(File(drawableDir, "ios27_wallpaper_light.webp").exists(), "Legacy ios27 light wallpaper should be removed")
+    }
+
+    @Test
+    fun `custom local wallpaper slots and crop bounds resolve safely`() {
+        val defaults = ForkAlloyUiPreferences()
+        assertFalse(defaults.hasCustomWallpaper)
+        assertNull(defaults.activeCustomSlot(isDark = false))
+        assertNull(defaults.activeCustomSlot(isDark = true))
+        assertEquals(0L, defaults.activeWallpaperRevision(isDark = true))
+
+        // Single local Light wallpaper serves both Light and Dark until Separate Dark is turned on.
+        val singleCustom = defaults.withSlotRevision(ForkAlloyWallpaperSlot.Light, 1001L, resetCrop = true)
+            .withSlotCrop(ForkAlloyWallpaperSlot.Light, ForkAlloyWallpaperCrop(zoom = 1.6f, biasX = 0.5f, biasY = -0.25f))
+        assertTrue(singleCustom.hasCustomWallpaper)
+        assertEquals(ForkAlloyWallpaperSlot.Light, singleCustom.activeCustomSlot(isDark = false))
+        assertEquals(ForkAlloyWallpaperSlot.Light, singleCustom.activeCustomSlot(isDark = true))
+        assertEquals(1001L, singleCustom.activeWallpaperRevision(isDark = true))
+        assertEquals(1.6f, singleCustom.activeWallpaperCrop(isDark = true).zoom)
+
+        // Adding a separate Dark wallpaper switches Dark mode to Dark slot while preserving Light slot.
+        val dualCustom = singleCustom.withSlotRevision(ForkAlloyWallpaperSlot.Dark, 2002L, resetCrop = true)
+        assertTrue(dualCustom.separateDarkWallpaper)
+        assertEquals(ForkAlloyWallpaperSlot.Light, dualCustom.activeCustomSlot(isDark = false))
+        assertEquals(ForkAlloyWallpaperSlot.Dark, dualCustom.activeCustomSlot(isDark = true))
+        assertEquals(2002L, dualCustom.activeWallpaperRevision(isDark = true))
+
+        // Turning off Separate Dark falls back to Light without deleting Dark's stored revision.
+        val darkDisabled = dualCustom.copy(separateDarkWallpaper = false)
+        assertEquals(ForkAlloyWallpaperSlot.Light, darkDisabled.activeCustomSlot(isDark = true))
+
+        // Crop normalization guards out-of-range and non-finite inputs.
+        val normalized = ForkAlloyWallpaperCrop(zoom = Float.NaN, biasX = 4f, biasY = -9f).normalized()
+        assertEquals(ForkAlloyWallpaperCrop.MIN_ZOOM, normalized.zoom)
+        assertEquals(1f, normalized.biasX)
+        assertEquals(-1f, normalized.biasY)
+
+        // Pan translation stays strictly bounded so viewport never exposes blank edges.
+        // Wide 2000x1000 image in 1000x1000 viewport at zoom=1 -> baseScale=1, scaled=2000x1000 -> maxTx=500, maxTy=0.
+        val (tx1, ty1) = computeWallpaperCropTranslation(
+            imageWidth = 2000,
+            imageHeight = 1000,
+            viewportWidth = 1000f,
+            viewportHeight = 1000f,
+            crop = ForkAlloyWallpaperCrop(zoom = 1f, biasX = 1f, biasY = 1f),
+        )
+        assertEquals(-500f, tx1, 0.01f)
+        assertEquals(0f, ty1, 0.01f)
+
+        // Same image at zoom=2 -> scaled=4000x2000 -> maxTx=1500, maxTy=500.
+        val (tx2, ty2) = computeWallpaperCropTranslation(
+            imageWidth = 2000,
+            imageHeight = 1000,
+            viewportWidth = 1000f,
+            viewportHeight = 1000f,
+            crop = ForkAlloyWallpaperCrop(zoom = 2f, biasX = -0.5f, biasY = 0.5f),
+        )
+        assertEquals(750f, tx2, 0.01f)
+        assertEquals(-250f, ty2, 0.01f)
+    }
+
+    private fun parseXmlStrings(file: File): Map<String, String> {
+        assertTrue(file.isFile, "Missing XML file: ${file.path}")
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val nodes = doc.getElementsByTagName("string")
+        return buildMap(nodes.length) {
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i)
+                val name = el.attributes.getNamedItem("name").nodeValue
+                assertFalse(containsKey(name), "Duplicate <string name=\"$name\"> in ${file.path}")
+                put(name, el.textContent)
+            }
+        }
     }
 }

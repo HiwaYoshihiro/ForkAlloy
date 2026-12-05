@@ -12,6 +12,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.core.graphics.drawable.toBitmap
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.DexSource
 import io.github.nexalloy.Patch
+import io.github.nexalloy.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,10 +52,10 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
-internal enum class ForkAlloyCatalogSort(val label: String) {
-    InstalledFirst("Installed First"),
-    Alphabetical("A–Z"),
-    MostPatches("Most Patches"),
+internal enum class ForkAlloyCatalogSort(val label: String, @StringRes val labelRes: Int) {
+    InstalledFirst("Installed First", R.string.fa_sort_installed_first),
+    Alphabetical("A–Z", R.string.fa_sort_alphabetical),
+    MostPatches("Most Patches", R.string.fa_sort_most_patches),
 }
 
 internal enum class ForkAlloyCatalogFilter(val label: String) {

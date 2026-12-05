@@ -1,0 +1,219 @@
+<resources>
+    <!-- Core xp_strings overrides -->
+    <string name="force_stop_to_apply_summary">Buộc dừng ứng dụng đích để các thiết lập có hiệu lực.</string>
+    <string name="hide_icon_title">Ẩn biểu tượng khỏi màn hình chính</string>
+    <string name="hide_icon_summary">Cần tắt thêm tùy chọn \"Buộc hiển thị biểu tượng ứng dụng\" trong LSPosed Manager.</string>
+    <string name="module_not_activated_summary">Hãy kích hoạt mô-đun này trong phần Quản lý mô-đun của LSPosed!</string>
+
+    <!-- Navigation & Theme -->
+    <string name="fa_nav_home">Trang chủ</string>
+    <string name="fa_nav_apps">Ứng dụng</string>
+    <string name="fa_nav_apps_count">Ứng dụng (%1$d)</string>
+    <string name="fa_nav_settings">Cài đặt</string>
+    <string name="fa_nav_about">Giới thiệu</string>
+    <string name="fa_theme_system">Theo hệ thống</string>
+    <string name="fa_theme_light">Sáng</string>
+    <string name="fa_theme_dark">Tối</string>
+
+    <!-- Greetings & Home -->
+    <string name="fa_greeting_morning">Chào buổi sáng</string>
+    <string name="fa_greeting_afternoon">Chào buổi chiều</string>
+    <string name="fa_greeting_evening">Chào buổi tối</string>
+    <string name="fa_greeting_night">Chúc ngủ ngon</string>
+    <string name="fa_subtitle_patch_manager">Trình quản lý Patch ForkAlloy</string>
+    <string name="fa_status_active">ForkAlloy đang hoạt động</string>
+    <string name="fa_status_working">Đang hoạt động</string>
+    <string name="fa_status_preview">Chế độ xem trước</string>
+    <string name="fa_status_lsposed_connected">Đã kết nối hook từ xa với LSPosed</string>
+    <string name="fa_status_activate_prompt">Hãy bật ForkAlloy trong LSPosed Manager</string>
+    <string name="fa_status_lsposed_api_version">LSPosed API v%1$d · v%2$s</string>
+    <string name="fa_status_lsposed_active_version">LSPosed đang bật · v%1$s</string>
+    <string name="fa_status_lsposed_lite">LSPosed · Chế độ Nhẹ</string>
+    <string name="fa_status_lsposed_module">Mô-đun LSPosed</string>
+    <string name="fa_label_module">Mô-đun</string>
+    <string name="fa_label_lsposed">LSPosed</string>
+    <string name="fa_state_connected">Đã kết nối</string>
+    <string name="fa_state_inactive">Chưa kích hoạt</string>
+    <string name="fa_state_active_pill">BẬT</string>
+    <string name="fa_state_preview_pill">XEM TRƯỚC</string>
+    <string name="fa_cd_collapse_rail">Thu gọn thanh bên</string>
+    <string name="fa_cd_expand_rail">Mở rộng thanh bên</string>
+
+    <!-- Home Actions, Stats & Device Info -->
+    <string name="fa_cta_force_stop_one">Buộc dừng ứng dụng đã sửa</string>
+    <string name="fa_cta_force_stop_many">Buộc dừng %1$d ứng dụng đã sửa</string>
+    <string name="fa_cta_manage_installed">Quản lý ứng dụng đã cài (%1$d)</string>
+    <string name="fa_cta_browse_supported">Xem các ứng dụng hỗ trợ</string>
+    <string name="fa_stat_installed_apps">Đã cài đặt</string>
+    <string name="fa_stat_of_supported">trên %1$d app hỗ trợ</string>
+    <string name="fa_stat_total_patches">Tổng số Patch</string>
+    <string name="fa_stat_runtime_hooks">hook runtime</string>
+    <string name="fa_info_module_version">Phiên bản mô-đun</string>
+    <string name="fa_info_device_model">Thiết bị</string>
+    <string name="fa_info_system_env">Môi trường hệ thống</string>
+    <string name="fa_info_interface_engine">Giao diện &amp; đồ họa</string>
+    <string name="fa_render_mode_lite_short">Nhẹ</string>
+    <string name="fa_render_mode_standard_short">Tiêu chuẩn</string>
+    <string name="fa_updated_stamp">Cập nhật %1$s</string>
+    <string name="fa_link_docs_title">Tài liệu &amp; Câu hỏi thường gặp</string>
+    <string name="fa_link_about_credits">Giới thiệu &amp; Ghi công</string>
+    <string name="fa_link_about_forkalloy">Giới thiệu ForkAlloy</string>
+    <string name="fa_link_about_summary">Ghi công, bộ patch Morphe &amp; giấy phép mã nguồn mở</string>
+
+    <!-- Quick Actions Sheet -->
+    <string name="fa_quick_actions">Thao tác nhanh</string>
+    <string name="fa_action_refresh_installed">Quét lại ứng dụng đã cài</string>
+    <string name="fa_action_refresh_installed_summary">Kiểm tra lại danh sách gói app trên máy</string>
+    <string name="fa_action_check_updates">Kiểm tra cập nhật</string>
+    <string name="fa_action_current_build">Bản hiện tại v%1$s</string>
+    <string name="fa_action_switch_light">Chuyển sang giao diện Sáng</string>
+    <string name="fa_action_switch_dark">Chuyển sang giao diện Tối</string>
+    <string name="fa_action_switch_classic">Chuyển sang trang chủ KernelSU Classic</string>
+    <string name="fa_action_switch_classic_summary">Dùng bảng trạng thái cổ điển &amp; thanh điều hướng đáy</string>
+
+    <!-- Apps Tab & Catalog -->
+    <string name="fa_cd_refresh">Làm mới</string>
+    <string name="fa_cd_toggle_theme">Đổi giao diện sáng/tối</string>
+    <string name="fa_cd_list_view">Dạng danh sách</string>
+    <string name="fa_cd_grid_view">Dạng lưới</string>
+    <string name="fa_cd_sort_apps">Sắp xếp ứng dụng</string>
+    <string name="fa_cd_clear">Xóa</string>
+    <string name="fa_cd_back">Quay lại</string>
+    <string name="fa_cd_actions">Tùy chọn</string>
+    <string name="fa_cd_details">Chi tiết</string>
+    <string name="fa_cd_dismiss">Ẩn</string>
+    <string name="fa_cd_selected">Đang chọn</string>
+    <string name="fa_search_apps_hint">Tìm ứng dụng hoặc patch…</string>
+    <string name="fa_filter_all_count">Tất cả (%1$d)</string>
+    <string name="fa_filter_installed_count">Đã cài (%1$d)</string>
+    <string name="fa_filter_available_count">Chưa cài (%1$d)</string>
+    <string name="fa_empty_no_apps_title">Không tìm thấy ứng dụng</string>
+    <string name="fa_empty_no_apps_query">Thử từ khóa khác hoặc xóa ô tìm kiếm.</string>
+    <string name="fa_empty_no_apps_filter">Đổi bộ lọc bên trên để xem đủ %1$d ứng dụng.</string>
+    <string name="fa_matching_patches_header">Patch trùng khớp (%1$d)</string>
+    <string name="fa_sort_apps_title">Sắp xếp ứng dụng</string>
+    <string name="fa_sort_installed_first">Ưu tiên app đã cài</string>
+    <string name="fa_sort_alphabetical">Theo tên A–Z</string>
+    <string name="fa_sort_most_patches">Nhiều patch nhất</string>
+    <string name="fa_pill_edited">ĐÃ SỬA</string>
+    <string name="fa_pill_on">BẬT</string>
+    <string name="fa_patch_count_one">1 patch</string>
+    <string name="fa_patch_count_many">%1$d patch</string>
+    <string name="fa_pending_restart_one">Khởi động lại ứng dụng đã sửa</string>
+    <string name="fa_pending_restart_named">Khởi động lại %1$s</string>
+    <string name="fa_pending_restart_many">Đã sửa %1$d ứng dụng</string>
+    <string name="fa_pending_restart_subtitle">Buộc dừng ứng dụng đích để các thay đổi patch có hiệu lực.</string>
+    <string name="fa_action_app_info">Thông tin app</string>
+    <string name="fa_action_ok">Đã hiểu</string>
+
+    <!-- Patch Detail Screen -->
+    <string name="fa_detail_enabled_ratio">Đang bật %1$d / %2$d</string>
+    <string name="fa_detail_not_installed_pkg">Chưa cài đặt · %1$s</string>
+    <string name="fa_detail_force_stop_title">Buộc dừng để áp dụng</string>
+    <string name="fa_detail_changes_saved_installed">Đã lưu thay đổi — khởi động lại %1$s để nạp hook mới.</string>
+    <string name="fa_detail_changes_saved_uninstalled">Đã lưu thiết lập cho %1$s.</string>
+    <string name="fa_detail_filter_hint">Lọc trong %1$d patch…</string>
+    <string name="fa_detail_chip_on">Đang bật (%1$d)</string>
+    <string name="fa_detail_chip_off">Đang tắt (%1$d)</string>
+    <string name="fa_detail_empty_title">Không có patch phù hợp</string>
+    <string name="fa_detail_empty_summary">Xóa từ khóa hoặc chuyển bộ lọc bên trên.</string>
+    <string name="fa_detail_preview_footer">Thay đổi ở chế độ Xem trước chỉ là tạm thời. Hãy bật ForkAlloy trong LSPosed Manager rồi buộc dừng %1$s.</string>
+    <string name="fa_detail_actions_title">Thao tác hàng loạt</string>
+    <string name="fa_detail_enable_all">Bật tất cả</string>
+    <string name="fa_detail_restore_defaults">Khôi phục mặc định</string>
+    <string name="fa_detail_open_app_info">Mở Thông tin ứng dụng Android</string>
+    <string name="fa_detail_disable_all">Tắt tất cả</string>
+    <string name="fa_dialog_disable_all_title">Tắt toàn bộ patch?</string>
+    <string name="fa_dialog_restore_title">Khôi phục mặc định?</string>
+    <string name="fa_dialog_disable_all_summary">Toàn bộ %1$d patch của %2$s sẽ được tắt.</string>
+    <string name="fa_dialog_restore_summary">Mọi patch của %1$s sẽ quay về trạng thái mặc định.</string>
+    <string name="fa_action_cancel">Hủy</string>
+    <string name="fa_action_restore">Khôi phục</string>
+    <string name="fa_sheet_patch_details">Chi tiết Patch</string>
+    <string name="fa_sheet_enabled_for">Bật cho %1$s</string>
+    <string name="fa_sheet_default_state">Trạng thái mặc định</string>
+    <string name="fa_sheet_default_on">Mặc định bật</string>
+    <string name="fa_sheet_default_off">Mặc định tắt</string>
+    <string name="fa_sheet_package">Tên gói</string>
+    <string name="fa_sheet_status">Trạng thái</string>
+    <string name="fa_sheet_status_installed">Đã cài (v%1$s)</string>
+    <string name="fa_sheet_status_not_installed">Chưa cài đặt</string>
+    <string name="fa_sheet_enabled_patches">Patch đang bật</string>
+    <string name="fa_sheet_dex_loader">Trình nạp Dex</string>
+    <string name="fa_sheet_lsposed_service">Dịch vụ LSPosed</string>
+    <string name="fa_sheet_lsposed_preview">Xem trước</string>
+
+    <!-- Settings Tab -->
+    <string name="fa_settings_lsposed_active_summary">Đã kích hoạt Remote Xposed Preferences</string>
+    <string name="fa_settings_home_layout">Bố cục Trang chủ</string>
+    <string name="fa_layout_panorama_label">Aster Panorama</string>
+    <string name="fa_layout_panorama_summary">Thanh đồng hồ dọc bên trái kèm thẻ ảnh nền toàn phần</string>
+    <string name="fa_layout_classic_label">KernelSU Classic</string>
+    <string name="fa_layout_classic_summary">Bảng thẻ trạng thái gọn gàng với thanh điều hướng đáy</string>
+    <string name="fa_settings_typography">Phông chữ</string>
+    <string name="fa_settings_typography_summary">HarmonyOS Sans tích hợp (đủ dấu tiếng Việt) hoặc phông hệ thống</string>
+    <string name="fa_font_harmonyos">HarmonyOS Sans</string>
+    <string name="fa_font_system">Mặc định hệ thống</string>
+    <string name="fa_settings_theme">Chế độ giao diện</string>
+    <string name="fa_settings_theme_summary">Theo hệ thống hoặc chọn cố định Sáng / Tối</string>
+    <string name="fa_settings_accent">Màu nhấn</string>
+    <string name="fa_settings_accent_summary">Bảng màu động Monet hoặc chọn tông màu sẵn</string>
+    <string name="fa_accent_system">Động theo hệ thống</string>
+    <string name="fa_accent_ocean">Xanh Đại Dương</string>
+    <string name="fa_accent_emerald">Ngọc Lục Bảo</string>
+    <string name="fa_accent_violet">Tím Hoàng Hôn</string>
+    <string name="fa_accent_amber">Hổ Phách</string>
+    <string name="fa_accent_rose">Hồng San Hô</string>
+    <string name="fa_accent_teal">Xanh Ngọc</string>
+    <string name="fa_settings_rendering">Chế độ hiển thị</string>
+    <string name="fa_perf_auto">Tự động</string>
+    <string name="fa_perf_lite">Nhẹ (Lite)</string>
+    <string name="fa_perf_quality">Chất lượng cao</string>
+    <string name="fa_perf_summary_auto_battery">Tự động · Đang bật Nhẹ (Tiết kiệm pin)</string>
+    <string name="fa_perf_summary_auto_lowend">Tự động · Đang bật Nhẹ (máy cấu hình thấp)</string>
+    <string name="fa_perf_summary_auto_std">Tự động · Đang dùng chất lượng tiêu chuẩn</string>
+    <string name="fa_perf_summary_lite">Nhẹ · Tắt mờ nền &amp; ảnh nền để mượt tối đa</string>
+    <string name="fa_perf_summary_quality">Chất lượng cao · Luôn bật ảnh nền &amp; hiệu ứng</string>
+    <string name="fa_settings_catalog_layout">Hiển thị danh sách app</string>
+    <string name="fa_settings_catalog_layout_summary">Hiển thị dạng thẻ KernelSU hoặc lưới 2 cột gọn</string>
+    <string name="fa_catalog_list">Danh sách</string>
+    <string name="fa_catalog_grid">Lưới 2 cột</string>
+    <string name="fa_settings_installed_first">Đưa app đã cài lên đầu</string>
+    <string name="fa_settings_installed_first_summary">Ghim các ứng dụng đã cài trên máy lên trên danh sách chưa cài</string>
+    <string name="fa_settings_scan_packages">Quét lại gói đã cài</string>
+    <string name="fa_settings_scan_summary">Đã nhận diện %1$d / %2$d ứng dụng</string>
+
+    <!-- About Screen -->
+    <string name="fa_about_apps_pill">%1$d APP</string>
+    <string name="fa_about_patches_pill">%1$d PATCH</string>
+    <string name="fa_about_repo_title">Mã nguồn ForkAlloy &amp; FAQ</string>
+    <string name="fa_about_morphe_summary">Bộ patch gốc &amp; mã mở rộng từ Morphe</string>
+    <string name="fa_about_licenses_title">Giấy phép mã nguồn mở</string>
+    <string name="fa_about_licenses_summary">GPL-3.0 và thông báo thư viện bên thứ ba</string>
+    <string name="fa_about_miuix_summary">compose-miuix-ui — Bộ giao diện HyperOS cho Compose</string>
+    <string name="fa_about_aster_summary">Cảm hứng bố cục Panorama Home &amp; trình quản lý</string>
+    <string name="fa_about_nexalloy_summary">Mô-đun Xposed gốc &amp; bộ patch Zalo</string>
+    <string name="fa_about_lsposed_summary">Framework Xposed hiện đại cho Android</string>
+
+    <!-- Aster Panorama Local Wallpaper -->
+    <string name="fa_wallpaper_title">Hình nền Panorama</string>
+    <string name="fa_wallpaper_summary_default">Forged Titanium Silk (mặc định)</string>
+    <string name="fa_wallpaper_summary_custom">Ảnh cục bộ tùy chỉnh</string>
+    <string name="fa_wallpaper_summary_custom_dual">Ảnh cục bộ tùy chỉnh (Sáng &amp; Tối)</string>
+    <string name="fa_wallpaper_separate_dark">Ảnh riêng cho nền tối</string>
+    <string name="fa_wallpaper_separate_dark_summary">Dùng ảnh cục bộ khác khi bật giao diện tối</string>
+    <string name="fa_wallpaper_slot_light">Nền sáng</string>
+    <string name="fa_wallpaper_slot_dark">Nền tối</string>
+    <string name="fa_wallpaper_using_default">Đang dùng hình nền mặc định Forged Titanium Silk. Chọn ảnh từ máy để cá nhân hóa Aster Panorama.</string>
+    <string name="fa_wallpaper_dark_empty">Chưa có ảnh nền tối riêng — đang dùng chung ảnh nền sáng.</string>
+    <string name="fa_wallpaper_choose">Chọn ảnh từ máy</string>
+    <string name="fa_wallpaper_change">Đổi ảnh khác</string>
+    <string name="fa_wallpaper_reset">Về mặc định</string>
+    <string name="fa_wallpaper_zoom">Thu phóng</string>
+    <string name="fa_wallpaper_horizontal">Vị trí ngang</string>
+    <string name="fa_wallpaper_vertical">Vị trí dọc</string>
+    <string name="fa_wallpaper_importing">Đang nhập ảnh…</string>
+    <string name="fa_wallpaper_import_failed">Không thể nhập ảnh đã chọn.</string>
+    <string name="fa_wallpaper_lite_hint">Hình nền đang ẩn khi Chế độ hiển thị ở mức Lite.</string>
+    <string name="fa_cd_wallpaper">Hình nền Panorama</string>
+</resources>

@@ -19,10 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
 import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.nexalloy.BuildConfig
+import io.github.nexalloy.R
 import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +74,8 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 dm.heightPixels,
                 lowMemory = deviceLowEnd,
                 includeBlurred = true,
+                customSlot = initialPrefs.activeCustomSlot(initialDark),
+                customRevision = initialPrefs.activeWallpaperRevision(initialDark),
             )
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
@@ -117,13 +121,16 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                     ForkAlloyWallpaperCache.clear()
                 } else if (next.homeLayout == ForkAlloyHomeLayout.Panorama) {
                     val dm = resources.displayMetrics
+                    val nextDark = next.resolveDark(systemDark)
                     ForkAlloyWallpaperCache.warmUpAsync(
                         applicationContext,
-                        next.resolveDark(systemDark),
+                        nextDark,
                         dm.widthPixels,
                         dm.heightPixels,
                         lowMemory = deviceLowEnd,
                         includeBlurred = true,
+                        customSlot = next.activeCustomSlot(nextDark),
+                        customRevision = next.activeWallpaperRevision(nextDark),
                     )
                 }
                 applyPreferredRefreshRate(nextLite)
@@ -145,9 +152,10 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             val versionLabel = remember {
                 "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})"
             }
-            val buildStamp = remember {
-                "Updated " + DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000)
+            val relativeCommitTime = remember {
+                DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000).toString()
             }
+            val buildStamp = stringResource(R.string.fa_updated_stamp, relativeCommitTime)
             val onHideIcon = remember {
                 { hidden: Boolean ->
                     applyIconHidden(hidden)

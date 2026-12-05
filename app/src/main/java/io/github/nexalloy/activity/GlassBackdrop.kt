@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,11 +19,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import io.github.nexalloy.R
@@ -29,11 +33,118 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 /**
+ * Persists user-selected local Aster Panorama wallpapers in app-private storage (downscaled WebP)
+ * so Photo Picker URIs never expire across reboots and huge camera photos never OOM.
+ */
+internal object ForkAlloyCustomWallpaperStore {
+    private const val DIR_NAME = "aster_wallpaper"
+    private const val MAX_EDGE_PX = 2160
+    private const val MAX_WIDTH_PX = 1440
+
+    fun fileFor(context: Context, slot: ForkAlloyWallpaperSlot): File {
+        val appCtx = context.applicationContext ?: context
+        val dir = File(appCtx.filesDir, DIR_NAME)
+        val fileName = when (slot) {
+            ForkAlloyWallpaperSlot.Light -> "wallpaper_light.webp"
+            ForkAlloyWallpaperSlot.Dark -> "wallpaper_dark.webp"
+        }
+        return File(dir, fileName)
+    }
+
+    fun exists(context: Context, slot: ForkAlloyWallpaperSlot): Boolean {
+        val file = fileFor(context, slot)
+        return file.isFile && file.length() > 0L
+    }
+
+    fun importFromUri(context: Context, sourceUri: Uri, slot: ForkAlloyWallpaperSlot): Result<Long> = runCatching {
+        val appCtx = context.applicationContext ?: context
+        val target = fileFor(appCtx, slot)
+        val parent = target.parentFile ?: error("Missing wallpaper directory")
+        check(parent.exists() || parent.mkdirs()) { "Unable to create wallpaper directory" }
+        val temp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+
+        val decoded = ImageDecoder.decodeBitmap(
+            ImageDecoder.createSource(appCtx.contentResolver, sourceUri),
+        ) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+            val srcW = info.size.width.coerceAtLeast(1)
+            val srcH = info.size.height.coerceAtLeast(1)
+            val scale = minOf(
+                1f,
+                MAX_EDGE_PX.toFloat() / maxOf(srcW, srcH),
+                MAX_WIDTH_PX.toFloat() / minOf(srcW, srcH),
+            )
+            if (scale < 0.999f) {
+                decoder.setTargetSize(
+                    (srcW * scale).roundToInt().coerceAtLeast(1),
+                    (srcH * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+        }
+        try {
+            FileOutputStream(temp).use { out ->
+                check(decoded.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, out)) {
+                    "Failed to encode local wallpaper"
+                }
+                out.fd.sync()
+            }
+        } finally {
+            decoded.recycle()
+        }
+
+        try {
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
+        ForkAlloyWallpaperCache.clear()
+        System.currentTimeMillis()
+    }
+
+    fun deleteSlot(context: Context, slot: ForkAlloyWallpaperSlot) {
+        runCatching { fileFor(context, slot).delete() }
+        ForkAlloyWallpaperCache.clear()
+    }
+}
+
+/**
+ * Computes bounded pan translation in pixels for a ContentScale.Crop image scaled by [crop],
+ * guaranteeing the viewport never exposes empty margins at any zoom or aspect ratio.
+ */
+internal fun computeWallpaperCropTranslation(
+    imageWidth: Int,
+    imageHeight: Int,
+    viewportWidth: Float,
+    viewportHeight: Float,
+    crop: ForkAlloyWallpaperCrop,
+): Pair<Float, Float> {
+    if (imageWidth <= 0 || imageHeight <= 0 || viewportWidth <= 0f || viewportHeight <= 0f) {
+        return 0f to 0f
+    }
+    val normalized = crop.normalized()
+    val iw = imageWidth.toFloat()
+    val ih = imageHeight.toFloat()
+    val baseScale = maxOf(viewportWidth / iw, viewportHeight / ih)
+    val scaledW = iw * baseScale * normalized.zoom
+    val scaledH = ih * baseScale * normalized.zoom
+    val maxTx = ((scaledW - viewportWidth) * 0.5f).coerceAtLeast(0f)
+    val maxTy = ((scaledH - viewportHeight) * 0.5f).coerceAtLeast(0f)
+    return (-normalized.biasX * maxTx) to (-normalized.biasY * maxTy)
+}
+
+/**
  * Sculpted silk wallpaper cache decoded once asynchronously per appearance for Aster Panorama
- * (backed by compact 1080p WebP assets with a procedural sculpted-silk fallback).
+ * (backed by compact 1080p WebP assets, user-selected local photos, and a procedural fallback).
  */
 internal object ForkAlloyWallpaperCache {
     @Volatile
@@ -43,10 +154,10 @@ internal object ForkAlloyWallpaperCache {
     private var dark: Cached? = null
 
     @Volatile
-    private var lightBlurred: ImageBitmap? = null
+    private var lightBlurred: BlurredCached? = null
 
     @Volatile
-    private var darkBlurred: ImageBitmap? = null
+    private var darkBlurred: BlurredCached? = null
 
     private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -55,10 +166,29 @@ internal object ForkAlloyWallpaperCache {
         val height: Int,
         val bitmap: ImageBitmap,
         val isStaticAsset: Boolean,
+        val customSlot: ForkAlloyWallpaperSlot?,
+        val customRevision: Long,
     )
 
-    private fun Cached.matches(width: Int, height: Int): Boolean =
-        isStaticAsset || (this.width == width && this.height == height)
+    private class BlurredCached(
+        val bitmap: ImageBitmap,
+        val customSlot: ForkAlloyWallpaperSlot?,
+        val customRevision: Long,
+    )
+
+    private fun Cached.matches(
+        width: Int,
+        height: Int,
+        customSlot: ForkAlloyWallpaperSlot?,
+        customRevision: Long,
+    ): Boolean = this.customSlot == customSlot &&
+        this.customRevision == customRevision &&
+        (isStaticAsset || (this.width == width && this.height == height))
+
+    private fun BlurredCached.matches(
+        customSlot: ForkAlloyWallpaperSlot?,
+        customRevision: Long,
+    ): Boolean = this.customSlot == customSlot && this.customRevision == customRevision
 
     private fun normalizedDimensions(widthPx: Int, heightPx: Int): Pair<Int, Int> {
         val rawW = widthPx.coerceAtLeast(360)
@@ -69,14 +199,26 @@ internal object ForkAlloyWallpaperCache {
         return width to height
     }
 
-    fun getCached(isDark: Boolean, widthPx: Int, heightPx: Int): ImageBitmap? {
+    fun getCached(
+        isDark: Boolean,
+        widthPx: Int,
+        heightPx: Int,
+        customSlot: ForkAlloyWallpaperSlot? = null,
+        customRevision: Long = 0L,
+    ): ImageBitmap? {
         val existing = (if (isDark) dark else light) ?: return null
-        if (existing.isStaticAsset) return existing.bitmap
         val (width, height) = normalizedDimensions(widthPx, heightPx)
-        return if (existing.matches(width, height)) existing.bitmap else null
+        return if (existing.matches(width, height, customSlot, customRevision)) existing.bitmap else null
     }
 
-    fun getCachedBlurred(isDark: Boolean): ImageBitmap? = if (isDark) darkBlurred else lightBlurred
+    fun getCachedBlurred(
+        isDark: Boolean,
+        customSlot: ForkAlloyWallpaperSlot? = null,
+        customRevision: Long = 0L,
+    ): ImageBitmap? {
+        val existing = (if (isDark) darkBlurred else lightBlurred) ?: return null
+        return if (existing.matches(customSlot, customRevision)) existing.bitmap else null
+    }
 
     fun warmUpAsync(
         context: Context?,
@@ -85,17 +227,34 @@ internal object ForkAlloyWallpaperCache {
         heightPx: Int,
         lowMemory: Boolean = false,
         includeBlurred: Boolean = false,
+        customSlot: ForkAlloyWallpaperSlot? = null,
+        customRevision: Long = 0L,
     ) {
-        val needMain = getCached(isDark, widthPx, heightPx) == null
-        val needBlur = includeBlurred && getCachedBlurred(isDark) == null
+        val needMain = getCached(isDark, widthPx, heightPx, customSlot, customRevision) == null
+        val needBlur = includeBlurred && getCachedBlurred(isDark, customSlot, customRevision) == null
         if (!needMain && !needBlur) return
         val appContext = context?.applicationContext ?: context
         warmupScope.launch {
             if (needMain) {
-                get(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx, lowMemory = lowMemory)
+                get(
+                    context = appContext,
+                    isDark = isDark,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    lowMemory = lowMemory,
+                    customSlot = customSlot,
+                    customRevision = customRevision,
+                )
             }
             if (needBlur) {
-                getBlurred(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+                getBlurred(
+                    context = appContext,
+                    isDark = isDark,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    customSlot = customSlot,
+                    customRevision = customRevision,
+                )
             }
         }
     }
@@ -119,26 +278,29 @@ internal object ForkAlloyWallpaperCache {
         isDark: Boolean,
         widthPx: Int,
         heightPx: Int,
+        customSlot: ForkAlloyWallpaperSlot? = null,
+        customRevision: Long = 0L,
     ): ImageBitmap {
-        getCachedBlurred(isDark)?.let { return it }
+        getCachedBlurred(isDark, customSlot, customRevision)?.let { return it }
         val appContext = context?.applicationContext ?: context
         return synchronized(this) {
-            getCachedBlurred(isDark)?.let { return@synchronized it }
+            getCachedBlurred(isDark, customSlot, customRevision)?.let { return@synchronized it }
             val smallW = 135
             val smallH = 240
             val source = appContext?.let { ctx ->
-                runCatching {
-                    val resId = if (isDark) R.drawable.ios27_wallpaper_dark else R.drawable.ios27_wallpaper_light
-                    BitmapFactory.decodeResource(
-                        ctx.resources,
-                        resId,
-                        BitmapFactory.Options().apply {
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                            inScaled = false
-                            inSampleSize = 8
-                        },
-                    )
-                }.getOrNull()
+                decodeCustomBitmap(ctx, customSlot, customRevision, targetSampleSize = 8, preferRgb565 = false)
+                    ?: runCatching {
+                        val resId = if (isDark) R.drawable.forkalloy_wallpaper_dark else R.drawable.forkalloy_wallpaper_light
+                        BitmapFactory.decodeResource(
+                            ctx.resources,
+                            resId,
+                            BitmapFactory.Options().apply {
+                                inPreferredConfig = Bitmap.Config.ARGB_8888
+                                inScaled = false
+                                inSampleSize = 8
+                            },
+                        )
+                    }.getOrNull()
             } ?: renderSilkWallpaper(isDark = isDark, w = smallW, h = smallH)
             val argb = if (source.config == Bitmap.Config.ARGB_8888 && source.width <= 180 && source.height <= 320) {
                 source
@@ -151,9 +313,31 @@ internal object ForkAlloyWallpaperCache {
             argb.recycle()
             blurred565.prepareToDraw()
             val image = blurred565.asImageBitmap()
-            if (isDark) darkBlurred = image else lightBlurred = image
+            val entry = BlurredCached(image, customSlot, customRevision)
+            if (isDark) darkBlurred = entry else lightBlurred = entry
             image
         }
+    }
+
+    private fun decodeCustomBitmap(
+        context: Context,
+        slot: ForkAlloyWallpaperSlot?,
+        revision: Long,
+        targetSampleSize: Int,
+        preferRgb565: Boolean,
+    ): Bitmap? {
+        if (slot == null || revision <= 0L) return null
+        val file = ForkAlloyCustomWallpaperStore.fileFor(context, slot)
+        if (!file.isFile || file.length() <= 0L) return null
+        return runCatching {
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply {
+                    inPreferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+                    inSampleSize = targetSampleSize.coerceAtLeast(1)
+                },
+            )
+        }.getOrNull()
     }
 
     private fun fastBoxBlurToRgb565(src: Bitmap, radius: Int, passes: Int): Bitmap {
@@ -221,43 +405,46 @@ internal object ForkAlloyWallpaperCache {
         widthPx: Int,
         heightPx: Int,
         lowMemory: Boolean = false,
+        customSlot: ForkAlloyWallpaperSlot? = null,
+        customRevision: Long = 0L,
     ): ImageBitmap {
-        val existing = if (isDark) dark else light
-        if (existing != null && existing.isStaticAsset) return existing.bitmap
         val (width, height) = normalizedDimensions(widthPx, heightPx)
-        if (existing != null && existing.matches(width, height)) {
+        val existing = if (isDark) dark else light
+        if (existing != null && existing.matches(width, height, customSlot, customRevision)) {
             return existing.bitmap
         }
         val appContext = context?.applicationContext ?: context
         return synchronized(this) {
             val cached = if (isDark) dark else light
-            if (cached != null && cached.matches(width, height)) {
+            if (cached != null && cached.matches(width, height, customSlot, customRevision)) {
                 return@synchronized cached.bitmap
             }
+            val sample = if (lowMemory || minOf(widthPx, heightPx) <= 720) 2 else 1
             val decoded = appContext?.let { ctx ->
-                runCatching {
-                    val resId = if (isDark) R.drawable.ios27_wallpaper_dark else R.drawable.ios27_wallpaper_light
-                    BitmapFactory.decodeResource(
-                        ctx.resources,
-                        resId,
-                        BitmapFactory.Options().apply {
-                            // Opaque silk wallpaper needs no alpha channel; RGB_565 halves GPU texture RAM.
-                            inPreferredConfig = Bitmap.Config.RGB_565
-                            inScaled = false
-                            if (lowMemory || minOf(widthPx, heightPx) <= 720) {
-                                inSampleSize = 2
-                            }
-                        },
-                    )?.apply { prepareToDraw() }?.asImageBitmap()
-                }.getOrNull()
+                decodeCustomBitmap(ctx, customSlot, customRevision, targetSampleSize = sample, preferRgb565 = true)
+                    ?.apply { prepareToDraw() }
+                    ?.asImageBitmap()
+                    ?: runCatching {
+                        val resId = if (isDark) R.drawable.forkalloy_wallpaper_dark else R.drawable.forkalloy_wallpaper_light
+                        BitmapFactory.decodeResource(
+                            ctx.resources,
+                            resId,
+                            BitmapFactory.Options().apply {
+                                // Opaque silk wallpaper needs no alpha channel; RGB_565 halves GPU texture RAM.
+                                inPreferredConfig = Bitmap.Config.RGB_565
+                                inScaled = false
+                                if (sample > 1) inSampleSize = sample
+                            },
+                        )?.apply { prepareToDraw() }?.asImageBitmap()
+                    }.getOrNull()
             }
             val entry = if (decoded != null) {
-                Cached(decoded.width, decoded.height, decoded, isStaticAsset = true)
+                Cached(decoded.width, decoded.height, decoded, isStaticAsset = true, customSlot = customSlot, customRevision = customRevision)
             } else {
                 val rendered = renderSilkWallpaper(isDark = isDark, w = width, h = height)
                     .apply { prepareToDraw() }
                     .asImageBitmap()
-                Cached(width, height, rendered, isStaticAsset = false)
+                Cached(width, height, rendered, isStaticAsset = false, customSlot = customSlot, customRevision = customRevision)
             }
             if (isDark) dark = entry else light = entry
             entry.bitmap
@@ -272,15 +459,15 @@ internal object ForkAlloyWallpaperCache {
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
 
-        // 1. Rich sculptural base gradient
+        // 1. Rich Forged Titanium Silk base gradient
         paint.shader = if (isDark) {
             LinearGradient(
                 0f, 0f, wf, hf,
                 intArrayOf(
-                    0xFF1A1E2E.toInt(),
-                    0xFF0E111B.toInt(),
-                    0xFF1E2235.toInt(),
-                    0xFF090B12.toInt(),
+                    0xFF070B14.toInt(),
+                    0xFF0B1429.toInt(),
+                    0xFF0E1A36.toInt(),
+                    0xFF080B12.toInt(),
                 ),
                 floatArrayOf(0f, 0.34f, 0.68f, 1f),
                 Shader.TileMode.CLAMP,
@@ -289,10 +476,10 @@ internal object ForkAlloyWallpaperCache {
             LinearGradient(
                 0f, 0f, wf, hf,
                 intArrayOf(
-                    0xFFD7C8B5.toInt(),
-                    0xFFEBE4DA.toInt(),
-                    0xFFC2B7AA.toInt(),
-                    0xFF8C8994.toInt(),
+                    0xFFF5F8FD.toInt(),
+                    0xFFE5EEF9.toInt(),
+                    0xFFDCE7F6.toInt(),
+                    0xFFF4F7FC.toInt(),
                 ),
                 floatArrayOf(0f, 0.32f, 0.66f, 1f),
                 Shader.TileMode.CLAMP,
@@ -300,20 +487,20 @@ internal object ForkAlloyWallpaperCache {
         }
         canvas.drawRect(0f, 0f, wf, hf, paint)
 
-        // 2. Sculpted upper-left luminous swell (provides rich warm/cool contrast under top cards)
+        // 2. Sculpted sapphire/cobalt luminous swell
         paint.shader = RadialGradient(
-            wf * 0.16f, hf * 0.18f, wf * 0.95f,
+            wf * 0.54f, hf * 0.24f, wf * 0.95f,
             if (isDark) {
-                intArrayOf(0xFF474E72.toInt(), 0x88242A44.toInt(), 0x00000000)
+                intArrayOf(0x882449A8.toInt(), 0x4413265A.toInt(), 0x00000000)
             } else {
-                intArrayOf(0xFFFFF6E8.toInt(), 0xCCE8DAC6.toInt(), 0x00FFFFFF)
+                intArrayOf(0x6673A2F8.toInt(), 0x33B5CFFA.toInt(), 0x00EDF3FC)
             },
             floatArrayOf(0f, 0.45f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(0f, 0f, wf, hf, paint)
 
-        // 3. Sweeping sculpted silk ribbon 1 (upper diagonal crest)
+        // 3. Sweeping sculpted titanium silk ribbon 1 (upper diagonal crest)
         val ribbon1 = Path().apply {
             moveTo(-wf * 0.15f, hf * 0.38f)
             cubicTo(wf * 0.25f, hf * 0.24f, wf * 0.58f, hf * 0.02f, wf * 1.15f, hf * 0.12f)
@@ -325,17 +512,17 @@ internal object ForkAlloyWallpaperCache {
             0f, hf * 0.08f, wf, hf * 0.54f,
             if (isDark) {
                 intArrayOf(
-                    0xFF393E5C.toInt(),
-                    0xFF121521.toInt(),
-                    0xFF565E86.toInt(),
-                    0xFF171B2A.toInt(),
+                    0xFF172F66.toInt(),
+                    0xFF0B142C.toInt(),
+                    0xFF5F91F5.toInt(),
+                    0xFF132248.toInt(),
                 )
             } else {
                 intArrayOf(
-                    0xFFF8F1E7.toInt(),
-                    0xFFAE9C89.toInt(),
-                    0xFFFFFBF4.toInt(),
-                    0xFF776B62.toInt(),
+                    0xFFE4EDF9.toInt(),
+                    0xFF5B89E2.toInt(),
+                    0xFFEEF5FF.toInt(),
+                    0xFF2E59C4.toInt(),
                 )
             },
             floatArrayOf(0f, 0.36f, 0.64f, 1f),
@@ -343,7 +530,7 @@ internal object ForkAlloyWallpaperCache {
         )
         canvas.drawPath(ribbon1, paint)
 
-        // 4. Sweeping silk fold 2 (central S-curve — sits right under Regular/Clear cards!)
+        // 4. Sweeping silk fold 2 (central counter-interlock)
         val ribbon2 = Path().apply {
             moveTo(-wf * 0.12f, hf * 0.42f)
             cubicTo(wf * 0.32f, hf * 0.38f, wf * 0.68f, hf * 0.56f, wf * 1.15f, hf * 0.44f)
@@ -355,19 +542,19 @@ internal object ForkAlloyWallpaperCache {
             0f, hf * 0.38f, wf * 0.85f, hf * 0.80f,
             if (isDark) {
                 intArrayOf(
-                    0xFF141826.toInt(),
-                    0xFF454D70.toInt(),
-                    0xFF1B1F30.toInt(),
-                    0xFF6A739C.toInt(),
-                    0xFF0E111A.toInt(),
+                    0xFF0B1226.toInt(),
+                    0xFF385AB5.toInt(),
+                    0xFF1B2F63.toInt(),
+                    0xFF8DB0ED.toInt(),
+                    0xFF0F1A38.toInt(),
                 )
             } else {
                 intArrayOf(
-                    0xFF8A7A6B.toInt(),
-                    0xFFF5EFE6.toInt(),
-                    0xFFB4A89B.toInt(),
-                    0xFFFFFBF5.toInt(),
-                    0xFF6B6A75.toInt(),
+                    0xFFEAF1FB.toInt(),
+                    0xFF6F90DF.toInt(),
+                    0xFF4468C4.toInt(),
+                    0xFFA4C0F2.toInt(),
+                    0xFFEEF3FC.toInt(),
                 )
             },
             floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f),
@@ -375,7 +562,7 @@ internal object ForkAlloyWallpaperCache {
         )
         canvas.drawPath(ribbon2, paint)
 
-        // 5. Lower sculptural wave (sits behind bottom controls and floating bar)
+        // 5. Lower architectural wave (dissolves cleanly behind status footer)
         val ribbon3 = Path().apply {
             moveTo(-wf * 0.10f, hf * 0.74f)
             cubicTo(wf * 0.38f, hf * 0.64f, wf * 0.62f, hf * 0.90f, wf * 1.15f, hf * 0.76f)
@@ -387,17 +574,17 @@ internal object ForkAlloyWallpaperCache {
             0f, hf * 0.68f, wf, hf * 1.05f,
             if (isDark) {
                 intArrayOf(
-                    0xFF2B3149.toInt(),
-                    0xFF0D1018.toInt(),
-                    0xFF3E4566.toInt(),
-                    0xFF131623.toInt(),
+                    0xFF1A2F63.toInt(),
+                    0xFF080B12.toInt(),
+                    0xFF365DC0.toInt(),
+                    0xFF080B12.toInt(),
                 )
             } else {
                 intArrayOf(
-                    0xFFE5DDD3.toInt(),
-                    0xFF5D5F6D.toInt(),
-                    0xFFABA9B4.toInt(),
-                    0xFF7B7D8B.toInt(),
+                    0xFFEBF1FA.toInt(),
+                    0xFFB9CEF2.toInt(),
+                    0xFFE5EEF9.toInt(),
+                    0xFFF4F7FC.toInt(),
                 )
             },
             floatArrayOf(0f, 0.38f, 0.74f, 1f),
@@ -473,11 +660,11 @@ internal object ForkAlloyWallpaperCache {
 }
 
 private val DarkFallbackBrush = Brush.linearGradient(
-    colors = listOf(Color(0xFF1A1E2E), Color(0xFF0E111B), Color(0xFF1E2235), Color(0xFF090B12)),
+    colors = listOf(Color(0xFF070B14), Color(0xFF0B1429), Color(0xFF0E1A36), Color(0xFF080B12)),
 )
 
 private val LightFallbackBrush = Brush.linearGradient(
-    colors = listOf(Color(0xFFD7C8B5), Color(0xFFEBE4DA), Color(0xFFC2B7AA), Color(0xFF8C8994)),
+    colors = listOf(Color(0xFFF5F8FD), Color(0xFFE5EEF9), Color(0xFFDCE7F6), Color(0xFFF4F7FC)),
 )
 
 @Composable
@@ -485,15 +672,24 @@ internal fun ForkAlloyWallpaper(
     isDark: Boolean,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    customSlot: ForkAlloyWallpaperSlot? = null,
+    customRevision: Long = 0L,
+    crop: ForkAlloyWallpaperCrop = ForkAlloyWallpaperCrop.Default,
 ) {
     val context = LocalContext.current.applicationContext ?: LocalContext.current
     val dm = context.resources.displayMetrics
     val widthPx = dm.widthPixels
     val heightPx = dm.heightPixels
     val lowMemory = ForkAlloyDeviceTier.isLowEndDevice(context)
-    val cached = ForkAlloyWallpaperCache.getCached(isDark = isDark, widthPx = widthPx, heightPx = heightPx)
-    val bitmap by produceState(initialValue = cached, context, isDark) {
-        if (value == null) {
+    val cached = ForkAlloyWallpaperCache.getCached(
+        isDark = isDark,
+        widthPx = widthPx,
+        heightPx = heightPx,
+        customSlot = customSlot,
+        customRevision = customRevision,
+    )
+    val bitmap by produceState(initialValue = cached, context, isDark, customSlot, customRevision) {
+        if (value == null || cached == null) {
             value = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ForkAlloyWallpaperCache.get(
                     context = context,
@@ -501,16 +697,42 @@ internal fun ForkAlloyWallpaper(
                     widthPx = widthPx,
                     heightPx = heightPx,
                     lowMemory = lowMemory,
+                    customSlot = customSlot,
+                    customRevision = customRevision,
                 )
             }
         }
     }
     val currentBitmap = bitmap
+    val normalizedCrop = crop.normalized()
     if (currentBitmap != null) {
+        val needsTransform = normalizedCrop != ForkAlloyWallpaperCrop.Default
         Image(
             bitmap = currentBitmap,
             contentDescription = null,
-            modifier = Modifier.fillMaxSize().then(modifier),
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .then(modifier)
+                .then(
+                    if (needsTransform) {
+                        Modifier.graphicsLayer {
+                            scaleX = normalizedCrop.zoom
+                            scaleY = normalizedCrop.zoom
+                            val (tx, ty) = computeWallpaperCropTranslation(
+                                imageWidth = currentBitmap.width,
+                                imageHeight = currentBitmap.height,
+                                viewportWidth = size.width,
+                                viewportHeight = size.height,
+                                crop = normalizedCrop,
+                            )
+                            translationX = tx
+                            translationY = ty
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
             contentScale = contentScale,
         )
     } else {
@@ -528,18 +750,26 @@ internal fun ForkAlloyBlurredWallpaper(
     isDark: Boolean,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    customSlot: ForkAlloyWallpaperSlot? = null,
+    customRevision: Long = 0L,
 ) {
     val context = LocalContext.current.applicationContext ?: LocalContext.current
     val dm = context.resources.displayMetrics
-    val cached = ForkAlloyWallpaperCache.getCachedBlurred(isDark = isDark)
-    val bitmap by produceState(initialValue = cached, context, isDark) {
-        if (value == null) {
+    val cached = ForkAlloyWallpaperCache.getCachedBlurred(
+        isDark = isDark,
+        customSlot = customSlot,
+        customRevision = customRevision,
+    )
+    val bitmap by produceState(initialValue = cached, context, isDark, customSlot, customRevision) {
+        if (value == null || cached == null) {
             value = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ForkAlloyWallpaperCache.getBlurred(
                     context = context,
                     isDark = isDark,
                     widthPx = dm.widthPixels,
                     heightPx = dm.heightPixels,
+                    customSlot = customSlot,
+                    customRevision = customRevision,
                 )
             }
         }

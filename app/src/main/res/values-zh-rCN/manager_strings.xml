@@ -1,0 +1,219 @@
+<resources>
+    <!-- Core xp_strings overrides -->
+    <string name="force_stop_to_apply_summary">请强行停止目标应用以使设置生效。</string>
+    <string name="hide_icon_title">在桌面隐藏应用图标</string>
+    <string name="hide_icon_summary">还需在 LSPosed 管理器中关闭“强制显示模块桌面图标”。</string>
+    <string name="module_not_activated_summary">请在 LSPosed 管理器中启用此模块！</string>
+
+    <!-- Navigation & Theme -->
+    <string name="fa_nav_home">主页</string>
+    <string name="fa_nav_apps">应用</string>
+    <string name="fa_nav_apps_count">应用 (%1$d)</string>
+    <string name="fa_nav_settings">设置</string>
+    <string name="fa_nav_about">关于</string>
+    <string name="fa_theme_system">跟随系统</string>
+    <string name="fa_theme_light">浅色</string>
+    <string name="fa_theme_dark">深色</string>
+
+    <!-- Greetings & Home -->
+    <string name="fa_greeting_morning">早上好</string>
+    <string name="fa_greeting_afternoon">下午好</string>
+    <string name="fa_greeting_evening">晚上好</string>
+    <string name="fa_greeting_night">夜深了</string>
+    <string name="fa_subtitle_patch_manager">ForkAlloy 补丁管理器</string>
+    <string name="fa_status_active">ForkAlloy 已激活</string>
+    <string name="fa_status_working">工作中</string>
+    <string name="fa_status_preview">预览模式</string>
+    <string name="fa_status_lsposed_connected">已连接 LSPosed 远程 Hook</string>
+    <string name="fa_status_activate_prompt">请在 LSPosed 管理器中启用 ForkAlloy</string>
+    <string name="fa_status_lsposed_api_version">LSPosed API v%1$d · v%2$s</string>
+    <string name="fa_status_lsposed_active_version">LSPosed 已激活 · v%1$s</string>
+    <string name="fa_status_lsposed_lite">LSPosed · 轻量模式</string>
+    <string name="fa_status_lsposed_module">LSPosed 模块</string>
+    <string name="fa_label_module">模块</string>
+    <string name="fa_label_lsposed">LSPosed</string>
+    <string name="fa_state_connected">已连接</string>
+    <string name="fa_state_inactive">未激活</string>
+    <string name="fa_state_active_pill">已激活</string>
+    <string name="fa_state_preview_pill">预览</string>
+    <string name="fa_cd_collapse_rail">收起侧边栏</string>
+    <string name="fa_cd_expand_rail">展开侧边栏</string>
+
+    <!-- Home Actions, Stats & Device Info -->
+    <string name="fa_cta_force_stop_one">强行停止已修改的应用</string>
+    <string name="fa_cta_force_stop_many">强行停止 %1$d 个已修改的应用</string>
+    <string name="fa_cta_manage_installed">管理已安装应用 (%1$d)</string>
+    <string name="fa_cta_browse_supported">浏览支持的应用</string>
+    <string name="fa_stat_installed_apps">已安装应用</string>
+    <string name="fa_stat_of_supported">共支持 %1$d 个应用</string>
+    <string name="fa_stat_total_patches">补丁总数</string>
+    <string name="fa_stat_runtime_hooks">运行时 Hook</string>
+    <string name="fa_info_module_version">模块版本</string>
+    <string name="fa_info_device_model">设备型号</string>
+    <string name="fa_info_system_env">系统环境</string>
+    <string name="fa_info_interface_engine">界面引擎</string>
+    <string name="fa_render_mode_lite_short">轻量</string>
+    <string name="fa_render_mode_standard_short">标准</string>
+    <string name="fa_updated_stamp">更新于 %1$s</string>
+    <string name="fa_link_docs_title">文档与常见问题</string>
+    <string name="fa_link_about_credits">关于与致谢</string>
+    <string name="fa_link_about_forkalloy">关于 ForkAlloy</string>
+    <string name="fa_link_about_summary">致谢、Morphe 补丁与开源许可</string>
+
+    <!-- Quick Actions Sheet -->
+    <string name="fa_quick_actions">快捷操作</string>
+    <string name="fa_action_refresh_installed">重新扫描已安装应用</string>
+    <string name="fa_action_refresh_installed_summary">重新检测设备上已安装的应用包</string>
+    <string name="fa_action_check_updates">检查更新</string>
+    <string name="fa_action_current_build">当前版本 v%1$s</string>
+    <string name="fa_action_switch_light">切换至浅色主题</string>
+    <string name="fa_action_switch_dark">切换至深色主题</string>
+    <string name="fa_action_switch_classic">切换至 KernelSU 经典主页</string>
+    <string name="fa_action_switch_classic_summary">使用经典状态仪表盘与底部导航栏</string>
+
+    <!-- Apps Tab & Catalog -->
+    <string name="fa_cd_refresh">刷新</string>
+    <string name="fa_cd_toggle_theme">切换深浅主题</string>
+    <string name="fa_cd_list_view">列表视图</string>
+    <string name="fa_cd_grid_view">网格视图</string>
+    <string name="fa_cd_sort_apps">排序应用</string>
+    <string name="fa_cd_clear">清除</string>
+    <string name="fa_cd_back">返回</string>
+    <string name="fa_cd_actions">操作</string>
+    <string name="fa_cd_details">详情</string>
+    <string name="fa_cd_dismiss">关闭</string>
+    <string name="fa_cd_selected">已选择</string>
+    <string name="fa_search_apps_hint">搜索应用或补丁…</string>
+    <string name="fa_filter_all_count">全部 (%1$d)</string>
+    <string name="fa_filter_installed_count">已安装 (%1$d)</string>
+    <string name="fa_filter_available_count">未安装 (%1$d)</string>
+    <string name="fa_empty_no_apps_title">没有匹配的应用</string>
+    <string name="fa_empty_no_apps_query">请尝试其他关键词或清除搜索。</string>
+    <string name="fa_empty_no_apps_filter">切换上方筛选条件以查看全部 %1$d 个应用。</string>
+    <string name="fa_matching_patches_header">匹配的补丁 (%1$d)</string>
+    <string name="fa_sort_apps_title">排序方式</string>
+    <string name="fa_sort_installed_first">已安装优先</string>
+    <string name="fa_sort_alphabetical">按名称 A–Z</string>
+    <string name="fa_sort_most_patches">按补丁数量</string>
+    <string name="fa_pill_edited">已修改</string>
+    <string name="fa_pill_on">已安装</string>
+    <string name="fa_patch_count_one">1 个补丁</string>
+    <string name="fa_patch_count_many">%1$d 个补丁</string>
+    <string name="fa_pending_restart_one">重启已修改的应用</string>
+    <string name="fa_pending_restart_named">重启 %1$s</string>
+    <string name="fa_pending_restart_many">已修改 %1$d 个应用</string>
+    <string name="fa_pending_restart_subtitle">请强行停止目标应用以使更新的补丁生效。</string>
+    <string name="fa_action_app_info">应用信息</string>
+    <string name="fa_action_ok">确定</string>
+
+    <!-- Patch Detail Screen -->
+    <string name="fa_detail_enabled_ratio">已启用 %1$d / %2$d</string>
+    <string name="fa_detail_not_installed_pkg">未安装 · %1$s</string>
+    <string name="fa_detail_force_stop_title">强行停止以应用</string>
+    <string name="fa_detail_changes_saved_installed">更改已保存 — 请重启 %1$s 以重新加载 Hook。</string>
+    <string name="fa_detail_changes_saved_uninstalled">已保存 %1$s 的配置。</string>
+    <string name="fa_detail_filter_hint">筛选 %1$d 个补丁…</string>
+    <string name="fa_detail_chip_on">已开启 (%1$d)</string>
+    <string name="fa_detail_chip_off">已关闭 (%1$d)</string>
+    <string name="fa_detail_empty_title">没有匹配的补丁</string>
+    <string name="fa_detail_empty_summary">请清除搜索或切换上方筛选条件。</string>
+    <string name="fa_detail_preview_footer">预览模式下的更改仅临时有效。请在 LSPosed 管理器中激活 ForkAlloy 并强行停止 %1$s。</string>
+    <string name="fa_detail_actions_title">补丁操作</string>
+    <string name="fa_detail_enable_all">全部启用</string>
+    <string name="fa_detail_restore_defaults">恢复默认</string>
+    <string name="fa_detail_open_app_info">打开 Android 应用信息</string>
+    <string name="fa_detail_disable_all">全部关闭</string>
+    <string name="fa_dialog_disable_all_title">关闭全部补丁？</string>
+    <string name="fa_dialog_restore_title">恢复默认设置？</string>
+    <string name="fa_dialog_disable_all_summary">将关闭 %2$s 的全部 %1$d 个补丁。</string>
+    <string name="fa_dialog_restore_summary">%1$s 的所有补丁将恢复为默认状态。</string>
+    <string name="fa_action_cancel">取消</string>
+    <string name="fa_action_restore">恢复</string>
+    <string name="fa_sheet_patch_details">补丁详情</string>
+    <string name="fa_sheet_enabled_for">对 %1$s 启用</string>
+    <string name="fa_sheet_default_state">默认状态</string>
+    <string name="fa_sheet_default_on">默认开启</string>
+    <string name="fa_sheet_default_off">默认关闭</string>
+    <string name="fa_sheet_package">包名</string>
+    <string name="fa_sheet_status">状态</string>
+    <string name="fa_sheet_status_installed">已安装 (v%1$s)</string>
+    <string name="fa_sheet_status_not_installed">未安装</string>
+    <string name="fa_sheet_enabled_patches">已启用补丁</string>
+    <string name="fa_sheet_dex_loader">Dex 加载方式</string>
+    <string name="fa_sheet_lsposed_service">LSPosed 服务</string>
+    <string name="fa_sheet_lsposed_preview">预览</string>
+
+    <!-- Settings Tab -->
+    <string name="fa_settings_lsposed_active_summary">远程 Xposed 配置服务运行中</string>
+    <string name="fa_settings_home_layout">主页布局</string>
+    <string name="fa_layout_panorama_label">Aster 全景</string>
+    <string name="fa_layout_panorama_summary">左侧竖排时钟导航栏与全幅主视觉卡片</string>
+    <string name="fa_layout_classic_label">KernelSU 经典</string>
+    <string name="fa_layout_classic_summary">简洁状态卡片面板与底部导航栏</string>
+    <string name="fa_settings_typography">字体</string>
+    <string name="fa_settings_typography_summary">内置华为 HarmonyOS Sans 或跟随系统默认字体</string>
+    <string name="fa_font_harmonyos">HarmonyOS Sans</string>
+    <string name="fa_font_system">系统默认</string>
+    <string name="fa_settings_theme">主题外观</string>
+    <string name="fa_settings_theme_summary">跟随系统或强制浅色 / 深色模式</string>
+    <string name="fa_settings_accent">强调色</string>
+    <string name="fa_settings_accent_summary">莫奈动态取色或预设主题色</string>
+    <string name="fa_accent_system">跟随系统动态色</string>
+    <string name="fa_accent_ocean">深海蓝</string>
+    <string name="fa_accent_emerald">翡翠绿</string>
+    <string name="fa_accent_violet">极光紫</string>
+    <string name="fa_accent_amber">琥珀橙</string>
+    <string name="fa_accent_rose">玫瑰红</string>
+    <string name="fa_accent_teal">青碧色</string>
+    <string name="fa_settings_rendering">渲染模式</string>
+    <string name="fa_perf_auto">自动</string>
+    <string name="fa_perf_lite">轻量</string>
+    <string name="fa_perf_quality">完整画质</string>
+    <string name="fa_perf_summary_auto_battery">自动 · 轻量模式已生效（省电模式）</string>
+    <string name="fa_perf_summary_auto_lowend">自动 · 轻量模式已生效（低配设备）</string>
+    <string name="fa_perf_summary_auto_std">自动 · 标准画质已生效</string>
+    <string name="fa_perf_summary_lite">轻量 · 禁用模糊与壁纸以获得最高流畅度</string>
+    <string name="fa_perf_summary_quality">完整画质 · 始终启用壁纸与视觉效果</string>
+    <string name="fa_settings_catalog_layout">应用列表布局</string>
+    <string name="fa_settings_catalog_layout_summary">以 KernelSU 卡片或紧凑双列网格展示应用</string>
+    <string name="fa_catalog_list">列表</string>
+    <string name="fa_catalog_grid">双列网格</string>
+    <string name="fa_settings_installed_first">已安装应用置顶</string>
+    <string name="fa_settings_installed_first_summary">将设备上已检测到的应用固定在未安装条目上方</string>
+    <string name="fa_settings_scan_packages">重新扫描已安装应用</string>
+    <string name="fa_settings_scan_summary">已检测到 %1$d / %2$d 个应用</string>
+
+    <!-- About Screen -->
+    <string name="fa_about_apps_pill">%1$d 应用</string>
+    <string name="fa_about_patches_pill">%1$d 补丁</string>
+    <string name="fa_about_repo_title">ForkAlloy 仓库与常见问题</string>
+    <string name="fa_about_morphe_summary">上游补丁集与扩展代码</string>
+    <string name="fa_about_licenses_title">开源许可协议</string>
+    <string name="fa_about_licenses_summary">GPL-3.0 与第三方声明</string>
+    <string name="fa_about_miuix_summary">compose-miuix-ui — Compose 澎湃 UI 组件库</string>
+    <string name="fa_about_aster_summary">全景主页与管理器交互灵感来源</string>
+    <string name="fa_about_nexalloy_summary">原始 Xposed 模块与 Zalo 补丁</string>
+    <string name="fa_about_lsposed_summary">现代 Android Xposed Hook 框架</string>
+
+    <!-- Aster Panorama Local Wallpaper -->
+    <string name="fa_wallpaper_title">全景壁纸</string>
+    <string name="fa_wallpaper_summary_default">锻造钛丝绸（内置）</string>
+    <string name="fa_wallpaper_summary_custom">自定义本地图片</string>
+    <string name="fa_wallpaper_summary_custom_dual">自定义本地图片（浅色与深色）</string>
+    <string name="fa_wallpaper_separate_dark">深色模式独立壁纸</string>
+    <string name="fa_wallpaper_separate_dark_summary">在深色主题下使用另一张本地图片</string>
+    <string name="fa_wallpaper_slot_light">浅色</string>
+    <string name="fa_wallpaper_slot_dark">深色</string>
+    <string name="fa_wallpaper_using_default">当前使用内置锻造钛丝绸壁纸，可选择本地图片自定义 Aster 全景背景。</string>
+    <string name="fa_wallpaper_dark_empty">尚未设置深色专属图片，当前沿用浅色图片。</string>
+    <string name="fa_wallpaper_choose">选择本地图片</string>
+    <string name="fa_wallpaper_change">更换图片</string>
+    <string name="fa_wallpaper_reset">恢复默认</string>
+    <string name="fa_wallpaper_zoom">缩放</string>
+    <string name="fa_wallpaper_horizontal">水平位置</string>
+    <string name="fa_wallpaper_vertical">垂直位置</string>
+    <string name="fa_wallpaper_importing">正在导入图片…</string>
+    <string name="fa_wallpaper_import_failed">无法导入所选图片。</string>
+    <string name="fa_wallpaper_lite_hint">轻量化渲染模式下已隐藏壁纸。</string>
+    <string name="fa_cd_wallpaper">全景壁纸</string>
+</resources>
