@@ -220,7 +220,7 @@ object CallRecordingOutput {
     }
 
     private fun safeDirection(direction: String?): String =
-        if ("incoming" == direction || "outgoing" == direction) direction!! else "unknown"
+        if ("incoming" == direction || "outgoing" == direction) direction else "unknown"
 
     @Throws(IOException::class)
     private fun copy(input: InputStream, output: OutputStream) {

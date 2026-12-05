@@ -54,6 +54,8 @@ internal object ProfilePictureViewer {
     @SuppressLint("ViewConstructor")
     private class ZoomImageView(ctx: Context, private val bitmap: Bitmap, private val onTap: () -> Unit) : ImageView(ctx) {
         private val m = Matrix()
+        private val matrixValues = FloatArray(9)
+        private val imageBounds = RectF()
         private var minScale = 1f
 
         private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -90,10 +92,15 @@ internal object ProfilePictureViewer {
             imageMatrix = m
         }
 
-        private fun scaleOf(): Float = FloatArray(9).also { m.getValues(it) }[Matrix.MSCALE_X]
+        private fun scaleOf(): Float {
+            m.getValues(matrixValues)
+            return matrixValues[Matrix.MSCALE_X]
+        }
 
         private fun keepInside() {
-            val r = RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()).also { m.mapRect(it) }
+            imageBounds.set(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+            m.mapRect(imageBounds)
+            val r = imageBounds
             val dx = when {
                 r.width() <= width -> width / 2f - r.centerX()
                 r.left > 0 -> -r.left

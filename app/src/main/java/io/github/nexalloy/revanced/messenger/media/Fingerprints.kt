@@ -3,9 +3,11 @@ package io.github.nexalloy.revanced.messenger.media
 import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.result.FieldData
 import org.luckypray.dexkit.result.InstructionData
 import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Modifier
+import java.util.IdentityHashMap
 
 private const val OP_CONST = 0x14
 private const val OP_INSTANCE_OF = 0x20
@@ -113,7 +115,25 @@ private class StorySave(code: List<InstructionData>) {
     }
 }
 
-private fun DexKitBridge.storySave() = StorySave(storyMenuBuilderFingerprint().instructions)
+private val storySaveBridgeCache = IdentityHashMap<DexKitBridge, StorySave>()
+private val videoTranscodeBridgeCache = IdentityHashMap<DexKitBridge, MethodData>()
+private val videoSizeFieldBridgeCache = IdentityHashMap<DexKitBridge, FieldData>()
+
+private fun <T> cachedPerBridge(cache: IdentityHashMap<DexKitBridge, T>, bridge: DexKitBridge, compute: () -> T): T {
+    synchronized(cache) {
+        cache.keys.removeAll { !it.isValid }
+        cache[bridge]?.let { return it }
+    }
+    val value = compute()
+    synchronized(cache) {
+        if (bridge.isValid) cache[bridge] = value
+    }
+    return value
+}
+
+private fun DexKitBridge.storySave(): StorySave = cachedPerBridge(storySaveBridgeCache, this) {
+    StorySave(storyMenuBuilderFingerprint().instructions)
+}
 
 val storyOwnCheckFingerprint = findMethodDirect { storySave().isOwn }
 val storyOwnFlagFingerprint = findFieldDirect { storySave().ownFlag.fieldRef!! }
@@ -139,29 +159,33 @@ val storyMenuHandlerInitFingerprint = findMethodDirect {
 private const val MEDIA_TRANSCODER = "com.facebook.msys.mci.transcoder.DefaultMediaTranscoder"
 
 val videoTranscodeFingerprint = findMethodDirect {
-    findMethod {
-        matcher {
-            declaredClass(MEDIA_TRANSCODER)
-            returnType = "void"
-            paramTypes(
-                "com.facebook.msys.mci.TranscodeVideoCompletionCallback", "com.facebook.msys.mci.VideoEdits",
-                "java.lang.String", "java.lang.String", "java.util.Map",
-            )
-            usingEqStrings("mci_video_passthrough")
-        }
-    }.single { !Modifier.isStatic(it.modifiers) }
+    cachedPerBridge(videoTranscodeBridgeCache, this) {
+        findMethod {
+            matcher {
+                declaredClass(MEDIA_TRANSCODER)
+                returnType = "void"
+                paramTypes(
+                    "com.facebook.msys.mci.TranscodeVideoCompletionCallback", "com.facebook.msys.mci.VideoEdits",
+                    "java.lang.String", "java.lang.String", "java.util.Map",
+                )
+                usingEqStrings("mci_video_passthrough")
+            }
+        }.single { !Modifier.isStatic(it.modifiers) }
+    }
 }
 
 val videoSizeFieldFingerprint = findFieldDirect {
-    val code = videoTranscodeFingerprint().instructions
-    val margin = code.indices.single { i ->
-        code[i].opcode == OP_CONST_WIDE_16 && code[i].literal == 8000L &&
-            (i + 1..minOf(i + 8, code.lastIndex)).any { code[it].opcode == OP_CMP_LONG }
+    cachedPerBridge(videoSizeFieldBridgeCache, this) {
+        val code = videoTranscodeFingerprint().instructions
+        val margin = code.indices.single { i ->
+            code[i].opcode == OP_CONST_WIDE_16 && code[i].literal == 8000L &&
+                (i + 1..minOf(i + 8, code.lastIndex)).any { code[it].opcode == OP_CMP_LONG }
+        }
+        val reads = (margin downTo 0).map { code[it] }.filter { it.opcode == OP_IGET_WIDE }.take(2)
+        val size = reads[1].fieldRef!!
+        check(size.declaredClassName == reads[0].fieldRef!!.declaredClassName && size.typeName == "long")
+        size
     }
-    val reads = (margin downTo 0).map { code[it] }.filter { it.opcode == OP_IGET_WIDE }.take(2)
-    val size = reads[1].fieldRef!!
-    check(size.declaredClassName == reads[0].fieldRef!!.declaredClassName && size.typeName == "long")
-    size
 }
 
 val videoMetadataReaderFingerprint = findMethodDirect {

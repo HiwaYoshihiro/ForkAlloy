@@ -42,16 +42,17 @@ internal object AwemeAdFilter {
     private var mGetCardInsertInfo: Method? = null
     private var mGetAuthor: Method? = null
 
-    private val zeroArgMethodCache = ConcurrentHashMap<String, Any>()
-    private val namedFieldCache = ConcurrentHashMap<String, Any>()
+    private val zeroArgMethodCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Any>>()
+    private val namedFieldCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Any>>()
 
     private fun resolveZeroArg(cls: Class<*>, name: String): Method? =
         runCatching { cls.getMethod(name).apply { isAccessible = true } }.getOrNull()
 
     private fun invokeCached(target: Any, name: String): Any? {
-        val key = target.javaClass.name + "#" + name
-        val m = zeroArgMethodCache.getOrPut(key) {
-            resolveZeroArg(target.javaClass, name) ?: NO_FIELD
+        val cls = target.javaClass
+        val byName = zeroArgMethodCache.getOrPut(cls) { ConcurrentHashMap() }
+        val m = byName.getOrPut(name) {
+            resolveZeroArg(cls, name) ?: NO_FIELD
         } as? Method ?: return null
         return runCatching { m.invoke(target) }.getOrNull()
     }
@@ -60,8 +61,8 @@ internal object AwemeAdFilter {
         method?.let { runCatching { it.invoke(target) }.getOrNull() }
 
     private fun cachedField(cls: Class<*>, name: String): Field? {
-        val key = cls.name + "#" + name
-        return namedFieldCache.getOrPut(key) {
+        val byName = namedFieldCache.getOrPut(cls) { ConcurrentHashMap() }
+        return byName.getOrPut(name) {
             cls.findFieldOrNull(name)?.apply { isAccessible = true } ?: NO_FIELD
         } as? Field
     }
@@ -137,7 +138,7 @@ internal object AwemeAdFilter {
         return invokeCached(alliance, "showBottomLabel") == true
     }
 
-    private val SEARCH_AD_FIELDS = listOf("aiAdCard", "brandZoneCard", "preciseAd", "multiAdCard")
+    private val SEARCH_AD_FIELDS = arrayOf("aiAdCard", "brandZoneCard", "preciseAd", "multiAdCard")
 
     fun isSearchAdCard(card: Any?): Boolean {
         if (!hideAds || card == null) return false

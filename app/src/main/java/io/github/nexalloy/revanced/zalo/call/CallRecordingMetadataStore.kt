@@ -1,6 +1,7 @@
 package io.github.nexalloy.revanced.zalo.call
 
 import android.app.Notification
+import android.app.Person
 import android.os.Build
 import android.os.Bundle
 import java.util.Locale
@@ -14,11 +15,6 @@ object CallRecordingMetadataStore {
     )
     private val TRIM_EDGE_PUNCT = Regex("^[\\s:\u2013\u2014-]+|[\\s:\u2013\u2014-]+$")
     private val UID_PATTERN: Pattern = Pattern.compile("(?<!\\d)(\\d{5,20})(?!\\d)")
-
-    @Volatile
-    private var personGetKeyMethod: java.lang.reflect.Method? = null
-    @Volatile
-    private var personGetUriMethod: java.lang.reflect.Method? = null
 
     @Volatile
     private var latest: Snapshot = Snapshot.empty()
@@ -119,18 +115,24 @@ object CallRecordingMetadataStore {
 
     private fun findPeerUid(extras: Bundle?): String {
         if (extras == null) return ""
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val callPerson = extras.get("android.callPerson")
-            var uid = personUid(callPerson)
-            if (uid.isNotEmpty()) return uid
-            val people = extras.getParcelableArrayList<android.os.Parcelable>(
-                Notification.EXTRA_PEOPLE_LIST
-            )
-            if (people != null) {
-                for (person in people) {
-                    uid = personUid(person)
-                    if (uid.isNotEmpty()) return uid
-                }
+        val callPerson: Person? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable("android.callPerson", Person::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras.getParcelable("android.callPerson")
+        }
+        var uid = personUid(callPerson)
+        if (uid.isNotEmpty()) return uid
+        val people = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST, Person::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras.getParcelableArrayList<android.os.Parcelable>(Notification.EXTRA_PEOPLE_LIST)
+        }
+        if (people != null) {
+            for (person in people) {
+                uid = personUid(person)
+                if (uid.isNotEmpty()) return uid
             }
         }
         for (key in extras.keySet()) {
@@ -138,26 +140,17 @@ object CallRecordingMetadataStore {
             if (!lower.contains("uid") && !lower.contains("user_id") &&
                 !lower.contains("zalo_id")
             ) continue
-            val uid = numericUid(extras.get(key))
-            if (uid.isNotEmpty()) return uid
+            @Suppress("DEPRECATION")
+            val uidFound = numericUid(extras.get(key))
+            if (uidFound.isNotEmpty()) return uidFound
         }
         return ""
     }
 
     private fun personUid(value: Any?): String {
-        if (value == null || value.javaClass.name != "android.app.Person") return ""
-        return try {
-            val cls = value.javaClass
-            val getKey = personGetKeyMethod ?: cls.getMethod("getKey").also { personGetKeyMethod = it }
-            val uid = numericUid(getKey.invoke(value))
-            if (uid.isNotEmpty()) uid
-            else {
-                val getUri = personGetUriMethod ?: cls.getMethod("getUri").also { personGetUriMethod = it }
-                numericUid(getUri.invoke(value))
-            }
-        } catch (ignored: Throwable) {
-            ""
-        }
+        val person = value as? Person ?: return ""
+        val uid = numericUid(person.key)
+        return uid.ifEmpty { numericUid(person.uri) }
     }
 
     private fun numericUid(value: Any?): String {

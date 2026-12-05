@@ -23,7 +23,12 @@ import androidx.core.view.WindowCompat
 import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.nexalloy.BuildConfig
+import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * ForkAlloy Settings — built with HyperOS Miuix (Aster Panorama & KernelSU Classic layouts)
@@ -66,7 +71,11 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 dm.widthPixels,
                 dm.heightPixels,
                 lowMemory = deviceLowEnd,
+                includeBlurred = true,
             )
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            appPatchConfigurations.forEach { visiblePatches(it) }
         }
 
         val systemBarStyle = SystemBarStyle.auto(
@@ -114,6 +123,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                         dm.widthPixels,
                         dm.heightPixels,
                         lowMemory = deviceLowEnd,
+                        includeBlurred = true,
                     )
                 }
                 applyPreferredRefreshRate(nextLite)

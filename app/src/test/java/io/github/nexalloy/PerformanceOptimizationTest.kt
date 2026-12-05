@@ -61,6 +61,22 @@ class PerformanceOptimizationTest {
 
         assertNull(cache.getStringList("missing_list", null))
         assertEquals(2, misses)
+
+        // Explicitly cached empty list must return emptyList() without triggering a cache miss.
+        cache.putStringList("empty_list", emptyList())
+        assertEquals(emptyList<String>(), cache.getStringList("empty_list", null))
+        assertEquals(2, misses)
+
+        // Negative-cache probes via peekString must never trigger native DexKit load.
+        assertNull(cache.peekString("miss:m:nonexistent"))
+        assertEquals(2, misses)
+        cache.putString("miss:m:brokenFp", "NoSuchElementException: No result found for query")
+        assertEquals("NoSuchElementException: No result found for query", cache.peekString("miss:m:brokenFp"))
+        assertEquals(2, misses)
+
+        // Cached miss exception preserves diagnostic text cleanly.
+        val ex = FingerprintNotFoundException("brokenFp", detail = "NoSuchElementException: No result found for query")
+        assertEquals("Fingerprint brokenFp not found: NoSuchElementException: No result found for query", ex.message)
     }
 
     @Test

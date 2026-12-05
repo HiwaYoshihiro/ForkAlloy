@@ -10,18 +10,18 @@ class ScopedFrameworkHook(
     private val before: ((XC_MethodHook.MethodHookParam) -> Unit)? = null,
     private val after: ((XC_MethodHook.MethodHookParam) -> Unit)? = null,
 ) {
-    private val depth = ThreadLocal.withInitial { 0 }
+    private val depth = ThreadLocal<Int>()
     private val lock = Any()
     private var inside = 0
     private var unhook: XC_MethodHook.Unhook? = null
 
     private val callback = object : XC_MethodHook() {
         override fun beforeHookedMethod(param: MethodHookParam) {
-            if (depth.get() > 0) before?.let { runCatching { it(param) } }
+            if ((depth.get() ?: 0) > 0) before?.let { runCatching { it(param) } }
         }
 
         override fun afterHookedMethod(param: MethodHookParam) {
-            if (depth.get() > 0) after?.let { runCatching { it(param) } }
+            if ((depth.get() ?: 0) > 0) after?.let { runCatching { it(param) } }
         }
     }
 
@@ -33,14 +33,14 @@ class ScopedFrameworkHook(
     }
 
     private fun enter() {
-        depth.set(depth.get() + 1)
+        depth.set((depth.get() ?: 0) + 1)
         synchronized(lock) {
             if (inside++ == 0 && unhook == null) unhook = XposedBridge.hookMethod(target, callback)
         }
     }
 
     private fun leave() {
-        val now = depth.get() - 1
+        val now = (depth.get() ?: 0) - 1
         if (now <= 0) depth.remove() else depth.set(now)
         synchronized(lock) {
             if (--inside <= 0) {

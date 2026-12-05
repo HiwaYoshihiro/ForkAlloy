@@ -1673,7 +1673,11 @@ fun buildGameAdSuccessPayload(payload: Any?, messageType: String? = null): JSONO
     if (placementId != null)    result.put("placementID", placementId)
     if (bannerPosition != null) result.put("bannerPosition", bannerPosition)
     val adInstanceId = when {
-        requestedInstId != null -> { gameAdInstanceIds.putIfAbsent(requestedInstId, requestedInstId); requestedInstId }
+        requestedInstId != null -> {
+            if (gameAdInstanceIds.size > 256) gameAdInstanceIds.clear()
+            gameAdInstanceIds.putIfAbsent(requestedInstId, requestedInstId)
+            requestedInstId
+        }
         placementId != null && effectiveMessageType != "loadbanneradasync" ->
             resolveGameAdInstanceId(placementId, effectiveMessageType, bannerPosition)
         else -> null
@@ -1681,6 +1685,7 @@ fun buildGameAdSuccessPayload(payload: Any?, messageType: String? = null): JSONO
     if (adInstanceId != null) {
         result.put("adInstanceID", adInstanceId)
         effectiveMessageType.takeIf { it.isNotBlank() }?.let { type ->
+            if (gameAdInstanceTypes.size > 256) gameAdInstanceTypes.clear()
             gameAdInstanceTypes.putIfAbsent(adInstanceId, type)
         }
     }
@@ -2332,31 +2337,43 @@ private fun isGameAdMarkerText(value: CharSequence?): Boolean {
     return n.contains("ads served by meta") || n.contains("ad choices") || n.contains("adchoices")
 }
 
+private val absentGameAdMethod = Any()
+private val gameAdResolveMethodCache = ConcurrentHashMap<Class<*>, Any>()
+private val gameAdBridgeRejectMethodCache = ConcurrentHashMap<Class<*>, Any>()
+private val gameAdRejectMethodCache = ConcurrentHashMap<Class<*>, Any>()
+private val gameEventDispatchMethodCache = ConcurrentHashMap<Class<*>, Any>()
+
 private fun resolveGameAdResolveMethod(type: Class<*>?): Method? {
     if (type == null) return null
-    val candidates = (type.declaredMethods + type.methods).filter { m ->
-        !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 2 &&
-        m.parameterTypes[0] == String::class.java && !m.parameterTypes[1].isPrimitive &&
-        !m.isAnnotationPresent(JavascriptInterface::class.java) && m.name != "postMessage"
-    }
-    return (candidates.firstOrNull { it.parameterTypes[1] == Any::class.java }
-        ?: candidates.firstOrNull { JSONObject::class.java.isAssignableFrom(it.parameterTypes[1]) }
-        ?: candidates.firstOrNull())?.apply { isAccessible = true }
+    return gameAdResolveMethodCache.getOrPut(type) {
+        val candidates = (type.declaredMethods + type.methods).filter { m ->
+            !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 2 &&
+            m.parameterTypes[0] == String::class.java && !m.parameterTypes[1].isPrimitive &&
+            !m.isAnnotationPresent(JavascriptInterface::class.java) && m.name != "postMessage"
+        }
+        (candidates.firstOrNull { it.parameterTypes[1] == Any::class.java }
+            ?: candidates.firstOrNull { JSONObject::class.java.isAssignableFrom(it.parameterTypes[1]) }
+            ?: candidates.firstOrNull())?.apply { isAccessible = true } ?: absentGameAdMethod
+    } as? Method
 }
 
 private fun resolveGameAdBridgeRejectMethod(type: Class<*>?): Method? {
     if (type == null) return null
-    return (type.declaredMethods + type.methods).firstOrNull { m ->
-        !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 3 &&
-        m.parameterTypes[0] == String::class.java && m.parameterTypes[1] == String::class.java && m.parameterTypes[2] == JSONObject::class.java
-    }?.apply { isAccessible = true }
+    return gameAdBridgeRejectMethodCache.getOrPut(type) {
+        (type.declaredMethods + type.methods).firstOrNull { m ->
+            !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 3 &&
+            m.parameterTypes[0] == String::class.java && m.parameterTypes[1] == String::class.java && m.parameterTypes[2] == JSONObject::class.java
+        }?.apply { isAccessible = true } ?: absentGameAdMethod
+    } as? Method
 }
 
 private fun resolveGameAdRejectMethod(type: Class<*>?): Method? {
     if (type == null) return null
-    return (type.declaredMethods + type.methods).firstOrNull { m ->
-        !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 3 && m.parameterTypes.all { it == String::class.java }
-    }?.apply { isAccessible = true }
+    return gameAdRejectMethodCache.getOrPut(type) {
+        (type.declaredMethods + type.methods).firstOrNull { m ->
+            !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 3 && m.parameterTypes.all { it == String::class.java }
+        }?.apply { isAccessible = true } ?: absentGameAdMethod
+    } as? Method
 }
 
 private fun dispatchGameEvent(target: Any?, eventType: String, content: Any?): Boolean {
@@ -2368,10 +2385,12 @@ private fun dispatchGameEvent(target: Any?, eventType: String, content: Any?): B
 
 private fun resolveGameEventDispatchMethod(type: Class<*>?): Method? {
     if (type == null) return null
-    return (type.declaredMethods + type.methods).firstOrNull { m ->
-        !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 2 &&
-        m.parameterTypes[0] != String::class.java && m.parameterTypes[1] == Any::class.java
-    }?.apply { isAccessible = true }
+    return gameEventDispatchMethodCache.getOrPut(type) {
+        (type.declaredMethods + type.methods).firstOrNull { m ->
+            !m.isStatic && m.returnType == Void.TYPE && m.parameterCount == 2 &&
+            m.parameterTypes[0] != String::class.java && m.parameterTypes[1] == Any::class.java
+        }?.apply { isAccessible = true } ?: absentGameAdMethod
+    } as? Method
 }
 
 private fun resolveGameEventValue(eventType: Class<*>, eventName: String): Any? {
@@ -2387,10 +2406,19 @@ private fun resolveGameEventValue(eventType: Class<*>, eventName: String): Any? 
 }
 
 fun extractPromiseId(payload: Any?): String? {
-    val jClass = payload?.javaClass ?: return null
+    if (payload == null) return null
+    if (payload is JSONObject) {
+        val content = payload.optJSONObject("content") ?: return null
+        return if (content.has("promiseID") && !content.isNull("promiseID")) {
+            content.optString("promiseID").takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+    }
+    val jClass = payload.javaClass
     if (jClass.name != "org.json.JSONObject") return null
-    val getJSONObject = (jClass.declaredMethods + jClass.methods).firstOrNull { m -> m.name == "getJSONObject" && m.parameterCount == 1 && m.parameterTypes[0] == String::class.java }?.apply { isAccessible = true } ?: return null
-    val getString = (jClass.declaredMethods + jClass.methods).firstOrNull { m -> m.name == "getString" && m.parameterCount == 1 && m.parameterTypes[0] == String::class.java }?.apply { isAccessible = true } ?: return null
+    val getJSONObject = runCatching { jClass.getMethod("getJSONObject", String::class.java) }.getOrNull() ?: return null
+    val getString = runCatching { jClass.getMethod("getString", String::class.java) }.getOrNull() ?: return null
     val content = runCatching { getJSONObject.invoke(payload, "content") }.getOrNull() ?: return null
     return runCatching { getString.invoke(content, "promiseID") as? String }.getOrNull()
 }
@@ -2419,7 +2447,8 @@ private fun bundleToJsonObject(bundle: Bundle): JSONObject {
 }
 
 private fun resolveGameAdInstanceId(placementId: String, messageType: String?, bannerPosition: String?): String {
-    val key = listOf(messageType.orEmpty(), placementId, bannerPosition.orEmpty()).joinToString("|")
+    val key = "${messageType.orEmpty()}|$placementId|${bannerPosition.orEmpty()}"
+    if (gameAdInstanceIds.size > 256) gameAdInstanceIds.clear()
     return gameAdInstanceIds.computeIfAbsent(key) { "${GAME_AD_SUCCESS_INSTANCE_PREFIX}_${key.hashCode().toLong() and 0xffffffffL}" }
 }
 

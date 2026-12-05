@@ -120,8 +120,8 @@ internal object ThreadsSaver {
         if (!dash && file == null) throw IOException("no video address")
         val fileShort = files.firstOrNull()?.let { minOf(it.width, it.height) } ?: 0
         val dashShort = best?.let { minOf(it.width, it.height) } ?: 0
-        if (dash && (file == null || dashShort >= fileShort)) {
-            val ok = runCatching { saveDash(ctx, best!!, audio, video.name, file) }.onFailure {
+        if (dash && best != null && (file == null || dashShort >= fileShort)) {
+            val ok = runCatching { saveDash(ctx, best, audio, video.name, file) }.onFailure {
                 if (file == null) throw it
                 Logger.printInfo { "Threads: DASH save failed, saving the file instead: ${it.message}" }
             }.isSuccess
@@ -143,8 +143,8 @@ internal object ThreadsSaver {
         val out = temp(ctx, ".mp4")
         try {
             download(video.url, v)
-            if (xhe) {
-                download(progressive!!, a!!)
+            if (xhe && progressive != null && a != null) {
+                download(progressive, a)
                 if (runCatching { Dash.muxSoundFrom(v, a, out) }.isSuccess) return publish(ctx, out, name)
             }
             a?.let { download(audio.url, it) }

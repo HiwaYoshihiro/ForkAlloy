@@ -102,7 +102,10 @@ private object CallRecorder {
                     args[0] is Long && args[1] is Int
                 ) {
                     val uid = (args[1] as Int).toLong() and 0xffffffffL
-                    if (uid > 0L) CONFIG_PARTNERS[args[0] as Long] = uid.toString()
+                    if (uid > 0L) {
+                        if (CONFIG_PARTNERS.size > 256) CONFIG_PARTNERS.clear()
+                        CONFIG_PARTNERS[args[0] as Long] = uid.toString()
+                    }
                 }
             }
         }
@@ -113,6 +116,7 @@ private object CallRecorder {
                     val configHandle = args[1] as Long
                     val peerHandle = args[0] as Long
                     CONFIG_PARTNERS.remove(configHandle)?.takeIf { it.isNotEmpty() }?.let {
+                        if (PEER_PARTNERS.size > 256) PEER_PARTNERS.clear()
                         PEER_PARTNERS[peerHandle] = it
                     }
                     val session = SESSIONS_BY_PEER.getOrPut(peerHandle) {
@@ -298,10 +302,11 @@ private object CallRecorder {
             val native = recordMethod ?: return
             if (session.tempFile == null) {
                 session.startedAt = System.currentTimeMillis()
-                session.pendingName = CallRecordingOutput.newPendingName(
+                val pending = CallRecordingOutput.newPendingName(
                     session.startedAt, session.direction
                 )
-                session.tempFile = File(CallRecordingOutput.tempDirectory(app), session.pendingName)
+                session.pendingName = pending
+                session.tempFile = File(CallRecordingOutput.tempDirectory(app), pending)
             }
             try {
                 native.invoke(null, session.peerHandle, true, session.tempFile!!.absolutePath)

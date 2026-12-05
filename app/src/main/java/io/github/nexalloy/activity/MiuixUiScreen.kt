@@ -78,9 +78,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -598,12 +596,10 @@ private fun MiuixSceneBackdrop(
                 ),
         )
         if (!liteActive) {
-            ForkAlloyWallpaper(
+            ForkAlloyBlurredWallpaper(
                 isDark = isDark,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(28.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle),
+                modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (isDark) 0.24f else 0.06f)))
         } else {

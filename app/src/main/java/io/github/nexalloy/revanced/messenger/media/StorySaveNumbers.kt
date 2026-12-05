@@ -2,6 +2,7 @@ package io.github.nexalloy.revanced.messenger.media
 
 import android.content.Context
 import app.morphe.extension.shared.Logger
+import io.github.nexalloy.DexKitNative
 import org.luckypray.dexkit.DexKitBridge
 import kotlin.concurrent.thread
 
@@ -21,6 +22,7 @@ internal class StorySaveNumbers(val id: Int, val label: Int, val saveable: List<
             prefs.getString(key, null)?.let { parse(it, classLoader)?.let { n -> loaded = n; return } }
             thread(name = "nexalloy-story-save", isDaemon = true) {
                 runCatching {
+                    DexKitNative.ensureLoaded()
                     val value = DexKitBridge.create(context.applicationInfo.sourceDir).use { it.storySaveNumbersValue() }
                     prefs.edit().clear().putString(key, value).apply()
                     loaded = parse(value, classLoader)

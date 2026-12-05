@@ -213,6 +213,9 @@ class SharedPrefCache(
         return default
     }
 
+    /** Reads a cached value without invoking [onCacheMiss] (used for negative-cache probes). */
+    fun peekString(key: String): String? = map[key]
+
     override fun getAllKeys(): Collection<String> = map.keys
 
     override fun getStringList(
@@ -220,7 +223,7 @@ class SharedPrefCache(
     ): List<String>? {
         val value = map[key]
         if (value != null) {
-            return value.takeIf(String::isNotBlank)?.split('|') ?: default
+            return if (value.isBlank()) emptyList() else value.split('|')
         }
         onCacheMiss()
         return default
@@ -259,9 +262,13 @@ class SharedPrefCache(
 }
 
 class FingerprintNotFoundException(
-    key: String, cause: Throwable?
+    key: String, cause: Throwable? = null, detail: String? = null
 ) : Exception(
-    "Fingerprint $key not found" + (cause?.let { ": ${it.javaClass.simpleName}: ${it.message}" } ?: ""),
+    "Fingerprint $key not found" + (
+        detail?.let { ": $it" }
+            ?: cause?.let { ": ${it.javaClass.simpleName}: ${it.message}" }
+            ?: ""
+    ),
     cause,
 )
 
@@ -343,8 +350,9 @@ class PatchExecutor(
                 logDebugInfo()
             } finally {
                 dexkitBridge?.let { bridge ->
-                    runCatching { bridge.close() }
                     dexkitBridge = null
+                    // Release native C++ DexKit buffers off the main thread to avoid ANR / scout stalls.
+                    DiagnosticsWriter.submit { runCatching { bridge.close() } }
                 }
             }
         }
@@ -355,7 +363,7 @@ class PatchExecutor(
     private var cacheChecked = false
 
     internal val enabledPatchCount: Int
-        get() = patches.count { patchPreferences?.getBoolean(it.name, it.use) ?: it.use }
+        get() = patches.count { patchPreferences.getBoolean(it.name, it.use) }
 
     internal val outstandingPatchCount: Int
         get() = enabledPatchCount - appliedPatches.size
@@ -418,7 +426,7 @@ class PatchExecutor(
             /**
              * @see io.github.nexalloy.activity.AppPatchSettingsActivity.AppPatchSettingsFragment.onCreate
              * */
-            val isEnabled = patchPreferences?.getBoolean(hook.name, hook.use) ?: hook.use
+            val isEnabled = patchPreferences.getBoolean(hook.name, hook.use)
             if (!isEnabled) {
                 // A disabled patch was never given a chance to run, so it must not be counted as
                 // applied. Reports used to fold it into the applied total, which made
@@ -704,28 +712,52 @@ class PatchExecutor(
         }
     }
 
+    private val allowNegativeCache: Boolean
+        get() = dexSource != DexSource.CLASS_LOADER
+
+    private fun cachedMissReason(kind: String, key: String): String? =
+        if (allowNegativeCache) cache.peekString("miss:$kind:$key") else null
+
+    private fun recordMiss(kind: String, key: String, failure: Throwable?) {
+        if (!allowNegativeCache) return
+        val reason = failure?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "No result"
+        cache.putString("miss:$kind:$key", reason)
+    }
+
     private inline fun getDexClass(
         key: String, crossinline findFunc: DexKitBridge.() -> ClassData
     ): DexClass {
+        cachedMissReason("c", key)?.let { throw FingerprintNotFoundException(key, detail = it) }
         var failure: Throwable? = null
         return dexkit.getClassDirectOrNull(key, wrapFind(key, findFunc, { failure = it }) { it.descriptor })
-            ?: throw FingerprintNotFoundException(key, failure)
+            ?: run {
+                recordMiss("c", key, failure)
+                throw FingerprintNotFoundException(key, failure)
+            }
     }
 
     private inline fun getDexMethod(
         key: String, crossinline findFunc: DexKitBridge.() -> MethodData
     ): DexMethod {
+        cachedMissReason("m", key)?.let { throw FingerprintNotFoundException(key, detail = it) }
         var failure: Throwable? = null
         return dexkit.getMethodDirectOrNull(key, wrapFind(key, findFunc, { failure = it }) { it.descriptor })
-            ?: throw FingerprintNotFoundException(key, failure)
+            ?: run {
+                recordMiss("m", key, failure)
+                throw FingerprintNotFoundException(key, failure)
+            }
     }
 
     private inline fun getDexField(
         key: String, crossinline findFunc: DexKitBridge.() -> FieldData
     ): DexField {
+        cachedMissReason("f", key)?.let { throw FingerprintNotFoundException(key, detail = it) }
         var failure: Throwable? = null
         return dexkit.getFieldDirectOrNull(key, wrapFind(key, findFunc, { failure = it }) { it.descriptor })
-            ?: throw FingerprintNotFoundException(key, failure)
+            ?: run {
+                recordMiss("f", key, failure)
+                throw FingerprintNotFoundException(key, failure)
+            }
     }
 
     private inline fun getDexMethods(

@@ -84,18 +84,15 @@ internal object CarouselIndex {
     private fun count(adapter: Any): Int =
         (call(adapter, "getItemCount") ?: call(adapter, "getCount")) as? Int ?: -1
 
-    private val methodCache = ConcurrentHashMap<String, Method>()
-    private val missing = ConcurrentHashMap.newKeySet<String>()
+    private val methodCache = ConcurrentHashMap<Class<*>, ConcurrentHashMap<String, Any>>()
+    private val noMethod = Any()
 
     private fun call(target: Any, name: String): Any? {
-        val key = target.javaClass.name + '#' + name
-        if (key in missing) return null
-        val m = methodCache[key] ?: runCatching { target.javaClass.getMethod(name) }.getOrNull()
-            ?.also { methodCache[key] = it }
-        if (m == null) {
-            missing.add(key)
-            return null
-        }
+        val cls = target.javaClass
+        val byName = methodCache.getOrPut(cls) { ConcurrentHashMap() }
+        val m = byName.getOrPut(name) {
+            runCatching { cls.getMethod(name) }.getOrDefault(noMethod)
+        } as? Method ?: return null
         return runCatching { m.invoke(target) }.getOrNull()
     }
 }

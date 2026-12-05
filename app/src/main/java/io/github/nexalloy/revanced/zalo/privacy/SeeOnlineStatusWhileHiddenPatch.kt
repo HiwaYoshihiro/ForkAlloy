@@ -16,14 +16,22 @@ val SeeOnlineStatusWhileHidden = patch(
     val rule = ::lastActiveRuleFingerprint.method
     val readers = ::onlineStatusReadersFingerprint.dexMethodList.map { it.toMethod() }
     val lastOnline = readers.single { it.returnType == Long::class.javaPrimitiveType && it.parameterTypes.contentEquals(arrayOf(String::class.java)) }
-    val inside = ThreadLocal.withInitial { ArrayDeque<Member>() }
+    val inside = ThreadLocal<ArrayDeque<Member>>()
     readers.forEach { reader ->
         XposedBridge::class.java.callStaticMethod("deoptimizeMethod", reader as Member)
         reader.hookMethod {
-            before { inside.get().addLast(reader) }
-            after { inside.get().removeLastOrNull() }
+            before {
+                val stack = inside.get() ?: ArrayDeque<Member>().also { inside.set(it) }
+                stack.addLast(reader)
+            }
+            after {
+                inside.get()?.let { stack ->
+                    stack.removeLastOrNull()
+                    if (stack.isEmpty()) inside.remove()
+                }
+            }
         }
     }
-    setting.hookMethod { after { param -> if (inside.get().isNotEmpty()) param.result = true } }
-    rule.hookMethod { after { param -> if (inside.get().lastOrNull() == lastOnline) param.result = 0 } }
+    setting.hookMethod { after { param -> if (inside.get()?.isNotEmpty() == true) param.result = true } }
+    rule.hookMethod { after { param -> if (inside.get()?.lastOrNull() == lastOnline) param.result = 0 } }
 }

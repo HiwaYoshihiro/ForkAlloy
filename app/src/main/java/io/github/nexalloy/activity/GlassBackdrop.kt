@@ -19,6 +19,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -40,6 +41,12 @@ internal object ForkAlloyWallpaperCache {
 
     @Volatile
     private var dark: Cached? = null
+
+    @Volatile
+    private var lightBlurred: ImageBitmap? = null
+
+    @Volatile
+    private var darkBlurred: ImageBitmap? = null
 
     private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -69,17 +76,27 @@ internal object ForkAlloyWallpaperCache {
         return if (existing.matches(width, height)) existing.bitmap else null
     }
 
+    fun getCachedBlurred(isDark: Boolean): ImageBitmap? = if (isDark) darkBlurred else lightBlurred
+
     fun warmUpAsync(
         context: Context?,
         isDark: Boolean,
         widthPx: Int,
         heightPx: Int,
         lowMemory: Boolean = false,
+        includeBlurred: Boolean = false,
     ) {
-        if (getCached(isDark, widthPx, heightPx) != null) return
+        val needMain = getCached(isDark, widthPx, heightPx) == null
+        val needBlur = includeBlurred && getCachedBlurred(isDark) == null
+        if (!needMain && !needBlur) return
         val appContext = context?.applicationContext ?: context
         warmupScope.launch {
-            get(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx, lowMemory = lowMemory)
+            if (needMain) {
+                get(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx, lowMemory = lowMemory)
+            }
+            if (needBlur) {
+                getBlurred(context = appContext, isDark = isDark, widthPx = widthPx, heightPx = heightPx)
+            }
         }
     }
 
@@ -87,7 +104,115 @@ internal object ForkAlloyWallpaperCache {
         synchronized(this) {
             light = null
             dark = null
+            lightBlurred = null
+            darkBlurred = null
         }
+    }
+
+    /**
+     * Produces a compact (~135x240 RGB_565, ~64 KB) pre-blurred backdrop off the main thread.
+     * Avoids allocating 40+ MB fullscreen RenderEffect blur FBOs on QHD displays while looking
+     * equally smooth behind the translucent Aster Panorama rail and status bar.
+     */
+    fun getBlurred(
+        context: Context?,
+        isDark: Boolean,
+        widthPx: Int,
+        heightPx: Int,
+    ): ImageBitmap {
+        getCachedBlurred(isDark)?.let { return it }
+        val appContext = context?.applicationContext ?: context
+        return synchronized(this) {
+            getCachedBlurred(isDark)?.let { return@synchronized it }
+            val smallW = 135
+            val smallH = 240
+            val source = appContext?.let { ctx ->
+                runCatching {
+                    val resId = if (isDark) R.drawable.ios27_wallpaper_dark else R.drawable.ios27_wallpaper_light
+                    BitmapFactory.decodeResource(
+                        ctx.resources,
+                        resId,
+                        BitmapFactory.Options().apply {
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                            inScaled = false
+                            inSampleSize = 8
+                        },
+                    )
+                }.getOrNull()
+            } ?: renderSilkWallpaper(isDark = isDark, w = smallW, h = smallH)
+            val argb = if (source.config == Bitmap.Config.ARGB_8888 && source.width <= 180 && source.height <= 320) {
+                source
+            } else {
+                Bitmap.createScaledBitmap(source, smallW, smallH, true).also {
+                    if (it !== source) source.recycle()
+                }
+            }
+            val blurred565 = fastBoxBlurToRgb565(argb, radius = 6, passes = 2)
+            argb.recycle()
+            blurred565.prepareToDraw()
+            val image = blurred565.asImageBitmap()
+            if (isDark) darkBlurred = image else lightBlurred = image
+            image
+        }
+    }
+
+    private fun fastBoxBlurToRgb565(src: Bitmap, radius: Int, passes: Int): Bitmap {
+        val w = src.width.coerceAtLeast(1)
+        val h = src.height.coerceAtLeast(1)
+        val len = w * h
+        var pixels = IntArray(len)
+        var temp = IntArray(len)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val window = radius * 2 + 1
+        val lastX = w - 1
+        val lastY = h - 1
+
+        repeat(passes) {
+            // Horizontal separable pass
+            for (y in 0 until h) {
+                val row = y * w
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (dx in -radius..radius) {
+                    val c = pixels[row + dx.coerceIn(0, lastX)]
+                    rSum += (c ushr 16) and 0xFF
+                    gSum += (c ushr 8) and 0xFF
+                    bSum += c and 0xFF
+                }
+                for (x in 0 until w) {
+                    temp[row + x] = (0xFF shl 24) or ((rSum / window) shl 16) or ((gSum / window) shl 8) or (bSum / window)
+                    val rem = pixels[row + (x - radius).coerceIn(0, lastX)]
+                    val add = pixels[row + (x + radius + 1).coerceIn(0, lastX)]
+                    rSum += ((add ushr 16) and 0xFF) - ((rem ushr 16) and 0xFF)
+                    gSum += ((add ushr 8) and 0xFF) - ((rem ushr 8) and 0xFF)
+                    bSum += (add and 0xFF) - (rem and 0xFF)
+                }
+            }
+            // Vertical separable pass
+            for (x in 0 until w) {
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (dy in -radius..radius) {
+                    val c = temp[dy.coerceIn(0, lastY) * w + x]
+                    rSum += (c ushr 16) and 0xFF
+                    gSum += (c ushr 8) and 0xFF
+                    bSum += c and 0xFF
+                }
+                for (y in 0 until h) {
+                    pixels[y * w + x] = (0xFF shl 24) or ((rSum / window) shl 16) or ((gSum / window) shl 8) or (bSum / window)
+                    val rem = temp[(y - radius).coerceIn(0, lastY) * w + x]
+                    val add = temp[(y + radius + 1).coerceIn(0, lastY) * w + x]
+                    rSum += ((add ushr 16) and 0xFF) - ((rem ushr 16) and 0xFF)
+                    gSum += ((add ushr 8) and 0xFF) - ((rem ushr 8) and 0xFF)
+                    bSum += (add and 0xFF) - (rem and 0xFF)
+                }
+            }
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
     }
 
     fun get(
@@ -387,6 +512,46 @@ internal fun ForkAlloyWallpaper(
             contentDescription = null,
             modifier = Modifier.fillMaxSize().then(modifier),
             contentScale = contentScale,
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isDark) DarkFallbackBrush else LightFallbackBrush)
+                .then(modifier),
+        )
+    }
+}
+
+@Composable
+internal fun ForkAlloyBlurredWallpaper(
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val context = LocalContext.current.applicationContext ?: LocalContext.current
+    val dm = context.resources.displayMetrics
+    val cached = ForkAlloyWallpaperCache.getCachedBlurred(isDark = isDark)
+    val bitmap by produceState(initialValue = cached, context, isDark) {
+        if (value == null) {
+            value = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                ForkAlloyWallpaperCache.getBlurred(
+                    context = context,
+                    isDark = isDark,
+                    widthPx = dm.widthPixels,
+                    heightPx = dm.heightPixels,
+                )
+            }
+        }
+    }
+    val currentBitmap = bitmap
+    if (currentBitmap != null) {
+        Image(
+            bitmap = currentBitmap,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().then(modifier),
+            contentScale = contentScale,
+            filterQuality = FilterQuality.Medium,
         )
     } else {
         Box(
