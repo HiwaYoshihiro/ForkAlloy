@@ -29,6 +29,8 @@ val browserIdMethod = findMethodDirect {
         )
         val browseDataExtensionField = it.instructions[browseDataExtensionIndex].fieldRef!!
 
+        // NexAlloy: YouTube 21.47 adds a third static String(Endpoint) helper that checks
+        // String.isEmpty() on a different BrowseEndpoint field; exclude it so only browseId getters match.
         Fingerprint(
             accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
             returnType = "Ljava/lang/String;",
@@ -36,7 +38,10 @@ val browserIdMethod = findMethodDirect {
             filters = listOf(
                 fieldAccess(opcode = Opcode.SGET_OBJECT, reference = browseDataExtensionField)
             )
-        ).matchAll(1..2).first().method // Both matches are identical methods in the same class.
+        ).matchAll(1..3)
+            .filter { match -> match.method.invokes.none { inv -> inv.declaredClassName == "java.lang.String" } }
+            .also { check(it.size in 1..2) { "Expected 1..2 browseId getters, found ${it.size}" } }
+            .first().method // Both matches are identical methods reading BrowseEndpoint.browseId.
     }
 }
 

@@ -6,7 +6,6 @@ import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterImmediately
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
-import io.github.nexalloy.morphe.OpcodesFilter
 import io.github.nexalloy.morphe.ResourceType
 import io.github.nexalloy.morphe.fieldAccess
 import io.github.nexalloy.morphe.findClassDirect
@@ -50,12 +49,7 @@ internal object GetPremiumViewFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PROTECTED, AccessFlags.FINAL),
     returnType = "V",
     parameters = listOf("I", "I"),
-    filters = OpcodesFilter.opcodesToFilters(
-        Opcode.ADD_INT_2ADDR,
-        Opcode.ADD_INT_2ADDR,
-        Opcode.INVOKE_VIRTUAL,
-        Opcode.RETURN_VOID,
-    )
+    // NexAlloy: R8 changed trailing opcodes in 21.47+; definingClass + signature uniquely identifies onMeasure.
 )
 
 internal object PlayerOverlayTimelyShelfFingerprint : Fingerprint(

@@ -309,9 +309,23 @@ internal object PivotBarRendererListFingerprint : Fingerprint(
     returnType = "V",
     filters = listOf(
         fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this", type = "L"),
-        methodCall(opcode = Opcode.INVOKE_STATIC, parameters = listOf("L"), returnType = "L"),
-        fieldAccess(opcode = Opcode.IPUT_OBJECT, definingClass = "this", type = "L"),
-        literal(45633821L)
+        methodCall(
+            opcode = Opcode.INVOKE_STATIC,
+            parameters = listOf("L"),
+            returnType = "L",
+            location = MatchAfterImmediately()
+        ),
+        fieldAccess(
+            opcode = Opcode.IPUT_OBJECT,
+            definingClass = "this",
+            type = "L",
+            location = MatchAfterWithin(2)
+        ),
+        // NexAlloy: YouTube 21.47 removed feature flag 45633821L from this method;
+        // anchor on the element-wise MessageLite diff that follows the list update.
+        fieldAccess(opcode = Opcode.IGET_OBJECT, type = "Lcom/google/protobuf/MessageLite;"),
+        methodCall(smali = "Ljava/lang/Class;->isInstance(Ljava/lang/Object;)Z"),
+        methodCall(smali = "Ljava/lang/Class;->cast(Ljava/lang/Object;)Ljava/lang/Object;")
     )
 )
 

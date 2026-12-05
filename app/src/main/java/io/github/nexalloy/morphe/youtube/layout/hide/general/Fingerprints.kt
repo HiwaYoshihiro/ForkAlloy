@@ -155,10 +155,12 @@ internal object ContextualMenuItemBuilderOnClickFingerprint : Fingerprint(
     name = "onClick",
     parameters = listOf("Landroid/view/View;"),
     filters = listOf(
+        // NexAlloy: R8 merges the contextual menu item with poster items on 21.47+,
+        // narrowing this field from Object to GeneratedMessageLite.
         fieldAccess(
             opcode = Opcode.IGET_OBJECT,
             definingClass = "this",
-            type = "Ljava/lang/Object;"
+            type = "L"
         ),
         opcode(Opcode.CHECK_CAST, location = MatchAfterImmediately()),
         opcode(Opcode.INVOKE_STATIC, location = MatchAfterImmediately()),

@@ -13,6 +13,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_15_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_21_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_23_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_36_or_greater
+import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_46_or_greater
 import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.video.information.onCreateHook
 import io.github.nexalloy.patch
@@ -76,7 +77,12 @@ val BackgroundPlayback = patch(
     insertLiteralOverride(45415425, true)
 
     // Force allowing background play for videos labeled for kids.
-    KidsBackgroundPlaybackPolicyControllerFingerprint.hookMethod(returnConstant(Unit))
+    val kidsPolicyController = if (is_21_46_or_greater) {
+        KidsBackgroundPlaybackPolicyControllerFingerprint
+    } else {
+        KidsBackgroundPlaybackPolicyControllerLegacyFingerprint
+    }
+    kidsPolicyController.hookMethod(returnConstant(Unit))
 
     // Fix PiP buttons not working after locking/unlocking device screen.
     if (!is_21_21_or_greater) {

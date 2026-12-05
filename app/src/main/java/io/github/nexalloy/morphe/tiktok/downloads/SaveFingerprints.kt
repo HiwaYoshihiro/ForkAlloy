@@ -21,9 +21,15 @@ val nativeSaveActionConstructorFingerprint = findMethodDirect {
 
 val nativeSaveActionClickFingerprint = findMethodDirect {
     val owner = nativeSaveActionConstructorFingerprint().declaredClassName
+    // NexAlloy: TikTok 48.1+ swapped click parameters from (Context, BaseSharePackage) to (BaseSharePackage, Context).
     findMethod {
-        matcher { declaredClass(owner); returnType = "void"; paramTypes(CONTEXT, BASE_SHARE_PACKAGE) }
-    }.single { !Modifier.isStatic(it.modifiers) && OP_CHECK_CAST in it.opCodes }
+        matcher { declaredClass(owner); returnType = "void"; paramCount = 2 }
+    }.single {
+        !Modifier.isStatic(it.modifiers) &&
+            OP_CHECK_CAST in it.opCodes &&
+            (it.paramTypeNames == listOf(CONTEXT, BASE_SHARE_PACKAGE) ||
+                it.paramTypeNames == listOf(BASE_SHARE_PACKAGE, CONTEXT))
+    }
 }
 
 val nativeSaveActionLabelFingerprint = findMethodDirect {
@@ -59,8 +65,11 @@ val commentPhotoSaverFingerprint = findMethodDirect {
     findMethod {
         matcher { name = "run"; returnType = "void"; paramCount = 0; usingStrings("CommentPhotoSaver@") }
     }.single { m ->
+        // NexAlloy: TikTok 48.1+ added a third trailing boolean flag to CommentPhotoSaver's runnable constructor.
         m.declaredClass!!.methods.any {
-            it.isConstructor && it.paramTypeNames == listOf(ACTIVITY, URL_MODEL, STRING, "kotlin.jvm.functions.Function1", "boolean", "boolean")
+            it.isConstructor &&
+                it.paramTypeNames.take(4) == listOf(ACTIVITY, URL_MODEL, STRING, "kotlin.jvm.functions.Function1") &&
+                it.paramTypeNames.drop(4).let { flags -> flags.size in 2..3 && flags.all { t -> t == "boolean" } }
         }
     }
 }

@@ -153,5 +153,5 @@ val getNavIconResIdFingerprint = findMethodListDirect {
             paramTypes(navigationEnumClass.name, "boolean")
             returnType = "int"
         }
-    }
+    }.filter { !java.lang.reflect.Modifier.isAbstract(it.modifiers) } // NexAlloy: skip interface declarations
 }

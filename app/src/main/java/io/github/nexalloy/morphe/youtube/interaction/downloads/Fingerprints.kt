@@ -3,6 +3,7 @@ package io.github.nexalloy.morphe.youtube.interaction.downloads
 import io.github.nexalloy.SkipTest
 import io.github.nexalloy.morphe.AccessFlags
 import io.github.nexalloy.morphe.Fingerprint
+import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.StrictQuery
 import io.github.nexalloy.morphe.anyInstruction
@@ -111,12 +112,20 @@ internal object OfflinePlayerResponseFingerprint : Fingerprint(
     returnType = "L",
     parameters = listOf("L"),
     filters = listOf(
-        string("Some error occurred when reading from the cache player response"),
+        anyInstruction(
+            string("Some error occurred when reading from the cache player response"),
+            // NexAlloy: 21.47+ moved the cache error string into a helper and added in-flight request deduplication.
+            string("Shared in-flight offline player request failed for "),
+        ),
         methodCall(
             parameters = listOf("Ljava/lang/Object;", "Ljava/lang/Object;"),
             returnType = "Lcom/google/common/util/concurrent/ListenableFuture;"
         )
-    )
+    ),
+    custom = {
+        addAnyOf { addEqString("Some error occurred when reading from the cache player response") }
+        addAnyOf { addEqString("Shared in-flight offline player request failed for ") }
+    }
 )
 
 /**
@@ -131,7 +140,7 @@ internal fun playerResponseModelFromBytesFingerprint(playerResponseModel: String
             parameters = listOf("[B", "Lcom/google/protobuf/MessageLite;"),
             returnType = "Lcom/google/protobuf/MessageLite;"
         ),
-        opcode(Opcode.CHECK_CAST) // Player response.
+        opcode(Opcode.CHECK_CAST, location = MatchAfterWithin(2)) // Player response.
     )
 )
 
@@ -166,9 +175,11 @@ internal val offlinePlayerResponseFactoryMethod = findMethodDirect {
     val outer = OfflinePlayerResponseFingerprint.match()
     val modelType = outer.method.returnType!!.descriptor
     // Transform the freshly created model before the cache put, so both cache and caller receive it.
+    // NexAlloy: 21.47+ also calls a 0-arg compressed-cache decompressor returning modelType before the fetch.
     outer.method.instructions.take(outer.instructionMatches.last().index).filter {
         (it.opcode == Opcode.INVOKE_VIRTUAL.opCode || it.opcode == Opcode.INVOKE_VIRTUAL_RANGE.opCode)
                 && it.methodRef?.returnType?.descriptor == modelType
+                && it.methodRef?.paramCount == 1
     }.map { it.methodRef!! }.distinctBy { it.descriptor }.single()
 }
 

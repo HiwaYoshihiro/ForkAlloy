@@ -167,7 +167,8 @@ val uploadActionDispatcherFingerprint = findMethodDirect {
         matcher {
             returnType = "void"
             paramCount = 3
-            usingStrings("com.facebook.analytics2.logger.UPLOAD_NOW", "com.facebook.analytics2.logger.USER_LOGOUT", "Unknown action=")
+            // NexAlloy: Messenger 589 removed the USER_LOGOUT action string from this dispatcher.
+            usingStrings("com.facebook.analytics2.logger.UPLOAD_NOW", "Unknown action=")
         }
     }.single { !java.lang.reflect.Modifier.isStatic(it.modifiers) && it.paramTypeNames[2] == "java.lang.String" }
 }

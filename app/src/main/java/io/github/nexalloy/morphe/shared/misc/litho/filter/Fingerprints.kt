@@ -5,7 +5,6 @@ import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterImmediately
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
-import io.github.nexalloy.morphe.OpcodesFilter
 import io.github.nexalloy.morphe.fieldAccess
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findMethodDirect
@@ -88,11 +87,15 @@ object ProtobufBufferReferenceFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
     returnType = "V",
     parameters = listOf("I", "Ljava/nio/ByteBuffer;"),
-    filters = OpcodesFilter.opcodesToFilters(
-        Opcode.IPUT,
-        Opcode.INVOKE_VIRTUAL,
-        Opcode.MOVE_RESULT,
-        Opcode.SUB_INT_2ADDR,
+    // NexAlloy: 21.47+ widens buffer field to Object and inserts MOVE_OBJECT + CHECK_CAST before ByteBuffer.getInt.
+    filters = listOf(
+        opcode(Opcode.IPUT),
+        methodCall(
+            smali = "Ljava/nio/ByteBuffer;->getInt(I)I",
+            location = MatchAfterWithin(4),
+        ),
+        opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately()),
+        opcode(Opcode.SUB_INT_2ADDR, location = MatchAfterImmediately()),
     )
 )
 

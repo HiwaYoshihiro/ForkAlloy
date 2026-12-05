@@ -4,6 +4,7 @@ import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.StrictQuery
+import io.github.nexalloy.morphe.anyInstruction
 import io.github.nexalloy.morphe.fieldAccess
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.literal
@@ -29,8 +30,13 @@ internal object BrowseIdFingerprint : Fingerprint(
             parameters = listOf("Ljava/lang/String;"),
             location = MatchAfterWithin(3)
         ),
-        literal(512),
-        fieldAccess(opcode = Opcode.IPUT_OBJECT, type = "Ljava/lang/String;")
+        // NexAlloy: YouTube 21.47 shifted the BrowseEndpoint presence bitmask from 512 to 1024.
+        anyInstruction(literal(512), literal(1024)),
+        fieldAccess(
+            opcode = Opcode.IPUT_OBJECT,
+            type = "Ljava/lang/String;",
+            location = MatchAfterWithin(3)
+        )
     )
 )
 

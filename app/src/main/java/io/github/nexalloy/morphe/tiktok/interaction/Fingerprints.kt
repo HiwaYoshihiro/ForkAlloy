@@ -53,15 +53,29 @@ val countFormattersFingerprint = findMethodListDirect {
     }.filter { it.isStatic }
 }
 
+private fun MethodData.isLocalizedNumberFormatter(): Boolean {
+    if (!isStatic || returnTypeName != "java.lang.CharSequence") return false
+    val p = paramTypeNames
+    // Older TikTok: (Number, Config, int, Boolean, int)
+    // TikTok 48.1+: (Number, Config, String, int, Boolean, int)
+    return (p.size == 5 && p[0] == "java.lang.Number" && p[2] == "int" && p[3] == "java.lang.Boolean" && p[4] == "int") ||
+        (p.size == 6 && p[0] == "java.lang.Number" && p[2] == STRING && p[3] == "int" && p[4] == "java.lang.Boolean" && p[5] == "int")
+}
+
 val compactCountFormattersFingerprint = findMethodListDirect {
+    val formatter = runCatching { localizedNumberFormatterFingerprint() }.getOrNull()
     findMethod {
         matcher {
             returnType = STRING
             paramTypes("long")
             usingNumbers(10_000)
-            addInvoke {
-                returnType = "java.lang.CharSequence"
-                paramTypes("java.lang.Number", null, "int", "java.lang.Boolean", "int")
+            if (formatter != null) {
+                addInvoke(formatter.descriptor)
+            } else {
+                addInvoke {
+                    returnType = "java.lang.CharSequence"
+                    paramTypes("java.lang.Number", null, "int", "java.lang.Boolean", "int")
+                }
             }
         }
     }.filter { it.isStatic }
@@ -71,9 +85,8 @@ val localizedNumberFormatterFingerprint = findMethodDirect {
     findMethod {
         matcher {
             returnType = "java.lang.CharSequence"
-            paramTypes("java.lang.Number", null, "int", "java.lang.Boolean", "int")
         }
-    }.single { it.isStatic }
+    }.single { it.isLocalizedNumberFormatter() }
 }
 
 internal const val HD_CHOICE_KEY = "USER_HD_VIDEO_SWITCH_SETTING"
