@@ -42,7 +42,7 @@ miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", 
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
-compose-activity = { group = "androidx.activity", name = "activity-compose", version = "1.11.0" }
+compose-activity = { group = "androidx.activity", name = "activity-compose", version = "1.13.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
