@@ -1,0 +1,5 @@
+<resources>
+    <string name="initialization_title">Đang khởi tạo ForkAlloy cho YouTube</string>
+    <string name="initialization_applying_patch">Đang áp dụng patch:\n%1$s</string>
+    <string name="initialization_count">%1$d / %2$d</string>
+</resources>

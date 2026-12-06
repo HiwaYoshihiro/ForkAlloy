@@ -12,7 +12,7 @@ import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.shared.misc.litho.context.conversionContextPatch
 import io.github.nexalloy.morphe.shared.misc.textcomponent.hookSpannableString
 import io.github.nexalloy.morphe.shared.misc.textcomponent.textComponentPatch
-import io.github.nexalloy.morphe.shared.misc.videoinformation.playbackParametersSetterFingerprint
+import io.github.nexalloy.morphe.shared.misc.videoinformation.PlaybackParametersSetterFingerprint
 import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_29_or_greater
 import io.github.nexalloy.morphe.youtube.shared.InitializePlaybackSpeedValuesFingerprint
@@ -28,6 +28,7 @@ import io.github.nexalloy.new
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 private val onCreateHooks = mutableListOf<(VideoInformation.PlaybackController) -> Unit>()
@@ -80,7 +81,7 @@ fun userSelectedPlaybackSpeedHook(hook: (speed: Float) -> Unit) {
  * Skips a player status change when the hook returns true.
  */
 internal fun PatchExecutor.playerStatusOverrideHook(hook: (status: Enum<*>) -> Boolean) {
-    ::playerStatusMethod.hookMethod {
+    PlayerStatusFingerprint.hookMethod {
         before {
             if (hook(it.args[0] as Enum<*>)) it.result = null
         }
@@ -135,6 +136,8 @@ class PlaybackSpeedMenu(
     }
 }
 
+private lateinit var qualityFormatIds: Field
+
 internal class VideoQualityProxy(val quality: Any) : VideoInformation.VideoQualityInterface {
     private val fields = fieldCache.getOrPut(quality.javaClass) {
         val nameField = quality.javaClass.findFirstFieldByExactType(String::class.java).apply { isAccessible = true }
@@ -146,12 +149,14 @@ internal class VideoQualityProxy(val quality: Any) : VideoInformation.VideoQuali
     override fun patch_getResolution(): Int = VideoInformation.fixVideoQualityResolution(
         patch_getQualityName(), fields.second.getInt(quality)
     )
+    override fun patch_getFormatIds(): Collection<*> =
+        qualityFormatIds.get(quality) as Collection<*>
     override fun toString(): String = quality.toString()
     override fun equals(other: Any?): Boolean = other is VideoQualityProxy && quality == other.quality
     override fun hashCode(): Int = quality.hashCode()
 
     private companion object {
-        val fieldCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Pair<java.lang.reflect.Field, java.lang.reflect.Field>>()
+        val fieldCache = java.util.concurrent.ConcurrentHashMap<Class<*>, Pair<Field, Field>>()
     }
 }
 
@@ -165,6 +170,8 @@ val VideoInformationPatch = patch(
         textComponentPatch,
         VersionCheck,
     )
+
+    qualityFormatIds = ::videoQualityFormatIdsField.field
 
     //region playerController
     PlayerInitFingerprint.apply {
@@ -340,19 +347,24 @@ val VideoInformationPatch = patch(
     // only used by the minimal miniplayer, which is only rebuilt for those.
     val videoTitle = if (is_21_29_or_greater) ::playerResponseVideoTitleMethod.method else null
     val isLive = ::playerResponseIsLiveMethod.method
+    fun updateChannelInformation(playerResponse: Any) {
+        VideoInformation.setChannelId(channelId.invoke(playerResponse) as String?)
+        VideoInformation.setChannelName(channelName.invoke(playerResponse) as String?)
+        if (videoTitle != null) VideoInformation.setVideoTitle(videoTitle.invoke(playerResponse) as String?)
+        VideoInformation.setLiveStream(isLive.invoke(playerResponse) as Boolean)
+    }
     ::channelInformationMethods.dexMethodList.forEach { method ->
         method.hookMethod {
             before { param ->
-                val playerResponse = param.args[0]
-                VideoInformation.setChannelId(channelId.invoke(playerResponse) as String?)
-                VideoInformation.setChannelName(channelName.invoke(playerResponse) as String?)
-                if (videoTitle != null) {
-                    VideoInformation.setVideoTitle(videoTitle.invoke(playerResponse) as String?)
-                }
-                VideoInformation.setLiveStream(isLive.invoke(playerResponse) as Boolean)
+                updateChannelInformation(param.args[0])
             }
         }
     }
+
+    // A preloaded playback, such as the next Short, becomes the current one without loadVideo().
+    CurrentPlaybackFingerprint.hookMethod(scopedHook(::currentPlaybackApplyResponseMethod.method) {
+        before { updateChannelInformation(it.args[0]) }
+    })
 
     // endregion.
 
@@ -369,12 +381,12 @@ val VideoInformationPatch = patch(
 internal fun PatchExecutor.addExoPlayerHooks() {
 
     val exoPlayerClass =
-        classLoader.loadClass(::playbackParametersSetterFingerprint.dexMethod.className)
+        classLoader.loadClass(PlaybackParametersSetterFingerprint.dexMethod.className)
 
-    val setPlaybackParametersMethod = ::playbackParametersSetterFingerprint.method
+    val setPlaybackParametersMethod = PlaybackParametersSetterFingerprint.method
 
     val playbackParametersClass =
-        classLoader.loadClass(::playbackParametersSetterFingerprint.dexMethod.paramTypeNames[0])
+        classLoader.loadClass(PlaybackParametersSetterFingerprint.dexMethod.paramTypeNames[0])
 
     val floatFields = playbackParametersClass.declaredFields
         .filter { it.type == Float::class.java }
@@ -390,7 +402,7 @@ internal fun PatchExecutor.addExoPlayerHooks() {
     fun newPlaybackParameters(speed: Float, pitch: Float): Any =
         playbackParametersCtor?.newInstance(speed, pitch) ?: playbackParametersClass.new(speed, pitch)
 
-    ::playbackParametersSetterFingerprint.hookMethod {
+    PlaybackParametersSetterFingerprint.hookMethod {
         before {
             val speed = speedField.getFloat(it.args[0])
             val pitch = pitchField.getFloat(it.args[0])

@@ -31,6 +31,10 @@ class MainHook : XposedModule() {
         if (!shouldHook(param.packageName)) return
         this.param = param
 
+        Utils::class.java.getDeclaredMethod("getPatchesReleaseVersion").hookMethod {
+            before { it.result = BuildConfig.PATCH_VERSION }
+        }
+
         inContext(param) { app ->
             this.app = app
             if (isReVancedPatched(param)) {

@@ -1,8 +1,8 @@
 package io.github.nexalloy.revanced.zalo.privacy
 
+import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
-import io.github.nexalloy.morphe.fingerprint
 import java.lang.reflect.Modifier
 
 private const val SHOW_ONLINE_SETTING = "PRIVACY_SETTINGS_SHOW_ONLINE_STATUS_"
@@ -22,9 +22,11 @@ val seenAckSocketFingerprint = findMethodDirect {
     }
 }
 
-val seenAckRepositoryFingerprint = fingerprint {
-    strings("ACK receive msg | ", " | seen=")
-    returns("V")
+val seenAckRepositoryFingerprint = findMethodDirect {
+    Fingerprint(
+        returnType = "V",
+        strings = listOf("ACK receive msg | ", " | seen="),
+    )()
 }
 
 val typingSocketFingerprint = findMethodDirect {
@@ -38,10 +40,12 @@ val typingSocketFingerprint = findMethodDirect {
     }.single()
 }
 
-val typingRepositoryFingerprint = fingerprint {
-    classMatcher { usingStrings("ACK receive msg | ") }
-    parameters("Ljava/lang/String;", "I", "Z", "Z")
-    returns("V")
+val typingRepositoryFingerprint = findMethodDirect {
+    Fingerprint(
+        returnType = "V",
+        parameters = listOf("Ljava/lang/String;", "I", "Z", "Z"),
+        custom = { declaredClass { usingStrings("ACK receive msg | ") } },
+    )()
 }
 
 val showOnlineSettingFingerprint = findMethodDirect {

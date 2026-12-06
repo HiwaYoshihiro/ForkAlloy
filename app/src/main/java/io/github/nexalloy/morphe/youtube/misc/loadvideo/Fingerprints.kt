@@ -51,27 +51,15 @@ internal object MiniAppOpenYtContentCommandEndpointFingerprint : Fingerprint(
     }
 )
 
-internal object OpenNewVideoIntentParcelableFingerprint : Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
-    returnType = "L",
-    parameters = listOf("Landroid/content/Intent;"),
-    strings = listOf(
-        "android.intent.extra.inventory_identifier",
-        "http",
-        "vnd.youtube",
-        "No video id in the Uri: "
-    )
-)
-
 @StrictQuery
-internal class BackButtonFinishActivityOnNewVideoIntentFingerprint(appWatchDescriptorType: String) : Fingerprint(
+internal object BackButtonFinishActivityOnNewVideoIntentFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
     returnType = "V",
-    parameters = listOf(appWatchDescriptorType),
+    parameters = { listOf(AppWatchDescriptorToStringFingerprint().declaredClass!!.descriptor) },
     filters = listOf(
         fieldAccess(
             opcode = Opcode.IGET_OBJECT,
-            definingClass = appWatchDescriptorType
+            definingClass = { AppWatchDescriptorToStringFingerprint().declaredClass!!.descriptor }
         ),
         methodCall(
             opcode = Opcode.INVOKE_VIRTUAL,
@@ -133,9 +121,3 @@ internal object AppWatchDescriptorToStringFingerprint : Fingerprint(
     parameters = listOf(),
     strings = listOf("AppWatchDescriptor{watchDescriptor=")
 )
-
-val backButtonFinishActivityOnNewVideoIntentMethod = findMethodDirect {
-    BackButtonFinishActivityOnNewVideoIntentFingerprint(
-        AppWatchDescriptorToStringFingerprint().declaredClass!!.descriptor
-    ).match().method
-}

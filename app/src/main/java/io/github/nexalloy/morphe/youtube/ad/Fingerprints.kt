@@ -1,11 +1,13 @@
 package io.github.nexalloy.morphe.youtube.ad
 
+import io.github.nexalloy.RequireAppVersion
 import io.github.nexalloy.SkipTest
 import io.github.nexalloy.morphe.AccessFlags
 import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterImmediately
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
+import io.github.nexalloy.morphe.OpcodesFilter
 import io.github.nexalloy.morphe.ResourceType
 import io.github.nexalloy.morphe.fieldAccess
 import io.github.nexalloy.morphe.findClassDirect
@@ -49,7 +51,16 @@ internal object GetPremiumViewFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PROTECTED, AccessFlags.FINAL),
     returnType = "V",
     parameters = listOf("I", "I"),
-    // NexAlloy: R8 changed trailing opcodes in 21.47+; definingClass + signature uniquely identifies onMeasure.
+    filters = listOf(
+        methodCall(
+            opcode = Opcode.INVOKE_VIRTUAL,
+            definingClass = "this",
+            name = "setMeasuredDimension",
+            parameters = listOf("I", "I"),
+            returnType = "V"
+        ),
+        opcode(Opcode.RETURN_VOID, MatchAfterImmediately())
+    )
 )
 
 internal object PlayerOverlayTimelyShelfFingerprint : Fingerprint(
@@ -78,6 +89,10 @@ internal object LoadVideoAdsFingerprint : Fingerprint(
     strings = listOf(
         "TriggerBundle doesn't have the required metadata specified by the trigger ",
         "Ping migration no associated ping bindings for activated trigger: ",
+    ),
+    filters = listOf(
+        fieldAccess(opcode = Opcode.IGET, type = "I"),
+        methodCall(smali = "Landroid/util/SparseArray;->get(I)Ljava/lang/Object;", location = MatchAfterImmediately())
     )
 )
 
@@ -91,4 +106,15 @@ internal object PlayerBytesAdLayoutFingerprint : Fingerprint(
 
 val BuildClientContextIsAutomotive = findMethodDirect {
     BuildClientContextBodyConstructorFingerprint.instructionMatches[1].instruction.methodRef!!
+}
+@RequireAppVersion(minVersion = "21.25.000")
+internal object PlayerBytesAdSchedulingFingerprint : Fingerprint(
+    classFingerprint = PlayerBytesAdLayoutFingerprint,
+    accessFlags = listOf(AccessFlags.PUBLIC),
+    returnType = "Lj$/util/Optional;",
+    parameters = listOf("L", "L", "Ljava/lang/String;"),
+)
+
+val adTriggerCategoryField = findFieldDirect {
+    LoadVideoAdsFingerprint.instructionMatches.first().instruction.fieldRef!!
 }

@@ -1,5 +1,6 @@
 package io.github.nexalloy.morphe
 
+import org.luckypray.dexkit.DexKitBridge
 import de.robv.android.xposed.XC_MethodReplacement
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.Opcode.ADD_DOUBLE
@@ -397,6 +398,10 @@ fun MethodData.findFieldFromToString(fieldName: String) : FieldData {
     return instructions[methodUsageIndex].fieldRef!!
 }
 
+/** Resolves the getter used for a named toString() component. */
+fun MethodData.findMethodFromToString(fieldName: String): MethodData =
+    instructions[findInstructionIndexFromToString(fieldName, false)].methodRef!!
+
 /**
  * Get the index of the first [Instruction] that matches the predicate, starting from [startIndex].
  *
@@ -415,6 +420,7 @@ fun MethodData.indexOfFirstInstruction(startIndex: Int = 0, filter: InstructionD
  * @return -1 if the instruction is not found.
  * @see indexOfFirstInstructionOrThrow
  */
+context(bridge: DexKitBridge)
 fun MethodData.indexOfFirstInstruction(filter: InstructionFilter): Int = indexOfFirstInstruction(0, filter)
 
 /**
@@ -424,6 +430,7 @@ fun MethodData.indexOfFirstInstruction(filter: InstructionFilter): Int = indexOf
  * @return -1 if the instruction is not found.
  * @see indexOfFirstInstructionOrThrow
  */
+context(bridge: DexKitBridge)
 fun MethodData.indexOfFirstInstruction(startIndex: Int = 0, filter: InstructionFilter): Int {
     val method = this
     return indexOfFirstInstruction(startIndex) { filter.matches(method, this) }
@@ -469,6 +476,7 @@ fun MethodData.indexOfFirstInstructionOrThrow(startIndex: Int = 0, filter: Instr
  * @throws PatchException
  * @see indexOfFirstInstruction
  */
+context(bridge: DexKitBridge)
 fun MethodData.indexOfFirstInstructionOrThrow(filter: InstructionFilter): Int = indexOfFirstInstructionOrThrow(0, filter)
 
 /**
@@ -478,6 +486,7 @@ fun MethodData.indexOfFirstInstructionOrThrow(filter: InstructionFilter): Int = 
  * @throws PatchException
  * @see indexOfFirstInstruction
  */
+context(bridge: DexKitBridge)
 fun MethodData.indexOfFirstInstructionOrThrow(startIndex: Int = 0, filter: InstructionFilter): Int {
     val method = this
     return indexOfFirstInstructionOrThrow(startIndex) { filter.matches(method, this) }
@@ -519,6 +528,7 @@ fun MethodData.indexOfFirstInstructionReversedOrThrow(startIndex: Int? = null, f
  * @throws PatchException
  * @see indexOfFirstInstructionReversed
  */
+context(bridge: DexKitBridge)
 fun MethodData.indexOfFirstInstructionReversedOrThrow(filter: InstructionFilter): Int = indexOfFirstInstructionReversedOrThrow(null, filter)
 
 /**
@@ -529,6 +539,7 @@ fun MethodData.indexOfFirstInstructionReversedOrThrow(filter: InstructionFilter)
  * @return The index of the instruction.
  * @see indexOfFirstInstructionReversed
  */
+context(bridge: DexKitBridge)
 fun MethodData.indexOfFirstInstructionReversedOrThrow(startIndex: Int? = null, filter: InstructionFilter): Int {
     val method = this
     return indexOfFirstInstructionReversedOrThrow(startIndex) {

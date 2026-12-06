@@ -1,4 +1,5 @@
 import com.google.protobuf.gradle.proto
+import groovy.json.JsonGenerator
 import groovy.xml.MarkupBuilder
 import groovy.xml.XmlSlurper
 import groovy.xml.slurpersupport.NodeChild
@@ -141,8 +142,14 @@ tasks.withType<Test> {
     useJUnitPlatform()
     // DexKit ships desktop JNI binaries in src/test/jniLibs. Point the forked test JVM at them
     // so the fingerprint suite runs identically on a laptop and on CI.
-    val jniDir = layout.projectDirectory.dir("src/test/jniLibs").asFile
-    systemProperty("java.library.path", jniDir.absolutePath)
+    val nativeLibraries = layout.projectDirectory.dir(
+        if (System.getProperty("os.name") == "Linux" &&
+            System.getProperty("os.arch") in listOf("aarch64", "arm64")
+        ) "src/test/jniLibs/linux-arm64" else "src/test/jniLibs"
+    )
+    systemProperty("java.library.path", nativeLibraries.asFile.absolutePath)
+    inputs.files(fileTree(nativeLibraries)).withPropertyName("dexkitNativeLibraries")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     val fingerprintReport = layout.buildDirectory.file("reports/fingerprints/$name.json")
     systemProperty("fingerprints.report", fingerprintReport.get().asFile.absolutePath)
     inputs.files(fileTree("binaries")).withPropertyName("fingerprintApks")
@@ -167,12 +174,16 @@ dependencies {
     debugImplementation(kotlin("reflect"))
     compileOnly(libs.xposed)
     compileOnly(libs.libxposed.api)
+    testImplementation(libs.xposed)
+    testImplementation(libs.libxposed.api)
     implementation(libs.libxposed.service)
 //    implementation(project(":extensions"))
     compileOnly(project(":stub"))
     implementation(libs.androidx.javascriptengine)
     implementation(libs.protobuf.javalite)
     implementation(libs.collections4)
+    implementation("io.github.fastfilter.fastfilter_java:fastfilter:1.0.5")
+    implementation(libs.hiddenapibypass)
 
     // Settings UI (HyperOS Miuix + Jetpack Compose).
     implementation(platform(libs.compose.bom))
@@ -208,6 +219,9 @@ abstract class GenerateStringsTask @Inject constructor(
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
+    @get:OutputDirectory
+    abstract val assetsDirectory: DirectoryProperty
+
     private fun writeNode(builder: MarkupBuilder, node: Any?) {
         if (node !is NodeChild) return
         val attributes = node.attributes()
@@ -224,68 +238,122 @@ abstract class GenerateStringsTask @Inject constructor(
         }
     }
 
-    /**
-     * Morphe addresources structure:
-     *   values/youtube/strings.xml, values/shared/strings.xml, etc.
-     * Each XML is flat: <resources> <string name="...">...</string> ... </resources>
-     *
-     * Merge all subdirectory XMLs into a single output file per variant.
-     */
-    private fun mergeResources(inputFiles: List<File>, output: File) {
+    private fun readResources(inputFiles: List<File>): List<NodeChild> = buildList {
+        val keys = mutableSetOf<String>()
+        for (inputFile in inputFiles) {
+            if (!inputFile.exists()) continue
+            XmlSlurper().parse(inputFile).children().forEach {
+                if (it !is NodeChild) return@forEach
+                val key = it.attributes()["name"] as? String ?: return@forEach
+                if (keys.add(key)) add(it)
+            }
+        }
+    }
+
+    private fun writeResources(resources: List<NodeChild>, output: File, translationsFile: String? = null) {
         output.parentFile.mkdirs()
         output.writer().use { writer ->
             val builder = MarkupBuilder(writer)
             builder.doubleQuotes = true
             builder.withGroovyBuilder {
-                val keys = mutableSetOf<String>()
                 "resources" {
-                    for (inputFile in inputFiles) {
-                        if (!inputFile.exists()) continue
-                        val inputXml = XmlSlurper().parse(inputFile)
-                        // Flat structure: direct children of <resources>
-                        inputXml.children().forEach {
-                            if (it !is NodeChild) return@forEach
-                            val key = it.attributes()["name"] as? String ?: return@forEach
-                            if (keys.contains(key)) return@forEach
-                            writeNode(builder, it)
-                            keys.add(key)
-                        }
+                    resources.forEach { writeNode(builder, it) }
+                    if (translationsFile != null) {
+                        "string"(mapOf("name" to "morphe_translations_file"), translationsFile)
                     }
                 }
             }
         }
     }
 
+    // Same Android string decoding as upstream TranslationsJson.resolve.
+    private fun resolveString(text: String): String {
+        val result = StringBuilder()
+        var quoted = false
+        var pendingSpace = false
+        var index = 0
+        while (index < text.length) {
+            val char = text[index++]
+            if (!quoted && (char == ' ' || char == '\n' || char == '\t' || char == '\r')) {
+                pendingSpace = result.isNotEmpty()
+                continue
+            }
+            if (pendingSpace) {
+                result.append(' ')
+                pendingSpace = false
+            }
+            when (char) {
+                '"' -> quoted = !quoted
+                '\\' -> if (index < text.length) {
+                    when (val escaped = text[index++]) {
+                        'n' -> result.append('\n')
+                        't' -> result.append('\t')
+                        'u' -> {
+                            result.append(text.substring(index, index + 4).toInt(16).toChar())
+                            index += 4
+                        }
+                        else -> result.append(escaped)
+                    }
+                }
+                else -> result.append(char)
+            }
+        }
+        return result.toString()
+    }
+
     // Subdirectories within each variant that contain resource files.
     private val subDirs = listOf("shared", "shared-youtube", "youtube", "music", "reddit", "sponsorblock")
-    // Keep only English (default), Vietnamese, and Simplified Chinese to avoid packing 80+ unused locales.
-    private val allowedVariants = mapOf(
-        "values" to "values",
-        "values-vi" to "values-vi",
-        "values-vi-rVN" to "values-vi",
-        "values-zh-rCN" to "values-zh-rCN",
-    )
+
+    // YouTube reads the injected settings labels directly from native preference XML.
+    private val nativeSettingsLabels = setOf("morphe_settings_title", "morphe_settings_submenu_title")
 
     @TaskAction
     fun action() {
         val inputDir = inputDirectory.get().asFile
         val outputDir = outputDirectory.get().asFile
+        val assetsDir = assetsDirectory.get().asFile
+        fun resourceFiles(variant: String, filename: String): List<File> =
+            subDirs.map { File(inputDir, "$variant/$it/$filename") }
+
+        val defaultNames = readResources(resourceFiles("values", "strings.xml"))
+            .mapTo(hashSetOf()) { it.attributes()["name"] as String }
+
         outputDir.deleteRecursively()
+        assetsDir.deleteRecursively()
+        assetsDir.mkdirs()
 
         runCatching {
-            // Process only allowed locale directories (values, values-vi, values-zh-rCN).
-            inputDir.listFiles()?.filter { it.isDirectory }?.forEach { variant ->
-                val targetName = allowedVariants[variant.name] ?: return@forEach
-                val genResDir = File(outputDir, targetName).apply { mkdirs() }
-
-                // Merge strings.xml from all subdirectories
-                val stringFiles = subDirs.map { File(variant, "$it/strings.xml") }
-                mergeResources(stringFiles, File(genResDir, "strings.xml"))
+            val variants = inputDir.listFiles().orEmpty()
+                .filter(File::isDirectory)
+                .map(File::getName)
+                .toSortedSet()
+            variants.forEach { variant ->
+                val resVariant = if (variant == "values-vi-rVN") "values-vi" else variant
+                val genResDir = File(outputDir, resVariant).apply { mkdirs() }
+                val stringFiles = resourceFiles(variant, "strings.xml")
+                val locale = variant.removePrefix("values-")
+                if (variant == "values") {
+                    writeResources(readResources(stringFiles), File(genResDir, "strings.xml"), "")
+                } else {
+                    val strings = readResources(stringFiles)
+                    val translations = strings
+                        .filter { it.attributes()["name"] in defaultNames }
+                        .associate { it.attributes()["name"] as String to resolveString(it.text()) }
+                    File(assetsDir, "morphe/strings/$locale.json").apply {
+                        parentFile.mkdirs()
+                        writeText(JsonGenerator.Options().disableUnicodeEscaping().build().toJson(translations))
+                    }
+                    writeResources(
+                        strings.filter { it.attributes()["name"] in nativeSettingsLabels },
+                        File(genResDir, "strings.xml"),
+                        locale,
+                    )
+                }
 
                 // Merge arrays.xml from all subdirectories
-                val arrayFiles = subDirs.map { File(variant, "$it/arrays.xml") }
+                val arrayFiles = resourceFiles(variant, "arrays.xml")
                 if (arrayFiles.any { it.exists() }) {
-                    mergeResources(arrayFiles, File(genResDir, "arrays.xml"))
+                    writeResources(readResources(arrayFiles), File(genResDir, "arrays.xml"))
                 }
             }
         }.onFailure {
@@ -310,6 +378,7 @@ abstract class CopyResourcesTask @Inject constructor() : DefaultTask() {
         outputDir.deleteRecursively()
 
         val resourcePaths = mapOf(
+            "change-header/drawable" to null,
             "channelsearch/drawable" to null,
             "qualitybutton/drawable" to null,
             "settings/drawable" to null,
@@ -320,8 +389,9 @@ abstract class CopyResourcesTask @Inject constructor() : DefaultTask() {
             "swipecontrols/drawable" to null,
             "copyvideolinkbutton/drawable" to null,
             "downloads/drawable" to null,
+            "dearrowbutton/drawable" to null,
             "speedbutton/drawable" to null,
-            "navigationbuttons/drawable" to null,
+            "navigationbar/drawable" to null,
             "speed/drawable" to null,
         )
 
@@ -350,6 +420,9 @@ androidComponents {
         }
         variant.sources.res?.addGeneratedSourceDirectory(
             strTask, GenerateStringsTask::outputDirectory
+        )
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            strTask, GenerateStringsTask::assetsDirectory
         )
 
         val resTask = project.tasks.register<CopyResourcesTask>("copyResources$variantName") {

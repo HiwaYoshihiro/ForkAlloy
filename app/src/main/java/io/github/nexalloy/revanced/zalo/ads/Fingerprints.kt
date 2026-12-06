@@ -1,8 +1,8 @@
 package io.github.nexalloy.revanced.zalo.ads
 
+import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
-import io.github.nexalloy.morphe.fingerprint
 import io.github.nexalloy.revanced.zalo.ZaloFeedKeys
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.MethodData
@@ -21,10 +21,12 @@ val feedAdsBindFingerprint = findMethodDirect {
     }.single()
 }
 
-val feedAdsLayoutHeightFingerprint = fingerprint {
-    classFingerprint(feedAdsBindFingerprint)
-    name("getZInstantLayoutHeight")
-    returns("I")
+val feedAdsLayoutHeightFingerprint = findMethodDirect {
+    Fingerprint(
+        definingClass = { feedAdsBindFingerprint().declaredClass!!.descriptor },
+        name = "getZInstantLayoutHeight",
+        returnType = { "I" },
+    )()
 }
 
 val feedItemPreCheckFingerprint = findMethodDirect {
@@ -39,26 +41,34 @@ val feedItemPreCheckFingerprint = findMethodDirect {
     }.single()
 }
 
-val storyAdsBindFingerprint = fingerprint {
-    strings("click_story_ad_cta", "click_name_story_ad", "send_message_story_ad")
-    returns("V")
+val storyAdsBindFingerprint = findMethodDirect {
+    Fingerprint(
+        returnType = "V",
+        strings = listOf("click_story_ad_cta", "click_name_story_ad", "send_message_story_ad"),
+    )()
 }
 
-val outstreamAdsLayoutFingerprint = fingerprint {
-    strings("outstream_ads_close", "outstream_ads_skip", "skip_ads_second")
-    returns("V")
+val outstreamAdsLayoutFingerprint = findMethodDirect {
+    Fingerprint(
+        returnType = "V",
+        strings = listOf("outstream_ads_close", "outstream_ads_skip", "skip_ads_second"),
+    )()
 }
 
-val adsTemplateLayoutFingerprint = fingerprint {
-    strings("cta_ad_show")
-    returns("V")
+val adsTemplateLayoutFingerprint = findMethodDirect {
+    Fingerprint(
+        returnType = "V",
+        strings = listOf("cta_ad_show"),
+    )()
 }
 
-val adsNativeLayoutFingerprint = fingerprint {
-    name("getStartTimeShow")
-    returns("J")
-    parameters()
-    classMatcher { className(".AdsNativeLayout", StringMatchType.EndsWith) }
+val adsNativeLayoutFingerprint = findMethodDirect {
+    Fingerprint(
+        name = "getStartTimeShow",
+        returnType = "J",
+        parameters = emptyList(),
+        custom = { declaredClass { className(".AdsNativeLayout", StringMatchType.EndsWith) } },
+    )()
 }
 
 val advertisingItemFingerprints = findMethodListDirect {

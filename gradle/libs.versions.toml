@@ -17,6 +17,7 @@ androidx-javascriptengine = "1.1.0"
 protobuf = "0.10.0"
 protoc = "4.36.2"
 collections4 = "4.6.0"
+hiddenapibypass = "6.1"
 
 
 [libraries]
@@ -34,6 +35,7 @@ protobuf-javalite = { module = "com.google.protobuf:protobuf-javalite", version.
 protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "protoc" }
 androidx-javascriptengine = { module = "androidx.javascriptengine:javascriptengine", version.ref = "androidx-javascriptengine" }
 collections4 = { module = "org.apache.commons:commons-collections4", version.ref = "collections4" }
+hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 
 # Miuix (github.com/compose-miuix-ui/miuix) — HyperOS UI for Compose.
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }

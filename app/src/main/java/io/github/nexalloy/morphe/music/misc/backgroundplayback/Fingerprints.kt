@@ -29,9 +29,9 @@ internal object KidsBackgroundPlaybackPolicyControllerFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
     returnType = "V",
     parameters = listOf("I", "L", "Z"),
-    // NexAlloy: YT Music 9.47+ removed flag 45638079L; match Optional.get() + saving the 3 parameters.
     filters = listOf(
         methodCall(smali = "Lj$/util/Optional;->get()Ljava/lang/Object;"),
+        // Saves the parameters.
         fieldAccess(
             opcode = Opcode.IPUT,
             definingClass = "this",

@@ -7,17 +7,22 @@ import app.morphe.extension.music.settings.preference.AppLanguagePreference
 import app.morphe.extension.shared.Logger
 import app.morphe.extension.shared.ResourceUtils
 import app.morphe.extension.shared.Utils
+import app.morphe.extension.shared.settings.preference.ClearNewSettingsIndicatorPreference
 import app.morphe.extension.shared.settings.preference.ImportExportPreference
-import app.morphe.extension.shared.settings.preference.about.MorpheAboutPreference
+import app.morphe.extension.shared.settings.preference.SeekBarPreference
+import app.morphe.extension.shared.settings.preference.SortedListPreference
 import de.robv.android.xposed.XC_MethodReplacement
 import io.github.nexalloy.R
+import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.music.shared.MusicActivityOnCreateFingerprint
+import io.github.nexalloy.morphe.shared.misc.settings.preference.BasePreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.BasePreferenceScreen
 import io.github.nexalloy.morphe.shared.misc.settings.preference.InputType
+import io.github.nexalloy.morphe.shared.misc.settings.preference.ListPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.NonInteractivePreference
-import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceScreenPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.SwitchPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.TextPreference
+import io.github.nexalloy.morphe.shared.misc.settings.preference.noTitleUnsortedPreferenceCategory
 import io.github.nexalloy.morphe.shared.settings.preferences
 import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceFragmentCompat_addPreferencesFromResource
 import io.github.nexalloy.patch
@@ -39,28 +44,28 @@ val SettingsHook = patch(
         }
     }
 
-    // Add an "About" preference to the top.
-    preferences += NonInteractivePreference(
-        key = "morphe_settings_music_screen_0_about",
-        summaryKey = null,
-        icon = "@drawable/morphe_settings_screen_00_about",
-        iconBold = "@drawable/morphe_settings_screen_00_about_bold",
-        layout = "@layout/morphe_preference_with_icon",
-        tag = MorpheAboutPreference::class.java,
-        selectable = true
-    )
+    PreferenceScreen.addAboutPreference(PreferenceScreen.MISCELLANEOUS)
 
     PreferenceScreen.GENERAL.addPreferences(
-        SwitchPreference("morphe_settings_search_history"),
-//        SwitchPreference("morphe_show_menu_icons")
-    )
-
-    PreferenceScreen.MISC.addPreferences(
         NonInteractivePreference(
             key = "morphe_music_app_language",
             summaryKey = null,
             tag = AppLanguagePreference::class.java,
             selectable = true
+        ),
+    )
+
+    PreferenceScreen.MORPHE_SETTINGS.addPreferences(
+        SwitchPreference("morphe_settings_search_bar", summary = true),
+        SwitchPreference("morphe_settings_search_history"),
+        SwitchPreference("morphe_show_menu_icons"),
+        // TODO Patch update notices need the upstream lifecycle and release channel integration.
+        // ListPreference("morphe_patches_update_notice"),
+        noTitleUnsortedPreferenceCategory(
+            NonInteractivePreference("morphe_settings_new_indicator_days", tag = SeekBarPreference::class.java, selectable = true),
+            NonInteractivePreference("morphe_settings_new_indicator_clear",
+                tag = ClearNewSettingsIndicatorPreference::class.java,
+                selectable = true)
         ),
         TextPreference(
             key = null,
@@ -68,7 +73,8 @@ val SettingsHook = patch(
             summaryKey = "morphe_pref_import_export_summary",
             inputType = InputType.TEXT_MULTI_LINE,
             tag = ImportExportPreference::class.java,
-        )
+        ),
+        ListPreference("morphe_language", tag = SortedListPreference::class.java),
     )
 
     val superOnCreateMethod =
@@ -89,7 +95,18 @@ val SettingsHook = patch(
 
     // Remove other methods as they will break as the onCreate method is modified above.
     ::googleApiActivityNOTonCreate.dexMethodList.forEach {
-        if (it.returnTypeName == "void") it.hookMethod(XC_MethodReplacement.DO_NOTHING)
+        if (it.returnTypeName == "void" && it.name != "finish") {
+            it.hookMethod(XC_MethodReplacement.DO_NOTHING)
+        }
+    }
+
+    val settingsActivityClass = ::googleApiActivityClass.clazz
+    settingsActivityClass.getMethod("finish").hookMethod {
+        before {
+            if (settingsActivityClass.isInstance(it.thisObject) &&
+                MusicActivityHook.handleFinish(it.thisObject as Activity)
+            ) it.result = null
+        }
     }
 
     MusicActivityOnCreateFingerprint.hookMethod {
@@ -101,37 +118,42 @@ val SettingsHook = patch(
     PreferenceScreen.close()
 }
 
-object PreferenceScreen : BasePreferenceScreen() {
-    val ADS = Screen(
-        key = "morphe_settings_music_screen_1_ads",
-        summaryKey = null,
-        icon = "@drawable/morphe_settings_screen_01_ads",
-        iconBold = "@drawable/morphe_settings_screen_01_ads_bold",
-        layout = "@layout/morphe_preference_with_icon"
+object PreferenceScreen : BasePreferenceScreen(rootScreenLayout = "@layout/morphe_preference_with_icon") {
+    // Groups and the screens of a group are shown in the order they are declared.
+    // If no preferences are added to a screen, the screen will not be added to the settings.
+    private val CONTENT = Group("morphe_settings_group_content")
+    private val APP = Group("morphe_settings_group_app")
+    val MISCELLANEOUS = Group("morphe_settings_group_miscellaneous", titleKey = "morphe_misc_screen_title")
+
+    val ADS = rootScreen(
+        key = "morphe_ads_screen",
+        icon = "ads",
+        group = CONTENT
     )
-    val GENERAL = Screen(
-        key = "morphe_settings_music_screen_3_general",
-        summaryKey = null,
-        icon = "@drawable/morphe_settings_screen_04_general",
-        iconBold = "@drawable/morphe_settings_screen_04_general_bold",
-        layout = "@layout/morphe_preference_with_icon"
+    val GENERAL = rootScreen(
+        key = "morphe_general_screen",
+        icon = "general",
+        titleKey = "morphe_general_title",
+        group = APP
     )
-    val PLAYER = Screen(
-        key = "morphe_settings_music_screen_4_player",
-        summaryKey = null,
-        icon = "@drawable/morphe_settings_screen_05_player",
-        iconBold = "@drawable/morphe_settings_screen_05_player_bold",
-        layout = "@layout/morphe_preference_with_icon"
+    val NAVIGATION = rootScreen(
+        key = "morphe_navigation_screen",
+        icon = "navigation",
+        group = APP
     )
-    val MISC = Screen(
-        key = "morphe_settings_music_screen_9_misc",
-        summaryKey = null,
-        icon = "@drawable/morphe_settings_screen_11_misc",
-        iconBold = "@drawable/morphe_settings_screen_11_misc_bold",
-        layout = "@layout/morphe_preference_with_icon"
+    val MORPHE_SETTINGS = rootScreen(
+        key = "morphe_morphe_settings_screen",
+        icon = "morphe",
+        group = MISCELLANEOUS
+    )
+    val MISC = rootScreen(
+        key = "morphe_advanced_screen",
+        icon = "advanced",
+        titleKey = "morphe_advanced_screen_title",
+        group = MISCELLANEOUS
     )
 
-    override fun commit(screen: PreferenceScreenPreference) {
-        preferences += screen
+    override fun commit(preference: BasePreference) {
+        preferences += preference
     }
 }

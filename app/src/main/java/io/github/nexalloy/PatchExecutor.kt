@@ -4,6 +4,7 @@ package io.github.nexalloy
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
@@ -11,6 +12,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.webkit.WebView
 import app.morphe.extension.shared.Logger
 import app.morphe.extension.shared.ResourceUtils
@@ -23,6 +25,7 @@ import io.github.libxposed.api.XposedInterface.Hooker
 import io.github.libxposed.api.XposedModuleInterface
 import io.github.nexalloy.BuildConfig.DEBUG
 import io.github.nexalloy.morphe.Fingerprint
+import io.github.nexalloy.morphe.FingerprintQueryCache
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.DexKitCacheBridge
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
@@ -295,6 +298,7 @@ class PatchExecutor(
     private val skippedPatches = mutableSetOf<Patch>()
     private val hookMisses = mutableSetOf<String>()
     private val hookFailures = mutableMapOf<String, String>()
+    private var initializationProgress: InitializationProgress? = null
 
     override fun recordHookMiss(label: String) {
         hookMisses.add(label)
@@ -343,21 +347,29 @@ class PatchExecutor(
             return
         }
         val t = measureTimeMillis {
-            loadCacheIfValid()
             try {
+                loadCacheIfValid()
                 executePatches()
                 finalizePatching()
                 logDebugInfo()
             } finally {
+                initializationProgress?.close()
+                initializationProgress = null
                 dexkitBridge?.let { bridge ->
                     dexkitBridge = null
                     // Release native C++ DexKit buffers off the main thread to avoid ANR / scout stalls.
-                    DiagnosticsWriter.submit { runCatching { bridge.close() } }
-                }
+                    DiagnosticsWriter.submit {
+                        runCatching { bridge.close() }
+                        FingerprintQueryCache.shared.clearClosedBridges()
+                    }
+                } ?: FingerprintQueryCache.shared.clearClosedBridges()
             }
         }
         Logger.printDebug { "${lpparam.packageName} handleLoadPackage: ${t}ms" }
     }
+
+    fun isPatchEnabled(patch: Patch): Boolean =
+        patchPreferences.getBoolean(patch.name, patch.use)
 
     private var dexGate: KatanaDexGate? = null
     private var cacheChecked = false
@@ -416,17 +428,29 @@ class PatchExecutor(
             DexKitNative.ensureLoaded()
             cache.clearAll()
             cache.putString("id", id)
-            Utils.showToastLong("ForkAlloy is initializing, please wait...")
+            val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Application.getProcessName()
+            } else {
+                appContext.getSystemService(ActivityManager::class.java).runningAppProcesses
+                    ?.firstOrNull { it.pid == Process.myPid() }?.processName
+            }
+            if (lpparam.packageName == "com.google.android.youtube" && processName == lpparam.packageName) {
+                initializationProgress = runCatching {
+                    InitializationProgress.start(appContext, enabledPatchCount)
+                }.onFailure { XposedBridge.log(it) }.getOrNull()
+            }
+            if (initializationProgress == null) {
+                Utils.showToastLong("ForkAlloy is initializing, please wait...")
+            }
         }
     }
 
     private fun executePatches() {
+        var enabledProgress = 0
+        initializationProgress?.update(0)
         patches.forEach { hook ->
             if (appliedPatches.contains(hook)) return@forEach
-            /**
-             * @see io.github.nexalloy.activity.AppPatchSettingsActivity.AppPatchSettingsFragment.onCreate
-             * */
-            val isEnabled = patchPreferences.getBoolean(hook.name, hook.use)
+            val isEnabled = isPatchEnabled(hook)
             if (!isEnabled) {
                 // A disabled patch was never given a chance to run, so it must not be counted as
                 // applied. Reports used to fold it into the applied total, which made
@@ -434,7 +458,7 @@ class PatchExecutor(
                 skippedPatches.add(hook)
                 return@forEach // Pref Key
             }
-            runCatching { hook.run(this) }.onFailure { err ->
+            runCatching { runPatch(hook) }.onFailure { err ->
                 XposedBridge.log(err)
                 // Same reason as in dependsOn: the report is the only place this survives on a
                 // device without a readable logcat.
@@ -443,6 +467,22 @@ class PatchExecutor(
             }.onSuccess {
                 appliedPatches.add(hook)
             }
+            enabledProgress++
+            initializationProgress?.update(enabledProgress)
+        }
+    }
+
+    private fun runPatch(hook: Patch) {
+        // Match settings: internal dependencies keep the enclosing patch's label visible.
+        if (hook.name.isBlank() || hook.name.startsWith("<")) {
+            hook.run(this)
+            return
+        }
+        val previousName = initializationProgress?.setPatchName(hook.name)
+        try {
+            hook.run(this)
+        } finally {
+            initializationProgress?.setPatchName(previousName)
         }
     }
 
@@ -539,7 +579,7 @@ class PatchExecutor(
     fun dependsOn(vararg patches: Patch) {
         patches.forEach { hook ->
             if (appliedPatches.contains(hook)) return@forEach
-            runCatching { (hook.run(this)) }.onFailure { err ->
+            runCatching { runPatch(hook) }.onFailure { err ->
                 // Keep the message: it is the only trace of why a patch body aborted on a
                 // device where logcat is unusable.
                 hookFailures[hook.name] = "${err.javaClass.simpleName}: ${err.message}"
@@ -555,6 +595,13 @@ class PatchExecutor(
 
     val KProperty0<FindMethodFunc>.method
         get() = dexMethod.toMethod()
+
+    @get:JvmName("getFingerprintPropertyMethod")
+    val KProperty0<Fingerprint>.method: Method
+        get() {
+            val fingerprint = get()
+            return getDexMethod(name) { fingerprint() }.toMethod()
+        }
 
     val KProperty0<FindMethodFunc>.constructor
         get() = dexMethod.toConstructor()
@@ -768,6 +815,8 @@ class PatchExecutor(
 
 val ExtensionResourceHook = patch {
     appContext.addModuleAssets()
+    // Morphe creates a separate configuration context for an explicit language.
+    Utils.getContext().takeIf { it !== appContext }?.addModuleAssets()
     ResourceUtils.fallbackPackageName = BuildConfig.APPLICATION_ID
 
     appContext.callMethod(

@@ -17,8 +17,10 @@ import io.github.nexalloy.morphe.findMethodListDirect
 import io.github.nexalloy.morphe.literal
 import io.github.nexalloy.morphe.methodCall
 import io.github.nexalloy.morphe.opcode
+import io.github.nexalloy.morphe.opcodeEnum
 import io.github.nexalloy.morphe.string
 import io.github.nexalloy.morphe.youtube.layout.hide.shorts.ShortsBottomBarContainerFingerprint
+import io.github.nexalloy.morphe.youtube.misc.toolbar.ToolBarButtonFingerprint
 import java.lang.reflect.Modifier
 
 internal const val PIVOT_BAR_CLASS = "Lcom/google/android/libraries/youtube/rendering/ui/pivotbar/PivotBar;"
@@ -78,7 +80,7 @@ internal val navigationBarRelayoutMethods = findMethodListDirect {
             name = reference.name,
             returnType = "V",
             parameters = emptyList()
-        ).match().method.also { method ->
+        )().also { method ->
             check(method.instructions.any {
                 it.opcode == Opcode.IGET.opCode &&
                         it.fieldRef?.descriptor == paddingField.descriptor
@@ -101,6 +103,10 @@ internal object CreatePivotBarFingerprint : Fingerprint(
     ),
 )
 
+/**
+ * The feed page sets with an enum of its response if the navigation bar hides while scrolling.
+ * The last match is the result of the enum conversion, and the navigation bar hides only if it is 2.
+ */
 internal object AutoHideNavigationBarOnFeedScrollingFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
     returnType = "V",
@@ -110,85 +116,104 @@ internal object AutoHideNavigationBarOnFeedScrollingFingerprint : Fingerprint(
         methodCall(
             smali = "Landroid/view/ViewConfiguration;->getScaledTouchSlop()I",
             location = MatchAfterWithin(5)
-        )
-    )
-)
-
-internal object AutoHideNavigationBarOnDismissMiniplayerFingerprint : Fingerprint(
-    accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.FINAL),
-    returnType = "V",
-    parameters = listOf("F"),
-    filters = listOf(
-        literal(2),
-        methodCall(
-            smali = "Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;",
-            location = MatchAfterWithin(5)
         ),
-        methodCall(
-            smali = "Ljava/util/Set;->iterator()Ljava/util/Iterator;",
-            location = MatchAfterWithin(5)
-        ),
-        methodCall(
-            smali = "Ljava/util/Iterator;->hasNext()Z",
-            location = MatchAfterWithin(5)
-        ),
-        methodCall(
-            smali = "Ljava/util/Iterator;->next()Ljava/lang/Object;",
-            location = MatchAfterWithin(5)
-        )
-    )
-)
-
-/**
- * The bottom-margin update for the page, run whenever the keyboard or the window insets change.
- *
- * YouTube 21.47 added the edge-to-edge boolean to the signature — `(Rect)` became `(Rect, Z)` — so
- * matching on a single parameter stopped resolving on that build, and every fingerprint derived
- * from this one went with it (the navigation bar and, through it, the Shorts components).
- *
- * The keyboard-height helper is now read *after* the `Rect.bottom` read rather than before it, so it
- * is matched as its own filter instead of being searched for between two earlier matches.
- */
-internal object PageBottomMarginFingerprint : Fingerprint(
-    returnType = "V",
-    parameters = listOf("Landroid/graphics/Rect;", "Z"),
-    filters = listOf(
-        methodCall(smali = "Landroid/view/View;->findFocus()Landroid/view/View;"),
-        methodCall(
-            smali = "Landroid/view/View;->onCheckIsTextEditor()Z",
-            location = MatchAfterWithin(5)
-        ),
-        fieldAccess(
-            opcode = Opcode.IGET,
-            definingClass = "Landroid/graphics/Rect;",
-            name = "bottom"
-        ),
-        // Keyboard height, read through a helper that takes the view.
+        fieldAccess(opcode = Opcode.IGET, type = "I"),
         methodCall(
             opcode = Opcode.INVOKE_STATIC,
-            parameters = listOf("Landroid/view/View;"),
+            parameters = listOf("I"),
             returnType = "I",
-            location = MatchAfterWithin(10)
+            location = MatchAfterImmediately()
         ),
         opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately())
     )
 )
 
-@RequireAppVersion(minVersion = "20.26.000")
-@StrictQuery
-internal object FeedListPaddingFingerprint : Fingerprint(
+/**
+ * Called by any list when it scrolls, before its scroll listeners are called.
+ */
+internal object ListScrolledFingerprint : Fingerprint(
+    definingClass = "Landroid/support/v7/widget/RecyclerView;",
     returnType = "V",
-    parameters = listOf(),
+    parameters = listOf("I", "I"),
     filters = listOf(
+        methodCall(smali = "Landroid/support/v7/widget/RecyclerView;->onScrollChanged(IIII)V")
+    )
+)
+
+/**
+ * Scroll listener of the AI search results, which hides the navigation bar through the bottom bar controller,
+ * and through the newer controller if the feature flag is on, whatever the page sets.
+ */
+@RequireAppVersion(minVersion = "21.42.000")
+internal object SearchResultsAutoHideNavigationBarFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf("Landroid/support/v7/widget/RecyclerView;", "I", "I"),
+    filters = listOf(
+        methodCall(smali = "Ljava/lang/Math;->abs(I)I"),
+        // Bottom bar controller, which is not called if null.
+        opcode(Opcode.CHECK_CAST),
+        opcode(Opcode.IF_EQZ, location = MatchAfterImmediately()),
         methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "setClipToPadding"
-        ),
-        methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "setPadding",
+            opcode = Opcode.INVOKE_INTERFACE,
+            parameters = listOf("Z", "Z"),
+            returnType = "V",
             location = MatchAfterImmediately()
-        )
+        ),
+        // Newer bottom bar controller.
+        literal(45649805L),
+        methodCall(returnType = "Z", location = MatchAfterImmediately()),
+        opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately()),
+        methodCall(opcode = Opcode.INVOKE_VIRTUAL, parameters = listOf("Z", "Z"), returnType = "V"),
+        // Header that follows the scroll.
+        fieldAccess(opcode = Opcode.SGET_OBJECT, type = "Landroid/util/Property;")
+    )
+)
+
+/**
+ * Enum of the views at the bottom of the screen, such as the navigation bar and the miniplayer.
+ * The app keeps the height of each of them, and places the other views above these heights.
+ */
+internal object BottomUiEnumFingerprint : Fingerprint(
+    name = "<clinit>",
+    filters = listOf(
+        string("PIVOT_BAR"),
+        string("BOTTOM_UI"),
+        string("MINI_PLAYER")
+    )
+)
+
+/**
+ * Sets the height of one of the views at the bottom of the screen.
+ */
+@RequireAppVersion(minVersion = "20.31.000")
+internal object SetBottomUiHeightFingerprint : Fingerprint(
+    returnType = "V",
+    parameters = { listOf(BottomUiEnumFingerprint().declaredClass!!.descriptor, "I") },
+    filters = listOf(
+        methodCall(smali = "Ljava/util/EnumMap;->put(Ljava/lang/Enum;Ljava/lang/Object;)Ljava/lang/Object;")
+    )
+)
+
+/**
+ * Moves the navigation bar out of the screen while the miniplayer is dragged to be dismissed.
+ * Other listeners of the same drag cancel autoplay, so only the navigation bar listener is hooked.
+ * Before 21.23 the method of the navigation bar for this drag is empty.
+ */
+@RequireAppVersion(minVersion = "21.23.000")
+internal object AutoHideNavigationBarOnDismissMiniplayerFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf("F"),
+    filters = listOf(
+        opcode(Opcode.IGET),
+        opcode(Opcode.IGET, location = MatchAfterImmediately()),
+        opcode(Opcode.ADD_INT_2ADDR, location = MatchAfterImmediately()),
+        opcode(Opcode.INT_TO_FLOAT, location = MatchAfterImmediately()),
+        opcode(Opcode.MUL_FLOAT_2ADDR, location = MatchAfterImmediately()),
+        opcode(Opcode.IPUT, location = MatchAfterImmediately()),
+        opcode(Opcode.INVOKE_VIRTUAL, location = MatchAfterImmediately()),
+        opcode(Opcode.RETURN_VOID, location = MatchAfterImmediately())
     )
 )
 
@@ -208,37 +233,6 @@ internal object NavigationBarBlurDrawFingerprint : Fingerprint(
     )
 )
 
-/**
- * Sets the bottom padding of the list of a browse page laid out behind the navigation bar,
- * to the navigation bar height plus the bottom window inset, once the window insets are known.
- */
-@StrictQuery
-internal object BrowseListBottomPaddingFingerprint : Fingerprint(
-    returnType = "V",
-    parameters = listOf("Ljava/lang/Object;"),
-    filters = listOf(
-        methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "getPaddingRight"
-        ),
-        fieldAccess(
-            opcode = Opcode.IGET,
-            definingClass = "Landroid/graphics/Rect;",
-            name = "bottom",
-            location = MatchAfterWithin(6)
-        ),
-        methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "setPadding",
-            location = MatchAfterWithin(3)
-        )
-    )
-)
-
-internal val browseListSetPaddingMethod = findMethodDirect {
-    BrowseListBottomPaddingFingerprint.instructionMatches.last().instruction.methodRef!!
-}
-
 internal val shortsBottomRoomConstructor = findMethodDirect {
     val match = ShortsBottomBarContainerFingerprint.match()
     match.method.instructions.drop(match.instructionMatches[2].index + 1).first {
@@ -249,21 +243,6 @@ internal val shortsBottomRoomConstructor = findMethodDirect {
             view.descriptor == "Landroid/view/View;" && height.descriptor == "I"
         })
     }
-}
-
-internal val pageBottomMarginConstructor = findMethodDirect {
-    val match = PageBottomMarginFingerprint.match()
-    // The constructor is invoked once the keyboard height is known, so start from the keyboard
-    // helper rather than from the start of the method.
-    match.method.instructions.drop(match.instructionMatches[3].index).first {
-        it.methodRef?.name == "<init>" &&
-                it.methodRef?.paramTypes?.map { it.descriptor } == listOf("I", "I", "[B")
-    }.methodRef!!
-}
-
-internal val pageKeyboardInsetsMethod = findMethodDirect {
-    // Matched directly: the keyboard-height helper is the fourth filter of the owning fingerprint.
-    PageBottomMarginFingerprint.instructionMatches[3].instruction.methodRef!!
 }
 
 internal object PivotBarRendererFingerprint : Fingerprint(
@@ -290,7 +269,7 @@ internal val pivotBarItemRendererClass = findClassDirect {
 }
 
 internal val pivotBarItemDefaultInstance = findFieldDirect {
-    val type = PivotBarRendererFingerprint.match().method.paramTypes.single()
+    val type = PivotBarRendererFingerprint().paramTypes.single()
     type.fields.single {
         Modifier.isStatic(it.modifiers) && Modifier.isFinal(it.modifiers) && it.type.descriptor == type.descriptor
     }
@@ -298,34 +277,22 @@ internal val pivotBarItemDefaultInstance = findFieldDirect {
 
 @get:RequireAppVersion(minVersion = "21.35.000")
 internal val pivotBarItemMessageField = findFieldDirect {
-    PivotBarRendererFingerprint.match().method.declaredClass!!.fields.single {
+    PivotBarRendererFingerprint().declaredClass!!.fields.single {
         it.type!!.descriptor == "Lcom/google/protobuf/MessageLite;"
     }
 }
 
 @RequireAppVersion(minVersion = "21.35.000")
+@StrictQuery
 internal object PivotBarRendererListFingerprint : Fingerprint(
     parameters = listOf("L"),
     returnType = "V",
     filters = listOf(
         fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this", type = "L"),
-        methodCall(
-            opcode = Opcode.INVOKE_STATIC,
-            parameters = listOf("L"),
-            returnType = "L",
-            location = MatchAfterImmediately()
-        ),
-        fieldAccess(
-            opcode = Opcode.IPUT_OBJECT,
-            definingClass = "this",
-            type = "L",
-            location = MatchAfterWithin(2)
-        ),
-        // NexAlloy: YouTube 21.47 removed feature flag 45633821L from this method;
-        // anchor on the element-wise MessageLite diff that follows the list update.
-        fieldAccess(opcode = Opcode.IGET_OBJECT, type = "Lcom/google/protobuf/MessageLite;"),
-        methodCall(smali = "Ljava/lang/Class;->isInstance(Ljava/lang/Object;)Z"),
-        methodCall(smali = "Ljava/lang/Class;->cast(Ljava/lang/Object;)Ljava/lang/Object;")
+        methodCall(opcode = Opcode.INVOKE_STATIC, parameters = listOf("L"), returnType = "L"),
+        fieldAccess(opcode = Opcode.IPUT_OBJECT, definingClass = "this", type = "L"),
+        // The new list is compared to the previous list.
+        methodCall(smali = "Ljava/lang/Class;->isInstance(Ljava/lang/Object;)Z")
     )
 )
 
@@ -337,14 +304,12 @@ internal val pivotBarRendererListMethod = findMethodDirect {
     }
 }
 
-@get:RequireAppVersion(minVersion = "21.35.000")
-internal val pivotBarRendererListBuilderMethod = findMethodDirect {
-    Fingerprint(
-        accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
-        returnType = PivotBarRendererListFingerprint.instructionMatches[2].instruction.fieldRef!!.type!!.descriptor,
-        parameters = listOf("Ljava/util/Collection;")
-    ).match().method
-}
+@RequireAppVersion(minVersion = "21.35.000")
+internal object PivotBarRendererListBuilderFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = { PivotBarRendererListFingerprint.instructionMatches[2].instruction.fieldRef!!.type!!.descriptor },
+    parameters = listOf("Ljava/util/Collection;")
+)
 
 /**
  * Tabs of the browse response (singleColumnBrowseResultsRenderer).
@@ -384,13 +349,42 @@ internal object PivotBarItemProtoFactoryFingerprint : Fingerprint(
     filters = listOf(literal(117501096L))
 )
 
-@get:RequireAppVersion(minVersion = "21.35.000")
-internal val pivotBarIconTypeLookupMethod = findMethodDirect {
-    val iconType = PivotBarItemProtoFactoryFingerprint.match().method.paramTypes[2].descriptor
+@RequireAppVersion(minVersion = "21.35.000")
+internal object PivotBarIconTypeLookupFingerprint : Fingerprint(
+    definingClass = { PivotBarItemProtoFactoryFingerprint().paramTypes[2].descriptor },
+    isStatic = true,
+    returnType = { PivotBarItemProtoFactoryFingerprint().paramTypes[2].descriptor },
+    parameters = { listOf("I") }
+)
+
+internal val toolbarButtonConstructor = findMethodDirect {
+    val toolbar = ToolBarButtonFingerprint.match()
+    val instructions = toolbar.method.instructions
+    val actionIndex = instructions.indexOfFirst { it.methodRef?.name == "setShowAsAction" }
+    val rendererType = instructions.drop(actionIndex).first {
+        it.opcodeEnum == Opcode.IGET_OBJECT
+    }.fieldRef!!.type!!
+    toolbar.method.declaredClass!!.methods.single { method ->
+        method.name == "<init>" && method.paramTypes.withIndex().any { (index, type) ->
+            type == rendererType && method.paramTypes.getOrNull(index + 1)?.descriptor == "Ljava/util/List;"
+        }
+    }
+}
+
+@get:RequireAppVersion(minVersion = "20.31.000")
+internal val feedScrollBehaviorMethod = findMethodDirect {
+    AutoHideNavigationBarOnFeedScrollingFingerprint.instructionMatches[3].instruction.methodRef!!
+}
+@get:RequireAppVersion(minVersion = "21.42.000")
+internal val searchScrollHideControllerMethods = findMethodListDirect {
+    val reference = SearchResultsAutoHideNavigationBarFingerprint.instructionMatches[3].instruction.methodRef!!
     Fingerprint(
-        definingClass = iconType,
-        isStatic = true,
-        returnType = iconType,
-        parameters = listOf("I")
-    ).match().method
+        interfaces = listOf(reference.declaredClass!!.descriptor), name = reference.name,
+        returnType = "V", parameters = listOf("Z", "Z")
+    ).matchAll().map { it.method }.filterNot { Modifier.isAbstract(it.modifiers) }
+        .also { check(it.isNotEmpty()) }
+}
+@get:RequireAppVersion(minVersion = "21.42.000")
+internal val searchScrollNewControllerMethod = findMethodDirect {
+    SearchResultsAutoHideNavigationBarFingerprint.instructionMatches[7].instruction.methodRef!!
 }
