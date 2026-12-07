@@ -1,0 +1,330 @@
+package io.github.nexalloy.mrxsin.gmail.community
+
+import io.github.nexalloy.morphe.ResourceType
+import io.github.nexalloy.morphe.findClassDirect
+import io.github.nexalloy.morphe.findFieldDirect
+import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.morphe.findMethodListDirect
+import io.github.nexalloy.morphe.getResourceId
+import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.query.enums.StringMatchType
+import org.luckypray.dexkit.result.ClassData
+import java.lang.reflect.Modifier
+
+internal const val GMAIL_ELIGIBILITY_FIELDS =
+    "userTypeForFeedback;aiInboxLifecycleState;aiSearchOverviewLifecycleState;adHocSchedulingV2Eligibility;" +
+        "addToCalendarEligibility;aiInboxEligibility;aiSearchOverviewEligibility;contextualSmartReplyEligibility;" +
+        "helpMeWriteEligibility;proofreadEligibility;schedulingIntentDetectionEligibility;sidekickEligibility;" +
+        "summarizationEligibility;voiceHmwEligibility;voiceLiveEligibility"
+
+internal val GMAIL_ELIGIBILITY_FIELD_NAMES = GMAIL_ELIGIBILITY_FIELDS.split(';')
+
+internal val GMAIL_AI_FEATURE_INDICES: IntArray = listOf(
+    "aiInboxEligibility",
+    "aiSearchOverviewEligibility",
+    "contextualSmartReplyEligibility",
+    "helpMeWriteEligibility",
+    "proofreadEligibility",
+    "sidekickEligibility",
+    "summarizationEligibility",
+    "voiceHmwEligibility",
+    "voiceLiveEligibility",
+).map { name ->
+    GMAIL_ELIGIBILITY_FIELD_NAMES.indexOf(name).also { check(it >= 0) { "Missing $name" } }
+}.toIntArray()
+
+private const val SIDEKICK_CHECKER_LOG =
+    "com/google/android/apps/gmail/features/sidekick/impl/SidekickEligibilityCheckerImpl"
+private const val SEARCH_ENTRY_POINTS_STR =
+    "Action view for open_search_sidekick_entry_point should not be null"
+private const val CONVERSATION_FRAGMENT_LOG =
+    "com/android/mail/ui/AbstractConversationViewFragment"
+private const val ACTION_BAR_CONTROLLER_LOG =
+    "com/android/mail/ui/ActionBarController"
+private const val MEET_GEMINI_BUTTON_STR = "sidekick_entry_button_clicked"
+private const val ACCOUNT_CLASS =
+    "com.google.android.apps.gmail.libraries.accounts.android.GmailAndroidAccount"
+private const val LISTENABLE_FUTURE_CLASS =
+    "com.google.common.util.concurrent.ListenableFuture"
+private const val DISMISSIBLE_STORAGE_BANNER_CLASS =
+    "com.google.android.apps.gmail.libraries.storagealerts.impl.StorageAlertsDismissibleBannerImpl"
+private const val GEMNOVA_UPSELL_LOG =
+    "com/google/android/apps/gmail/featurelibraries/gemnovaupsell/impl/GemnovaUpsellImpl"
+private const val WORKSPACE_OFFERS_STR = "Failed to get recommendation manager"
+private const val SETTINGS_CLASS = "com.android.mail.providers.Settings"
+private const val CONVERSATION_WEB_VIEW_CLIENT_LOG =
+    "com/android/mail/browse/cv/AbstractConversationWebViewClient"
+
+private const val OP_IGET_OBJECT = 0x54
+private const val OP_IGET_BOOLEAN = 0x55
+private const val OP_IPUT = 0x59
+private const val OP_INVOKE_VIRTUAL = 0x6e
+private const val OP_INVOKE_DIRECT = 0x70
+private const val OP_INVOKE_STATIC = 0x71
+
+private fun DexKitBridge.singleClassLogging(tag: String): ClassData =
+    findMethod {
+        matcher {
+            name = "<clinit>"
+            usingEqStrings(tag)
+        }
+    }.mapNotNull { it.declaredClass }.distinctBy { it.name }.single()
+
+// region Hide AI
+
+internal val gmailGenAiEligibilityCtorFingerprint = findMethodDirect {
+    val infoClass = findMethod {
+        matcher { usingEqStrings(GMAIL_ELIGIBILITY_FIELDS) }
+    }.single().declaredClass!!
+    infoClass.methods.single { it.name == "<init>" && it.paramCount == GMAIL_ELIGIBILITY_FIELD_NAMES.size }
+}
+
+internal val gmailGenAiIneligibleFieldFingerprint = findFieldDirect {
+    val ctor = gmailGenAiEligibilityCtorFingerprint()
+    val eligibilityType = ctor.paramTypeNames[GMAIL_ELIGIBILITY_FIELD_NAMES.indexOf("helpMeWriteEligibility")]
+    val eligibilityClass = getClassData(eligibilityType)
+        ?: error("GenAI eligibility class $eligibilityType not found")
+    eligibilityClass.fields.single { Modifier.isStatic(it.modifiers) && it.typeName == eligibilityType }
+}
+
+internal val gmailSidekickFutureFingerprint = findMethodDirect {
+    val checker = singleClassLogging(SIDEKICK_CHECKER_LOG)
+    checker.methods.single {
+        Modifier.isPrivate(it.modifiers) &&
+            it.returnTypeName == LISTENABLE_FUTURE_CLASS &&
+            it.paramTypeNames == listOf(ACCOUNT_CLASS)
+    }
+}
+
+internal val gmailSidekickIsGoogleAccountFingerprint = findMethodDirect {
+    val futureMethod = gmailSidekickFutureFingerprint()
+    futureMethod.instructions.firstNotNullOfOrNull { insn ->
+        if (insn.opcode != OP_INVOKE_STATIC) return@firstNotNullOfOrNull null
+        insn.methodRef?.takeIf { ref ->
+            ref.returnTypeName == "boolean" &&
+                ref.paramTypeNames == listOf(ACCOUNT_CLASS, "boolean")
+        }
+    } ?: error("Sidekick isGoogleAccount call not found")
+}
+
+internal val gmailSearchBarGeminiTestFingerprint = findMethodDirect {
+    val entryMethods = findMethod {
+        matcher { usingEqStrings(SEARCH_ENTRY_POINTS_STR) }
+    }
+    check(entryMethods.isNotEmpty()) { "Search bar entry points not found" }
+
+    val stateClassNames = entryMethods.flatMap { m ->
+        m.instructions.mapNotNull { insn ->
+            if (insn.opcode == OP_IGET_BOOLEAN) insn.fieldRef?.declaredClassName else null
+        }
+    }.distinct().filter { className ->
+        getClassData(className)?.methods?.any { m ->
+            m.name == "<init>" && m.paramTypeNames == listOf("boolean", "boolean", "boolean", "boolean")
+        } == true
+    }
+    val stateClassName = stateClassNames.single()
+    val stateCtor = getClassData(stateClassName)!!.methods.single {
+        it.name == "<init>" && it.paramTypeNames == listOf("boolean", "boolean", "boolean", "boolean")
+    }
+
+    val callers = findMethod {
+        matcher { addInvoke(stateCtor.descriptor) }
+    }
+    callers.flatMap { caller ->
+        caller.instructions.mapNotNull { insn ->
+            if (insn.opcode != OP_INVOKE_VIRTUAL) return@mapNotNull null
+            insn.methodRef?.takeIf { ref ->
+                ref.returnTypeName == "boolean" &&
+                    ref.paramCount == 2 &&
+                    ref.paramTypeNames[1] == "boolean"
+            }
+        }
+    }.distinctBy { it.descriptor }.single()
+}
+
+internal val gmailConversationToolbarGeminiTestFingerprint = findMethodDirect {
+    val fragment = singleClassLogging(CONVERSATION_FRAGMENT_LOG)
+    fragment.methods.single {
+        !Modifier.isStatic(it.modifiers) &&
+            it.returnTypeName == "boolean" &&
+            it.paramTypeNames == listOf("boolean")
+    }
+}
+
+internal val gmailActionBarGeminiShowFingerprint = findMethodDirect {
+    val controller = singleClassLogging(ACTION_BAR_CONTROLLER_LOG)
+    controller.methods.single { m ->
+        m.returnTypeName == "void" &&
+            m.paramTypeNames == listOf("boolean") &&
+            m.invokes.any { it.declaredClassName == "android.view.MenuItem" && it.name == "setVisible" } &&
+            m.invokes.any { it.declaredClassName == "android.view.MenuItem" && it.name == "setEnabled" }
+    }
+}
+
+internal val gmailMeetGeminiBindFingerprint = findMethodDirect {
+    val meetClass = findMethod {
+        matcher { usingEqStrings(MEET_GEMINI_BUTTON_STR) }
+    }.single().declaredClass!!
+    meetClass.methods.single {
+        it.returnTypeName == "void" && it.paramTypeNames == listOf("boolean", "boolean")
+    }
+}
+
+// endregion
+
+// region Hide upsells
+
+internal val gmailDismissibleStorageBannerBindFingerprint = findMethodDirect {
+    val bannerClass = getClassData(DISMISSIBLE_STORAGE_BANNER_CLASS)
+        ?: error("$DISMISSIBLE_STORAGE_BANNER_CLASS not found")
+    bannerClass.methods.single {
+        !Modifier.isStatic(it.modifiers) &&
+            it.name != "<init>" &&
+            it.returnTypeName == "void" &&
+            it.paramCount == 2
+    }
+}
+
+internal val gmailDismissibleStorageBannerFieldFingerprint = findFieldDirect {
+    val bind = gmailDismissibleStorageBannerBindFingerprint()
+    val stateClass = bind.paramTypeNames[0]
+    bind.instructions.firstNotNullOfOrNull { insn ->
+        if (insn.opcode != OP_IGET_OBJECT) return@firstNotNullOfOrNull null
+        insn.fieldRef?.takeIf { it.declaredClassName == stateClass }
+    } ?: error("Storage banner state field read not found")
+}
+
+internal val gmailAccountMenuStorageCardFingerprint = findMethodDirect {
+    val titleResId = getResourceId(ResourceType.STRING, "og_bento_storage_card_title")
+    findMethod {
+        matcher {
+            paramCount = 0
+            addUsingNumber(titleResId)
+        }
+    }.single { m ->
+        m.returnTypeName != "void" &&
+            m.returnTypeName !in PRIMITIVE_TYPES
+    }
+}
+
+private val PRIMITIVE_TYPES = setOf(
+    "boolean", "byte", "char", "short", "int", "long", "float", "double",
+)
+
+internal val gmailGemnovaUpsellBannerFingerprint = findMethodDirect {
+    val upsell = singleClassLogging(GEMNOVA_UPSELL_LOG)
+    upsell.methods.single {
+        it.returnTypeName == "void" &&
+            it.paramTypeNames == listOf("android.view.ViewStub", ACCOUNT_CLASS)
+    }
+}
+
+internal val gmailGemnovaUpsellCardFingerprint = findMethodDirect {
+    val upsell = singleClassLogging(GEMNOVA_UPSELL_LOG)
+    upsell.methods.single {
+        it.returnTypeName == "void" &&
+            it.paramCount == 5 &&
+            it.paramTypeNames[0] == ACCOUNT_CLASS
+    }
+}
+
+internal val gmailWorkspaceOffersBuilderFingerprint = findMethodDirect {
+    findMethod {
+        matcher { usingEqStrings(WORKSPACE_OFFERS_STR) }
+    }.single {
+        it.paramCount == 2 && it.paramTypeNames[0] == "android.accounts.Account"
+    }
+}
+
+internal val gmailWorkspaceOffersWrapperClassFingerprint = findClassDirect {
+    val offers = gmailWorkspaceOffersBuilderFingerprint()
+    val code = offers.instructions
+    val failureIdx = code.indexOfFirst { it.string == WORKSPACE_OFFERS_STR }
+    check(failureIdx >= 0) { "Workspace offers failure log missing" }
+    val ctorRef = code.drop(failureIdx).firstNotNullOfOrNull { insn ->
+        if (insn.opcode != OP_INVOKE_DIRECT) return@firstNotNullOfOrNull null
+        insn.methodRef?.takeIf {
+            it.name == "<init>" && it.paramTypeNames == listOf("java.util.List")
+        }
+    } ?: error("Workspace offers empty-list wrapper constructor not found")
+    ctorRef.declaredClass!!
+}
+
+// endregion
+
+// region Turn off Smart Compose
+
+internal val gmailSmartComposeEnabledFingerprint = findMethodDirect {
+    findMethod {
+        matcher {
+            usingEqStrings("sc_enabled")
+            returnType = "boolean"
+            paramCount = 0
+            addInvoke {
+                declaredClass = "android.content.SharedPreferences"
+                name = "getBoolean"
+            }
+        }
+    }.single()
+}
+
+internal val gmailSmartReplyEnabledFingerprint = findMethodDirect {
+    findMethod {
+        matcher {
+            usingEqStrings("sr-enabled")
+            returnType = "boolean"
+            paramCount = 0
+            addInvoke {
+                declaredClass = "android.content.SharedPreferences"
+                name = "getBoolean"
+            }
+        }
+    }.single()
+}
+
+// endregion
+
+// region Block remote images
+
+internal val gmailSettingsShowImagesFieldFingerprint = findFieldDirect {
+    val cursorCtor = findMethod {
+        matcher {
+            declaredClass = SETTINGS_CLASS
+            name = "<init>"
+            paramTypes("android.database.Cursor")
+        }
+    }.single()
+    val code = cursorCtor.instructions
+    val at = code.indexOfFirst { it.string == "show_images" }
+    check(at >= 0) { "Settings(Cursor) does not read show_images" }
+    code.drop(at).firstNotNullOfOrNull { insn ->
+        if (insn.opcode != OP_IPUT) return@firstNotNullOfOrNull null
+        insn.fieldRef?.takeIf { it.declaredClassName == SETTINGS_CLASS && it.typeName == "int" }
+    } ?: error("Settings show_images int field not found")
+}
+
+internal val gmailSettingsShowImagesCtorsFingerprint = findMethodListDirect {
+    val fieldName = gmailSettingsShowImagesFieldFingerprint().name
+    val settingsClass = getClassData(SETTINGS_CLASS) ?: error("$SETTINGS_CLASS not found")
+    settingsClass.methods.filter { m ->
+        m.name == "<init>" && m.instructions.any { insn ->
+            insn.opcode == OP_IPUT &&
+                insn.fieldRef?.declaredClassName == SETTINGS_CLASS &&
+                insn.fieldRef?.name == fieldName
+        }
+    }
+}
+
+// endregion
+
+// region Strip link trackers
+
+internal val gmailConversationWebViewOverrideFingerprint = findMethodDirect {
+    val client = singleClassLogging(CONVERSATION_WEB_VIEW_CLIENT_LOG)
+    client.methods.single {
+        it.name == "shouldOverrideUrlLoading" &&
+            it.paramTypeNames == listOf("android.webkit.WebView", "java.lang.String")
+    }
+}
+
+// endregion

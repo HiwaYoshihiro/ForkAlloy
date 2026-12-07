@@ -1,5 +1,21 @@
 package io.github.nexalloy
 
+import io.github.nexalloy.community.amazon.AMAZON_PACKAGE_NAME
+import io.github.nexalloy.community.amazon.AmazonPatches
+import io.github.nexalloy.community.canva.CANVA_PACKAGE_NAME
+import io.github.nexalloy.community.canva.CanvaPatches
+import io.github.nexalloy.community.chatgpt.CHATGPT_PACKAGE_NAME
+import io.github.nexalloy.community.chatgpt.ChatGptPatches
+import io.github.nexalloy.community.netflix.NETFLIX_PACKAGE_NAME
+import io.github.nexalloy.community.netflix.NetflixPatches
+import io.github.nexalloy.community.pinterest.PINTEREST_PACKAGE_NAME
+import io.github.nexalloy.community.pinterest.PinterestPatches
+import io.github.nexalloy.community.shazam.SHAZAM_PACKAGE_NAME
+import io.github.nexalloy.community.shazam.ShazamPatches
+import io.github.nexalloy.community.speedtest.SPEEDTEST_PACKAGE_NAME
+import io.github.nexalloy.community.speedtest.SpeedtestPatches
+import io.github.nexalloy.community.spotify.SPOTIFY_PACKAGE_NAME
+import io.github.nexalloy.community.spotify.SpotifyPatches
 import io.github.nexalloy.hoodles.morphe.alltrails.AllTrailsPatches
 import io.github.nexalloy.hoodles.morphe.protonvpn.ProtonVpnPatches
 import io.github.nexalloy.morphe.google.GoogleDiscoverPatches
@@ -62,6 +78,14 @@ val appPatchConfigurations: List<AppPatchInfo> = listOf(
     AppPatchInfo("Gmail", GMAIL_PACKAGE_NAME, { GmailPatches }),
     AppPatchInfo("TikTok", TIKTOK_PACKAGE_NAME, { TikTokPatches }, DexSource.APK_WITH_SPLITS),
     AppPatchInfo("TikTok (Asia)", TIKTOK_ASIA_PACKAGE_NAME, { TikTokPatches }, DexSource.APK_WITH_SPLITS),
+    AppPatchInfo("Spotify", SPOTIFY_PACKAGE_NAME, { SpotifyPatches }),
+    AppPatchInfo("ChatGPT", CHATGPT_PACKAGE_NAME, { ChatGptPatches }),
+    AppPatchInfo("Netflix", NETFLIX_PACKAGE_NAME, { NetflixPatches }),
+    AppPatchInfo("Amazon Shopping", AMAZON_PACKAGE_NAME, { AmazonPatches }),
+    AppPatchInfo("Pinterest", PINTEREST_PACKAGE_NAME, { PinterestPatches }),
+    AppPatchInfo("Canva", CANVA_PACKAGE_NAME, { CanvaPatches }),
+    AppPatchInfo("Speedtest", SPEEDTEST_PACKAGE_NAME, { SpeedtestPatches }),
+    AppPatchInfo("Shazam", SHAZAM_PACKAGE_NAME, { ShazamPatches }),
 )
 
 val appPatchByPackage: Map<String, AppPatchInfo> = appPatchConfigurations.associateBy { it.packageName }

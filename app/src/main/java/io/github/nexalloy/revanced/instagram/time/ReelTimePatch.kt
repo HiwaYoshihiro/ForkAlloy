@@ -1,33 +1,115 @@
 package io.github.nexalloy.revanced.instagram.time
 
+import android.graphics.Color
+import android.view.View
+import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.MediaDownloadCore
+import io.github.nexalloy.revanced.instagram.download.MediaResolver
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
 
-/**
- * Not available on this Instagram build, and the patch says so instead of pretending.
- *
- * Two designs have now been tried against 457 and both were measured, not guessed:
- *
- * 1. The old one appended a component to the caption column. The Compose source-information
- *    strings it anchored on (`_ClipsTitleAndSubtitleComponent_render`,
- *    `_CyclicSubtitleWithIconComponent_render`) do not exist in this build.
- * 2. This one swapped the caption's text provider on the component builder that still takes the
- *    `Media` (`X.0Akr.A0R`). The patch applied, the provider lookup was correct - and the hook
- *    never fired once while scrolling Reels, which says that builder is not the path Compose
- *    draws the caption through any more.
- *
- * What is left is the Compose tree itself, and every string that used to identify it is gone. That
- * needs a different kind of hook (finding the live text node at draw time) rather than another
- * anchor, so it stays off until there is one. The feed and story versions of this patch work.
- */
+private const val VIEWER_CONFIG = "com.instagram.clips.intf.ClipsViewerConfig"
+private const val USER_SESSION = "com.instagram.common.session.UserSession"
+
 val ShowReelTime = patch(
     name = "Show a reel's exact time",
-    description = "Adds the date and time a reel was posted under the author's name. " +
-        "Not available on this Instagram build - use \"Show a post's exact time\" for the feed.",
+    description = "Adds the date and time a reel was posted under the author's name, like Oct 2, 3:45 PM.",
 ) {
     dependsOn(MediaDownloadCore)
-    error(
-        "Reel captions are drawn by Compose in this build and the component the patch used to " +
-            "extend is no longer on that path. Use \"Show a post's exact time\" for the feed."
-    )
+    val render = ::reelTitleRenderFingerprint.method
+    val title = render.declaringClass
+    val textClass = ::reelSubtitleTextClassFingerprint.clazz
+    val takenAt = ::mediaTakenAtGetterFingerprint.method.apply { isAccessible = true }
+    val ctor = textClass.declaredConstructors.single().apply { isAccessible = true }
+    val takes = ctor.parameterTypes
+    check(
+        takes.size == 9 &&
+            takes[0] == View.OnClickListener::class.java &&
+            takes[1].name == VIEWER_CONFIG &&
+            takes[2].name == USER_SESSION &&
+            takes[4] == CharSequence::class.java &&
+            takes[7] == Int::class.javaPrimitiveType,
+    ) {
+        "reel subtitle text changed shape: ${takes.map { it.name }}"
+    }
+    val colorsCtor = takes[3].declaredConstructors.firstOrNull { c ->
+        c.parameterTypes.size == 2 &&
+            c.parameterTypes[0].name == USER_SESSION &&
+            c.parameterTypes[1] == Int::class.javaPrimitiveType
+    }?.apply { isAccessible = true } ?: error("no reel subtitle colors constructor")
+    val config = title.only(takes[1])
+    val session = title.only(takes[2])
+    val ctx = appContext
+    val noClick = View.OnClickListener { }
+    val colorId = ctx.resources.getIdentifier("bds_black", "color", ctx.packageName)
+    val color = runCatching { ctx.getColor(colorId) }.getOrDefault(Color.BLACK)
+
+    render.hookMethod {
+        after { param ->
+            runCatching {
+                val parts = param.result?.let(::partsOf) ?: return@runCatching
+                val media = reelMedia(param.thisObject, setOf(takes[1], takes[2])) ?: return@runCatching
+                val seconds = takenAt.invoke(media) as? Long ?: return@runCatching
+                if (seconds <= 0) return@runCatching
+                val s = session.get(param.thisObject)
+                val line = ctor.newInstance(
+                    noClick,
+                    config.get(param.thisObject),
+                    s,
+                    colorsCtor.newInstance(s, color),
+                    TimeFormat.exact(ctx, seconds * 1000),
+                    null,
+                    null,
+                    0,
+                    false,
+                )
+                parts.add(line)
+            }
+        }
+    }
+}
+
+@Volatile
+private var mediaPath: List<Field>? = null
+
+private fun reelMedia(title: Any, skip: Set<Class<*>>): Any? {
+    mediaPath?.let { path -> return path.fold(title as Any?) { obj, f -> obj?.let { f.get(it) } } }
+    val mediaType = MediaResolver.mediaType ?: return null
+    fun fields(c: Class<*>) = c.declaredFields
+        .filter { !Modifier.isStatic(it.modifiers) && !it.type.isPrimitive && it.type !in skip }
+        .onEach { it.isAccessible = true }
+    for (a in fields(title.javaClass)) {
+        val reel = runCatching { a.get(title) }.getOrNull() ?: continue
+        if (!reel.javaClass.name.startsWith("X.")) continue
+        for (b in fields(reel.javaClass)) {
+            val item = runCatching { b.get(reel) }.getOrNull() ?: continue
+            val medias = fields(item.javaClass).filter { it.type == mediaType }
+            if (medias.size != 1) continue
+            val media = runCatching { medias[0].get(item) }.getOrNull() ?: continue
+            mediaPath = listOf(a, b, medias[0])
+            return media
+        }
+    }
+    return null
+}
+
+private fun Class<*>.only(type: Class<*>): Field =
+    declaredFields.single { it.type == type && !Modifier.isStatic(it.modifiers) }.apply { isAccessible = true }
+
+@Suppress("UNCHECKED_CAST")
+private fun partsOf(column: Any): MutableList<Any?>? {
+    var c: Class<*>? = column.javaClass
+    while (c != null && c != Any::class.java) {
+        val lists = c.declaredFields.filter { !Modifier.isStatic(it.modifiers) && it.type == List::class.java }
+        if (lists.size == 1) {
+            val list = runCatching {
+                lists[0].isAccessible = true
+                lists[0].get(column)
+            }.getOrNull()
+            return list as? java.util.ArrayList<Any?>
+        }
+        c = c.superclass
+    }
+    return null
 }

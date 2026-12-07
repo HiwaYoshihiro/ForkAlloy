@@ -26,6 +26,14 @@
         <package android:name="com.google.android.gm" />
         <package android:name="com.zhiliaoapp.musically" />
         <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.netflix.mediaclient" />
+        <package android:name="com.amazon.mShop.android.shopping" />
+        <package android:name="com.pinterest" />
+        <package android:name="com.canva.editor" />
+        <package android:name="org.zwanoo.android.speedtest" />
+        <package android:name="com.shazam.android" />
     </queries>
 
     <application

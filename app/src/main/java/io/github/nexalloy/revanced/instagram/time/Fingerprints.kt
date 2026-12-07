@@ -100,14 +100,31 @@ private const val PURGE = "_"
 
 val reelTitleRenderFingerprint = findMethodDirect {
     findMethod {
-        matcher { usingStrings(listOf(PURGE + "ClipsTitleAndSubtitleComponent_render"), StringMatchType.Contains) }
-    }.single { !Modifier.isStatic(it.modifiers) }
+        matcher {
+            paramCount = 1
+            usingEqStrings("clips_author_info_title_component")
+        }
+    }.singleOrNull { !Modifier.isStatic(it.modifiers) }
+        ?: findMethod {
+            matcher { usingStrings(listOf(PURGE + "ClipsTitleAndSubtitleComponent_render"), StringMatchType.Contains) }
+        }.single { !Modifier.isStatic(it.modifiers) }
 }
 
 val reelSubtitleTextClassFingerprint = findClassDirect {
     findMethod {
-        matcher { usingStrings(listOf(PURGE + "CyclicSubtitleWithIconComponent_render"), StringMatchType.Contains) }
-    }.single().declaredClass!!
+        matcher { usingEqStrings("Cyclic subtitle type cannot include cyclic type") }
+    }.singleOrNull()?.instructions?.mapNotNull { it.methodRef }?.firstOrNull { m ->
+        m.name == "<init>" && m.paramCount == 9 &&
+            m.paramTypeNames[0] == "android.view.View\$OnClickListener" &&
+            m.paramTypeNames[1] == "com.instagram.clips.intf.ClipsViewerConfig" &&
+            m.paramTypeNames[2] == "com.instagram.common.session.UserSession" &&
+            m.paramTypeNames[4] == "java.lang.CharSequence" &&
+            m.paramTypeNames[7] == "int" &&
+            m.paramTypeNames[8] == "boolean"
+    }?.declaredClass
+        ?: findMethod {
+            matcher { usingStrings(listOf(PURGE + "CyclicSubtitleWithIconComponent_render"), StringMatchType.Contains) }
+        }.single().declaredClass!!
 }
 
 val mediaTakenAtGetterFingerprint = findMethodDirect {

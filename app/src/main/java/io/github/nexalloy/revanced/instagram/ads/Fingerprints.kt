@@ -23,9 +23,16 @@ val reelsPageCallbackFingerprint = findMethodDirect {
         matcher {
             returnType = "void"
             paramCount = 1
-            usingStrings(listOf("ClipsItemsNetworkCallback_onSuccess"), StringMatchType.Contains)
+            usingEqStrings("clips_delivery_network", "clips_delivery_item_count")
         }
-    }.single { !Modifier.isStatic(it.modifiers) }
+    }.singleOrNull { !Modifier.isStatic(it.modifiers) }
+        ?: findMethod {
+            matcher {
+                returnType = "void"
+                paramCount = 1
+                usingStrings(listOf("ClipsItemsNetworkCallback_onSuccess"), StringMatchType.Contains)
+            }
+        }.single { !Modifier.isStatic(it.modifiers) }
 }
 
 val reelsPageSourceMethodsFingerprint = findMethodListDirect {

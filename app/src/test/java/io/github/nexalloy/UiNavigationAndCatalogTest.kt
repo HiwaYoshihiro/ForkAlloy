@@ -16,6 +16,8 @@ import io.github.nexalloy.activity.computeWallpaperCropTranslation
 import io.github.nexalloy.activity.sortAndFilterCatalog
 import io.github.nexalloy.activity.timeGreetingForHour
 import io.github.nexalloy.activity.timeGreetingResForHour
+import io.github.nexalloy.community.netflix.NetflixRotationLock
+import io.github.nexalloy.community.spotify.SpotifyLinkSanitizer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -291,6 +293,56 @@ class UiNavigationAndCatalogTest {
         )
         assertEquals(750f, tx2, 0.01f)
         assertEquals(-250f, ty2, 0.01f)
+    }
+
+    @Test
+    fun `app registry manifest queries and xposed scope stay in sync`() {
+        val mainRoot = listOf(File("src/main"), File("app/src/main")).first { it.isDirectory }
+        val manifestDoc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File(mainRoot, "AndroidManifest.xml"))
+        val queryNodes = manifestDoc.getElementsByTagName("package")
+        val manifestPackages = buildSet {
+            for (i in 0 until queryNodes.length) {
+                add(queryNodes.item(i).attributes.getNamedItem("android:name").nodeValue)
+            }
+        }
+        val scopePackages = File(mainRoot, "resources/META-INF/xposed/scope.list")
+            .readLines()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .toSet()
+
+        val configuredPackages = appPatchConfigurations.map { it.packageName }
+        assertEquals(configuredPackages.size, configuredPackages.toSet().size, "Duplicate packageName in appPatchConfigurations")
+        assertEquals(appPatchConfigurations.size, appPatchConfigurations.map { it.appName }.toSet().size, "Duplicate appName")
+
+        for (app in appPatchConfigurations) {
+            assertTrue(app.packageName in manifestPackages, "Missing <queries> package for ${app.packageName}")
+            assertTrue(app.packageName in scopePackages, "Missing scope.list entry for ${app.packageName}")
+            val patchNames = app.patches.map { it.name }.filter { it.isNotBlank() }
+            assertTrue(patchNames.isNotEmpty(), "No patches registered for ${app.appName}")
+            assertEquals(patchNames.size, patchNames.toSet().size, "Duplicate patch names in ${app.appName}")
+        }
+
+        // Pure-JVM community helper sanity checks.
+        assertEquals(
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?t=12",
+            SpotifyLinkSanitizer.sanitizeUrl(
+                "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc123&t=12&utm_source=copy-link",
+            ),
+        )
+        assertEquals(
+            "Listen https://open.spotify.com/album/xyz",
+            SpotifyLinkSanitizer.sanitizeText("Listen https://open.spotify.com/album/xyz?si=deadbeef"),
+        )
+        assertEquals(
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE,
+            NetflixRotationLock.userOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE),
+        )
+        assertEquals(
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            NetflixRotationLock.userOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
+        )
     }
 
     private fun parseXmlStrings(file: File): Map<String, String> {
