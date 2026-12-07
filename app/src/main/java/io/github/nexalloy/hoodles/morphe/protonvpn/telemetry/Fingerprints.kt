@@ -37,13 +37,27 @@ private fun <T> firstOf(what: String, vararg strategies: () -> T): T {
 }
 
 internal val vpnTelemetryEventFingerprint = findMethodDirect {
-    findMethod {
-        matcher {
-            returnType = "java.lang.Object"
-            paramTypes(null, TELEMETRY_EVENT, "boolean", null)
-        }
-    }.filter { Modifier.isStatic(it.modifiers) && it.paramTypeNames.first() == it.className }
-        .only("VpnTelemetry event method") { it.descriptor }
+    firstOf(
+        "VpnTelemetry event method",
+        {
+            findMethod {
+                matcher {
+                    returnType = "java.lang.Object"
+                    paramTypes(TELEMETRY_EVENT, "boolean", null)
+                }
+            }.filter { !Modifier.isStatic(it.modifiers) }
+                .only("VpnTelemetry event method (instance)") { it.descriptor }
+        },
+        {
+            findMethod {
+                matcher {
+                    returnType = "java.lang.Object"
+                    paramTypes(null, TELEMETRY_EVENT, "boolean", null)
+                }
+            }.filter { Modifier.isStatic(it.modifiers) && it.paramTypeNames.first() == it.className }
+                .only("VpnTelemetry event method (static)") { it.descriptor }
+        },
+    )
 }
 
 internal val coreTelemetryEnqueueFingerprint = findMethodDirect {

@@ -27,22 +27,52 @@ internal val settingRowWithIconFingerprint = findMethodDirect {
         matcher {
             returnType = "void"
             paramCount = 12
-            usingStrings(listOf("title"), StringMatchType.Equals)
         }
     }.filter { m ->
         m.paramTypeNames[1] == "int" && m.paramTypeNames[2] == "java.lang.String" &&
-            m.paramTypeNames[4] == "java.lang.Integer" && m.paramTypeNames.subList(5, 8).all { it == "boolean" }
+            m.paramTypeNames[4] == "java.lang.Integer" && m.paramTypeNames.subList(5, 8).all { it == "boolean" } &&
+            m.paramTypeNames[10] == "int" && m.paramTypeNames[11] == "int"
     }.only("SettingRowWithIcon") { it.descriptor }
 }
 
 internal val settingsValueItemFingerprint = findMethodDirect {
-    findMethod {
-        matcher {
-            returnType = "void"
-            paramCount = 6
-            usingStrings(listOf("state", "onNavigateTo", "onRestricted"), StringMatchType.Equals)
-        }
-    }.only("SettingsValueItem") { it.descriptor }
+    firstOf(
+        "SettingsValueItem",
+        {
+            findMethod {
+                matcher {
+                    returnType = "void"
+                    paramCount = 6
+                    usingStrings(listOf("state", "onNavigateTo", "onRestricted"), StringMatchType.Equals)
+                }
+            }.only("SettingsValueItem (strings)") { it.descriptor }
+        },
+        {
+            val viewState = dataClass("SettingsViewState(profileOverrideInfo=")
+            val settingBase = viewState.fields
+                .mapNotNull { it.type.superClass }
+                .filter { superCls ->
+                    superCls.name != "java.lang.Object" &&
+                        Modifier.isAbstract(superCls.modifiers) &&
+                        superCls.fields.count { it.typeName == "boolean" } == 1
+                }
+                .groupingBy { it.name }.eachCount()
+                .maxByOrNull { it.value }?.key
+                ?: throw Exception("SettingViewState base class not found in ${viewState.name}")
+            findMethod {
+                matcher {
+                    returnType = "void"
+                    paramCount = 6
+                }
+            }.filter { m ->
+                Modifier.isStatic(m.modifiers) &&
+                    m.paramTypeNames[0] == settingBase &&
+                    m.paramTypeNames[1] == m.paramTypeNames[2] &&
+                    m.paramTypeNames[2] == m.paramTypeNames[3] &&
+                    m.paramTypeNames[5] == "int"
+            }.only("SettingsValueItem (SettingViewState)") { it.descriptor }
+        },
+    )
 }
 
 internal val activeNotificationsCoroutineFingerprint = findMethodDirect {
@@ -156,9 +186,13 @@ internal val upgradeDialogLauncherFingerprint = findMethodDirect {
         matcher {
             returnType = "void"
             paramTypes("android.content.Context", null, null)
-            usingEqStrings("upgradeSource", "upgradeTrigger", "Upgrade Type", "Upgrade Trigger")
+            usingEqStrings("Upgrade Type", "Upgrade Trigger")
         }
-    }.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) }.let {
+    }.filter { m ->
+        java.lang.reflect.Modifier.isStatic(m.modifiers) &&
+            getClassData(m.paramTypeNames[1])?.superClass?.name == "java.lang.Enum" &&
+            getClassData(m.paramTypeNames[2])?.superClass?.name == "java.lang.Enum"
+    }.let {
         it.singleOrNull() ?: throw Exception("Expected one upgrade dialog launcher, found ${it.size}")
     }
 }

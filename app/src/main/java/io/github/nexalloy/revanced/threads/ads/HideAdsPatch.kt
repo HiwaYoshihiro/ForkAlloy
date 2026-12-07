@@ -13,15 +13,22 @@ val HideAds = patch(
     layer("fetch") { ::adFetchSponsoredContentFingerprint.hookMethod(XC_MethodReplacement.DO_NOTHING) }
     layer("deliver") { ::adContentDeliveredFingerprint.hookMethod(XC_MethodReplacement.DO_NOTHING) }
 
-    // These three labelled the sponsored row after it had already been fetched. Threads 457
-    // dropped every Compose source-information string they were anchored on, so they cannot
-    // resolve until the composables are re-found structurally. With the two layers above in
-    // place there is no sponsored content left to label, so this is cosmetic loss, not a hole.
-    layer("label:paid-partnership") { ::paidPartnershipLabelFingerprint.hookMethod(XC_MethodReplacement.DO_NOTHING) }
-    layer("label:ad-metadata") { ::adMetadataFingerprint.hookMethod(XC_MethodReplacement.DO_NOTHING) }
-    layer("label:sponsored-header") { ::sponsoredLabelInHeaderFingerprint.hookMethod(XC_MethodReplacement.DO_NOTHING) }
+    // Legacy pre-457 Compose label & spool cache layers: Threads 457 dropped Compose source-info
+    // strings and replaced BarcelonaSpoolFeedCacheHandler. Keep them optional so older builds still
+    // hook them without reporting false hook misses on 457+, where fetch/deliver/permalink block ads.
+    layer("label:paid-partnership") {
+        ::paidPartnershipLabelFingerprints.dexMethodList.forEach { it.hookMethod(XC_MethodReplacement.DO_NOTHING) }
+    }
+    layer("label:ad-metadata") {
+        ::adMetadataFingerprints.dexMethodList.forEach { it.hookMethod(XC_MethodReplacement.DO_NOTHING) }
+    }
+    layer("label:sponsored-header") {
+        ::sponsoredLabelInHeaderFingerprints.dexMethodList.forEach { it.hookMethod(XC_MethodReplacement.DO_NOTHING) }
+    }
 
-    layer("spool-injector") { ::spoolAdInjectorFingerprint.hookMethod(XC_MethodReplacement.returnConstant(true)) }
+    layer("spool-injector") {
+        ::spoolAdInjectorFingerprints.dexMethodList.forEach { it.hookMethod(XC_MethodReplacement.returnConstant(true)) }
+    }
     layer("permalink") {
         ::permalinkAdResultFingerprint.hookMethod {
             before { param ->

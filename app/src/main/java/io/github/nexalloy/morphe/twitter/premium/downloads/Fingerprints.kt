@@ -127,8 +127,9 @@ internal val offlinePremiumFingerprint = findMethodDirect {
     }
 }
 
-internal val offlineVideoEnabledFingerprint = findMethodDirect {
-    subscriptionGate("NewX offline-video feature gate", OFFLINE_VIDEO_FEATURE) { it.paramCount == 0 }
+internal val offlineVideoEnabledFingerprints = findMethodListDirect {
+    methodsUsing(OFFLINE_VIDEO_FEATURE)
+        .filter { it.isSubscriptionCheck() && it.paramCount == 0 }
 }
 
 private fun DexKitBridge.mediaToString(modelName: String): MethodData {

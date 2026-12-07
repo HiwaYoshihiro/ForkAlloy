@@ -12,6 +12,7 @@ import java.lang.reflect.Modifier
 internal const val VIDEO_DATA_SOURCE = "com.facebook.video.engine.api.VideoDataSource"
 internal const val VIDEO_PLAYER_PARAMS = "com.facebook.video.engine.api.VideoPlayerParams"
 internal const val PLAYER_ORIGIN = "com.facebook.video.common.playerorigin.PlayerOrigin"
+internal const val FB_USER_SESSION = "com.facebook.auth.usersession.FbUserSession"
 internal const val GRAPHQL_STORY = "com.facebook.graphql.model.GraphQLStory"
 internal const val GRAPHQL_STORY_ATTACHMENT = "com.facebook.graphql.model.GraphQLStoryAttachment"
 internal const val TREE_JNI = "com.facebook.graphservice.tree.TreeJNI"
@@ -259,14 +260,13 @@ val reelMenuListOwnerFingerprint = findMethodDirect {
 }
 
 val reelPlayerStateLookupFingerprint = findMethodDirect {
-    // This used to read the builder's parameter types, because in older builds the builder was
-    // handed the player store. In 588 it takes (store, String, Function0, boolean) and the store
-    // it receives is the interface, not the concrete type, so matching on the builder's own
-    // parameters finds nothing. The store is passed straight through to this lookup, so match on
-    // what the lookup returns instead: a method taking (PlayerOrigin, String) whose result type
-    // carries the player params.
+    // 588 took (PlayerOrigin, String); 589 prepended FbUserSession -> (FbUserSession, PlayerOrigin, String).
+    // Match on the trailing (PlayerOrigin, String) and a return type carrying VideoPlayerParams.
     val lookups = reelMenuListOwnerFingerprint().invokes.filter { call ->
-        call.paramTypeNames == listOf(PLAYER_ORIGIN, "java.lang.String") &&
+        val params = call.paramTypeNames
+        val matchesSignature = params == listOf(PLAYER_ORIGIN, "java.lang.String") ||
+            params == listOf(FB_USER_SESSION, PLAYER_ORIGIN, "java.lang.String")
+        matchesSignature &&
             getClassData(call.returnTypeName)?.fields?.any { it.typeName == VIDEO_PLAYER_PARAMS } == true
     }.distinctBy { it.descriptor }
     lookups.singleOrNull() ?: error("Expected 1 player state lookup, found ${lookups.size}")

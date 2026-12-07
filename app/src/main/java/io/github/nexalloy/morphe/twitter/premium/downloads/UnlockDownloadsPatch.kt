@@ -30,7 +30,8 @@ val UnlockDownloads = patch(
 
     ::hasAnyPremiumFingerprint.hookMethod(returnConstant(true))
     ::offlinePremiumFingerprint.hookMethod(returnConstant(true))
-    ::offlineVideoEnabledFingerprint.hookMethod(returnConstant(true))
+    // X 12.49+ removed the subscriptions_feature_offline_video gate; hook it when present on older builds.
+    ::offlineVideoEnabledFingerprints.dexMethodList.forEach { it.hookMethod(returnConstant(true)) }
 
     listOf(
         ::videoDownloadableField to ::videoDownloadableAccessors,

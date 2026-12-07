@@ -29,8 +29,13 @@ val DownloadReel = patch(
     val idAt = params.indexOfFirst { it == String::class.java }
     val listAt = params.indexOfFirst { it == java.util.List::class.java }
     val storeAt = params.indexOfFirst { lookup.declaringClass.isAssignableFrom(it) }
-    check(originAt >= 0 && idAt >= 0 && listAt >= 0 && storeAt >= 0) {
-        "Reel More-sheet method moved: origin=$originAt id=$idAt list=$listAt store=$storeAt"
+    val sessionAt = if (lookup.parameterCount == 3) {
+        params.indexOfFirst { it.name == FB_USER_SESSION }
+    } else {
+        -1
+    }
+    check(originAt >= 0 && idAt >= 0 && listAt >= 0 && storeAt >= 0 && (lookup.parameterCount != 3 || sessionAt >= 0)) {
+        "Reel More-sheet method moved: origin=$originAt id=$idAt list=$listAt store=$storeAt session=$sessionAt"
     }
     val contextAt = params.indexOfFirst { type -> type.declaredFields.count { it.type == Context::class.java } == 1 }
     val contextField = params.getOrNull(contextAt)?.declaredFields?.single { it.type == Context::class.java }?.accessible()
@@ -50,8 +55,14 @@ val DownloadReel = patch(
         after { param ->
             runCatching {
                 val videoId = param.args[idAt] as? String ?: return@runCatching
-                val state = lookup.invoke(param.args[storeAt] ?: return@runCatching, param.args[originAt] ?: return@runCatching, videoId)
-                    ?: return@runCatching
+                val store = param.args[storeAt] ?: return@runCatching
+                val origin = param.args[originAt] ?: return@runCatching
+                val state = if (sessionAt >= 0) {
+                    val session = param.args[sessionAt] ?: return@runCatching
+                    lookup.invoke(store, session, origin, videoId)
+                } else {
+                    lookup.invoke(store, origin, videoId)
+                } ?: return@runCatching
                 val context = contextField?.get(param.args[contextAt]) as? Context ?: appContext
                 val onClick = Proxy.newProxyInstance(click.classLoader, arrayOf(click)) { proxy, method, args ->
                     when (method.name) {

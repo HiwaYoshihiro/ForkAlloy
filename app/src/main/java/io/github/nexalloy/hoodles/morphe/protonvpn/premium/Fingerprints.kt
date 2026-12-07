@@ -132,10 +132,11 @@ internal val getBestScoreServerFingerprint = findMethodDirect {
         matcher {
             declaredClass(SERVER_MANAGER)
             returnType = SERVER
-            usingStrings(listOf("serverList", "smartProtocols"), StringMatchType.Equals)
         }
-    }.filter { it.paramTypeNames.firstOrNull() in setOf(ITERABLE, LIST) }
-        .only("getBestScoreServer") { it.descriptor }
+    }.filter {
+        it.paramTypeNames.firstOrNull() in setOf(ITERABLE, LIST) &&
+            PROTOCOL_SELECTION in it.paramTypeNames
+    }.only("getBestScoreServer") { it.descriptor }
 }
 
 internal val serverManagerExitCountriesFingerprint = findMethodDirect {
@@ -161,10 +162,25 @@ internal val serverGroupConstructor = findMethodDirect {
 }
 
 internal val getFilterButtonsFingerprint = findMethodDirect {
-    findMethod {
-        matcher { usingStrings(listOf("availableTypes", "selectedType"), StringMatchType.Equals) }
-    }.filter { it.returnTypeName in LIST_TYPES && it.paramCount == 5 }
-        .only("getFilterButtons") { it.descriptor }
+    val filterEnum = io.github.nexalloy.hoodles.morphe.protonvpn.freeservers.serverFilterTypeEnum(this).name
+    firstOf(
+        "getFilterButtons",
+        {
+            findMethod {
+                matcher {
+                    paramCount = 5
+                    paramTypes("java.util.Set", filterEnum, "int", "java.util.Set", null)
+                }
+            }.filter { it.returnTypeName in LIST_TYPES }
+                .only("getFilterButtons (signature)") { it.descriptor }
+        },
+        {
+            findMethod {
+                matcher { usingStrings(listOf("availableTypes", "selectedType"), StringMatchType.Equals) }
+            }.filter { it.returnTypeName in LIST_TYPES && it.paramCount == 5 }
+                .only("getFilterButtons (strings)") { it.descriptor }
+        },
+    )
 }
 
 internal val profileTypeEnum = findClassDirect {
@@ -204,9 +220,24 @@ internal val upgradeOnboardingLaunchFingerprint = findMethodDirect {
 }
 
 private fun DexKitBridge.serverManager2(): ClassData =
-    classByConstructorParams("serverManager", "getSmartProtocols") { ctor ->
-        ctor.paramCount == 2 && ctor.paramTypeNames.first() == SERVER_MANAGER
-    }
+    firstOf(
+        "ServerManager2",
+        {
+            val freeCountries = freeCountriesGetter().descriptor
+            val vpnCountries = vpnCountriesGetter().descriptor
+            findClass {
+                matcher { addField { type = SERVER_MANAGER } }
+            }.filter { cls ->
+                cls.methods.any { m -> m.paramCount == 1 && m.invokes.any { it.descriptor == freeCountries } } &&
+                    cls.methods.any { m -> m.paramCount == 1 && m.invokes.any { it.descriptor == vpnCountries } }
+            }.only("ServerManager2 (methods)") { it.name }
+        },
+        {
+            classByConstructorParams("serverManager", "getSmartProtocols") { ctor ->
+                ctor.paramCount == 2 && ctor.paramTypeNames.first() == SERVER_MANAGER
+            }
+        },
+    )
 
 private fun DexKitBridge.freeCountriesGetter(): MethodData =
     findMethod {
@@ -252,9 +283,13 @@ internal val serverManager2GetFreeCountriesFingerprint = findMethodDirect {
 internal val profileCountriesFingerprint = findMethodDirect {
     val getVpnCountries = serverManager2GetVpnCountriesFingerprint(this)
     val owner = getVpnCountries.className
+    val continuationType = getVpnCountries.paramTypeNames.lastOrNull()
     getVpnCountries.callers
         .filter { it.className != owner && !it.className.startsWith("$owner\$") }
-        .filter { it.className.substringBeforeLast('.', "") != owner.substringBeforeLast('.', "") }
+        .filter { caller ->
+            caller.name != "invokeSuspend" &&
+                (continuationType == null || caller.declaredClass?.superClass?.name != continuationType)
+        }
         .distinctBy { it.descriptor }
         .only("ProfilesServerDataAdapter.countries") { it.descriptor }
 }
@@ -277,7 +312,31 @@ internal val serverManager2ServerManagerField = findFieldDirect {
 }
 
 private fun DexKitBridge.changeServerViewStateFlow(): ClassData =
-    classByConstructorParams("changeServerConfigFlow", "changeServerPrefs", "changeServerManager")
+    firstOf(
+        "ChangeServerViewStateFlow",
+        {
+            val prefsClass = classesUsing("ChangeServerPrefs")
+                .only("ChangeServerPrefs") { it.name }.name
+            findClass {
+                matcher { addField { type = prefsClass } }
+            }.filter { cls ->
+                cls.methods.any { it.isConstructor && prefsClass in it.paramTypeNames } &&
+                    cls.interfaces.any { iface ->
+                        val ifaceMethods = iface.methods.filter { !it.isConstructor && !it.isStatic() }
+                        ifaceMethods.size == 1 && ifaceMethods.single().let { it.returnTypeName == OBJECT && it.paramCount == 2 }
+                    } &&
+                    cls.methods.any { m ->
+                        !m.isStatic() && !m.isConstructor && m.returnTypeName == OBJECT && m.paramCount == 2 &&
+                            m.instructions.any { insn ->
+                                insn.opcodeEnum == Opcode.IGET_OBJECT && insn.fieldRef?.className == cls.name
+                            }
+                    }
+            }.only("ChangeServerViewStateFlow (Flow)") { it.name }
+        },
+        {
+            classByConstructorParams("changeServerConfigFlow", "changeServerPrefs", "changeServerManager")
+        },
+    )
 
 internal val changeServerViewStateFlowCollectFingerprint = findMethodDirect {
     val owner = changeServerViewStateFlow().name

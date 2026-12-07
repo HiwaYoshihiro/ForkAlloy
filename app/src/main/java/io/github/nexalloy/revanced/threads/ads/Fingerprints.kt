@@ -1,6 +1,7 @@
 package io.github.nexalloy.revanced.threads.ads
 
 import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.morphe.findMethodListDirect
 
 val adFetchSponsoredContentFingerprint = findMethodDirect {
     findMethod {
@@ -19,41 +20,41 @@ val adContentDeliveredFingerprint = findMethodDirect {
     }.single()
 }
 
-val paidPartnershipLabelFingerprint = findMethodDirect {
+val paidPartnershipLabelFingerprints = findMethodListDirect {
     findMethod {
         matcher {
             returnType = "void"
             usingStrings("feed.post.ui.PaidPartnershipLabel (PaidPartnershipLabel.kt:")
         }
-    }.single()
+    }
 }
 
-val adMetadataFingerprint = findMethodDirect {
+val adMetadataFingerprints = findMethodListDirect {
     findMethod {
         matcher {
             returnType = "void"
             usingStrings("sponsored.ui.AdMetadata (AdMetadata.kt:")
         }
-    }.single()
+    }
 }
 
-val sponsoredLabelInHeaderFingerprint = findMethodDirect {
+val sponsoredLabelInHeaderFingerprints = findMethodListDirect {
     findMethod {
         matcher {
             returnType = "void"
             usingStrings("sponsored.ui.SponsoredLabelInHeader (SponsoredLabel.kt:")
         }
-    }.single()
+    }
 }
 
-val spoolAdInjectorFingerprint = findMethodDirect {
+val spoolAdInjectorFingerprints = findMethodListDirect {
     findMethod {
         matcher {
             declaredClass = "com.instagram.barcelona.feed.data.cache.BarcelonaSpoolFeedCacheHandler"
             returnType = "boolean"
             paramCount = 2
         }
-    }.single()
+    }
 }
 
 val permalinkAdResultFingerprint = findMethodDirect {
