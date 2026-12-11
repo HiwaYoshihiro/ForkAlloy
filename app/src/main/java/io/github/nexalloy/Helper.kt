@@ -295,7 +295,7 @@ private val resourceLoader by lazy {
 
 fun Context.addModuleAssets() {
     if (!moduleApkFile.exists()) {
-        Utils.showToastLong("ForkAlloy has been updated")
+        UserNotice.show("ForkAlloy has been updated")
         Utils.restartApp(this)
         return
     }

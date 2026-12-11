@@ -16,6 +16,7 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import io.github.libxposed.api.XposedInterface
 import io.github.nexalloy.BuildConfig
+import io.github.nexalloy.UserNotice
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -198,6 +199,13 @@ class UpdateChecker : CoroutineScope {
             try {
                 val activity = currentActivity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
                     ?: return@launch
+                // The auto check runs from a random cold start, which is often a background one.
+                // A dialog belongs to the app the user is looking at, not to the launcher of a
+                // push notification.
+                if (!UserNotice.isHostVisible()) {
+                    Logger.printInfo { "Update dialog withheld, host app is in the background." }
+                    return@launch
+                }
                 val theme =
                     if (Utils.isDarkModeEnabled()) R.style.Theme_DeviceDefault_Dialog_Alert
                     else R.style.Theme_DeviceDefault_Light_Dialog_Alert

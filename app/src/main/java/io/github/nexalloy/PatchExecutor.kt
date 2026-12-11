@@ -440,7 +440,7 @@ class PatchExecutor(
                 }.onFailure { XposedBridge.log(it) }.getOrNull()
             }
             if (initializationProgress == null) {
-                Utils.showToastLong("ForkAlloy is initializing, please wait...")
+                UserNotice.show("ForkAlloy is initializing, please wait...")
             }
         }
     }
@@ -492,7 +492,7 @@ class PatchExecutor(
         val success = failedPatches.isEmpty()
         if (!success) {
             XposedBridge.log("${lpparam.applicationInfo.packageName} version: ${getAppVersion()}")
-            Utils.showToastLong("Error while apply following patches:\n${failedPatches.joinToString { it.name }}")
+            UserNotice.show("Error while apply following patches:\n${failedPatches.joinToString { it.name }}")
         }
     }
 
@@ -548,6 +548,10 @@ class PatchExecutor(
                 append("hook misses on this build:\n")
                 if (missesSnapshot.isEmpty()) append("  none\n")
                 else missesSnapshot.forEach { append("  - ").append(it).append('\n') }
+                // A popup that never came is not a bug on its own: the module only speaks to
+                // someone already looking at the app, so say what it chose.
+                append('\n')
+                append("module messages: ").append(UserNotice.summary()).append('\n')
             }
             val filesDir = ctx.filesDir
             filesDir.mkdirs()

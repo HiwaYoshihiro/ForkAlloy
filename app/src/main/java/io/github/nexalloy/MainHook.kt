@@ -37,8 +37,9 @@ class MainHook : XposedModule() {
 
         inContext(param) { app ->
             this.app = app
+            UserNotice.watch(app)
             if (isReVancedPatched(param)) {
-                Utils.showToastLong("ForkAlloy module does not work with patched app")
+                UserNotice.show("ForkAlloy module does not work with patched app")
                 return@inContext
             }
 
