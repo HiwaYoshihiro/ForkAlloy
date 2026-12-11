@@ -39,8 +39,10 @@ val NoShortenedUrl = patch(
     )) {
         if (layer("twitter-unshorten:$label") {
                 val method = fingerprint.method
-                val urlIndex = method.parameterTypes.indexOfFirst { it == String::class.java }
-                check(urlIndex >= 0) { "${method.name} has no String parameter" }
+                val urlIndex = method.parameterTypes.indexOfFirst {
+                    it == String::class.java || it == android.net.Uri::class.java
+                }
+                check(urlIndex >= 0) { "${method.name} has no String or Uri parameter" }
 
                 method.hookMethod {
                     before { param -> unshortenArgAt(param, urlIndex) }

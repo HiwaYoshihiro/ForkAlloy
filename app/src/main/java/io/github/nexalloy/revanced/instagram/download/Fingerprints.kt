@@ -1,7 +1,16 @@
 package io.github.nexalloy.revanced.instagram.download
 
+import io.github.nexalloy.morphe.Opcode
+import io.github.nexalloy.morphe.findClassDirect
+import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
+import io.github.nexalloy.revanced.shared.metaMediaClass
+import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
+import io.github.nexalloy.revanced.shared.metaSerializerField
+import io.github.nexalloy.revanced.shared.metaUserClass
+import io.github.nexalloy.revanced.shared.metaUserUsernameGetter
+import io.github.nexalloy.revanced.shared.pandoGetterOrNull
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.ClassData
@@ -30,20 +39,61 @@ private const val FUNCTION1 = "kotlin.jvm.functions.Function1"
 private fun DexKitBridge.alwaysMatches(): List<MethodData> =
     findMethod {
         matcher {
-            declaredClass(MEDIA_CLASS)
+            declaredClass(metaMediaClass().name)
             name = "<init>"
         }
     }
 
-internal fun isAnchor(declaringClassName: String, isConstructor: Boolean): Boolean =
-    isConstructor && declaringClassName == MEDIA_CLASS
+internal fun isAnchor(declaringClassName: String, isConstructor: Boolean, mediaClassName: String = MEDIA_CLASS): Boolean =
+    isConstructor && (declaringClassName == mediaClassName || declaringClassName == MEDIA_CLASS)
 
 private fun DexKitBridge.classNamed(name: String): ClassData? =
     findClass { matcher { className(name) } }.firstOrNull()
 
-private fun DexKitBridge.userClassName(): String =
-    findMethod { matcher { usingStrings("username_missing_during_update") } }
-        .firstOrNull()?.declaredClassName ?: USER_CLASS
+private fun DexKitBridge.userClassName(): String = metaUserClass().name
+
+val mediaClassFingerprint = findClassDirect { metaMediaClass() }
+
+val userClassFingerprint = findClassDirect { metaUserClass() }
+
+val mediaPojoFieldFingerprint = findFieldDirect {
+    metaPojoFieldOrNull(metaMediaClass().name) ?: error("Media POJO field not found")
+}
+
+val mediaVideoVersionsFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "video_versions", "java.util.List")
+}
+
+val mediaCarouselFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "carousel_media", "java.util.List")
+}
+
+val mediaImageInfoFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "image_versions2", IMAGE_INFO_CLASS)
+}
+
+val mediaAuthorFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "user", metaUserClass().name)
+}
+
+val mediaDashManifestFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "video_dash_manifest", STRING)
+}
+
+val mediaMusicMetadataFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "music_metadata", null)
+}
+
+val mediaClipsMetadataFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "clips_metadata", null)
+}
 
 val videoUrlConstructorFingerprint = findMethodDirect {
     findMethod {
@@ -75,6 +125,7 @@ val carouselMediaGetterMethods = findMethodListDirect {
 }
 
 val isVideoMethods = findMethodListDirect {
+    val mediaClassName = metaMediaClass().name
     alwaysMatches() + findMethod {
         matcher {
             returnType = "void"
@@ -86,7 +137,7 @@ val isVideoMethods = findMethodListDirect {
         for (insn in wrapper.instructions) {
             val invoked = insn.methodRef
             if (invoked != null && invoked.paramCount == 0 && invoked.returnTypeName == "boolean" &&
-                invoked.declaredClassName == MEDIA_CLASS
+                invoked.declaredClassName == mediaClassName
             ) {
                 lastMediaFlag = invoked
             } else if (insn.string == "is_video") {
@@ -99,15 +150,16 @@ val isVideoMethods = findMethodListDirect {
 }
 
 val mediaImageInfoGetterMethods = findMethodListDirect {
+    val mediaClassName = metaMediaClass().name
     val static = findMethod {
         matcher {
-            paramTypes(MEDIA_CLASS)
+            paramTypes(mediaClassName)
             returnType = IMAGE_INFO_CLASS
         }
     }
     val instance = findMethod {
         matcher {
-            declaredClass(MEDIA_CLASS)
+            declaredClass(mediaClassName)
             paramCount = 0
             returnType = IMAGE_INFO_CLASS
         }
@@ -116,11 +168,12 @@ val mediaImageInfoGetterMethods = findMethodListDirect {
 }
 
 val mediaScreenImageMethods = findMethodListDirect {
+    val mediaClassName = metaMediaClass().name
     alwaysMatches() + listOf(EXTENDED_IMAGE_URL_CLASS, STRING).flatMap { ret ->
         findMethod {
             matcher {
                 declaredClass(MEDIA_EXT_CLASS)
-                paramTypes(CONTEXT, MEDIA_CLASS)
+                paramTypes(CONTEXT, mediaClassName)
                 returnType = ret
             }
         }
@@ -144,7 +197,7 @@ val userUsernameGetterMethods = findMethodListDirect {
         }
     }.map { it.descriptor }.toSet()
 
-    alwaysMatches() + findMethod {
+    val pando = findMethod {
         matcher {
             declaredClass(userClassName)
             returnType = STRING
@@ -152,13 +205,15 @@ val userUsernameGetterMethods = findMethodListDirect {
             usingNumbers(-265713450)
         }
     }.sortedBy { it.descriptor in readsFullName }
+    alwaysMatches() + pando.ifEmpty { listOf(metaUserUsernameGetter(userClassName)) }
 }
 
 val mediaAuthorGetterMethods = findMethodListDirect {
+    val mediaClassName = metaMediaClass().name
     val userClassName = userClassName()
     alwaysMatches() + findMethod {
         matcher {
-            declaredClass(MEDIA_CLASS)
+            declaredClass(mediaClassName)
             paramCount = 0
             returnType = userClassName
             usingNumbers(3599307)
@@ -261,13 +316,14 @@ val storyOptionIconMethods = findMethodListDirect {
 }
 
 val instantViewerConstructors = findMethodListDirect {
+    val mediaClassName = metaMediaClass().name
     val holdsMedia = HashMap<String, Boolean>()
     fun DexKitBridge.typeHoldsMedia(type: String): Boolean = holdsMedia.getOrPut(type) {
-        if (type == MEDIA_CLASS) return@getOrPut true
+        if (type == mediaClassName) return@getOrPut true
         if (type.startsWith("java.") || type.startsWith("android") || type.startsWith("kotlin")) {
             return@getOrPut false
         }
-        classNamed(type)?.fields?.any { it.typeName == MEDIA_CLASS } == true
+        classNamed(type)?.fields?.any { it.typeName == mediaClassName } == true
     }
 
     alwaysMatches() + findClass { searchPackages(QUICKSNAP_VIEWER_PACKAGE) }
@@ -295,32 +351,134 @@ val instantCaptureMethods = findMethodListDirect {
     }
 }
 
+private const val MUSIC_INFO = "com.instagram.api.schemas.MusicInfo"
 private const val PANDO_MUSIC_INFO = "com.instagram.api.schemas.ImmutablePandoMusicInfo"
 private const val TRACK_DATA = "com.instagram.api.schemas.TrackData"
 private const val PANDO_TRACK_DATA = "com.instagram.api.schemas.ImmutablePandoTrackData"
-private const val MUSIC_CONSUMPTION = "com.instagram.music.common.model.MusicConsumptionModel"
+private const val MUSIC_CONSUMPTION_LEGACY = "com.instagram.music.common.model.MusicConsumptionModel"
 private const val PANDO_MUSIC_CONSUMPTION = "com.instagram.music.common.model.ImmutablePandoMusicConsumptionModel"
+private const val MUSIC_CONSUMPTION_DICT = "com.instagram.api.schemas.MusicConsumptionInfoDict"
 
-private fun DexKitBridge.pandoGetter(type: String, field: String, returns: String?): MethodData =
-    findMethod {
-        matcher {
-            declaredClass(type)
-            paramCount = 0
-            if (returns != null) returnType = returns
-            usingNumbers(field.hashCode())
+private fun DexKitBridge.schemaInterfaceGetter(
+    pandoClass: String,
+    interfaceClass: String,
+    jsonKey: String,
+    returnTypes: List<String>,
+): MethodData {
+    for (ret in returnTypes.ifEmpty { listOf<String?>(null) }) {
+        pandoGetterOrNull(pandoClass, jsonKey, ret)?.let { pando ->
+            return findMethod {
+                matcher {
+                    declaredClass(interfaceClass)
+                    name = pando.name
+                    paramCount = 0
+                }
+            }.singleOrNull() ?: pando
         }
-    }.single { !Modifier.isStatic(it.modifiers) && '.' in it.returnTypeName }
+    }
+    val serializers = findMethod {
+        matcher {
+            usingEqStrings(jsonKey)
+            addInvoke {
+                declaredClass(interfaceClass)
+                paramCount = 0
+            }
+        }
+    }
+    val matches = serializers.flatMap { method ->
+        val code = runCatching { method.instructions }.getOrNull().orEmpty()
+        code.indices.mapNotNull { at ->
+            val ins = code[at]
+            val isStr = ins.opcode == Opcode.CONST_STRING.opCode || ins.opcode == Opcode.CONST_STRING_JUMBO.opCode
+            if (!isStr || ins.string != jsonKey) return@mapNotNull null
 
-val mediaDashManifestGetterFingerprint = findMethodDirect { pandoGetter(MEDIA_CLASS, "video_dash_manifest", STRING) }
+            fun isBoundary(ref: MethodData?, op: Int): Boolean {
+                if (op == Opcode.CONST_STRING.opCode || op == Opcode.CONST_STRING_JUMBO.opCode) return true
+                ref ?: return false
+                if (ref.name == "put" && ref.declaredClassName.endsWith("Map")) return true
+                if (ref.declaredClassName != interfaceClass && ref.paramTypeNames.firstOrNull() == STRING) return true
+                return false
+            }
 
-val mediaMusicMetadataGetterFingerprint = findMethodDirect { pandoGetter(MEDIA_CLASS, "music_metadata", null) }
-val mediaClipsMetadataGetterFingerprint = findMethodDirect { pandoGetter(MEDIA_CLASS, "clips_metadata", null) }
+            var pick: MethodData? = null
+            for (i in (at + 1)..minOf(code.lastIndex, at + 5)) {
+                val cur = code[i]
+                val ref = cur.methodRef
+                if (isBoundary(ref, cur.opcode)) break
+                if (ref != null && ref.declaredClassName == interfaceClass && ref.paramCount == 0 &&
+                    (returnTypes.isEmpty() || ref.returnTypeName in returnTypes)
+                ) {
+                    pick = ref
+                    break
+                }
+            }
+            if (pick != null) return@mapNotNull pick
 
-val musicTrackGetterFingerprint = findMethodDirect { pandoGetter(PANDO_MUSIC_INFO, "music_asset_info", TRACK_DATA) }
-val musicConsumptionGetterFingerprint = findMethodDirect { pandoGetter(PANDO_MUSIC_INFO, "music_consumption_info", MUSIC_CONSUMPTION) }
-val trackUrlGetterFingerprint = findMethodDirect { pandoGetter(PANDO_TRACK_DATA, "progressive_download_url", STRING) }
-val musicStartGetterFingerprint = findMethodDirect { pandoGetter(PANDO_MUSIC_CONSUMPTION, "audio_asset_start_time_in_ms", "java.lang.Integer") }
-val musicLengthGetterFingerprint = findMethodDirect { pandoGetter(PANDO_MUSIC_CONSUMPTION, "overlap_duration_in_ms", "java.lang.Integer") }
+            for (i in (at - 1) downTo maxOf(0, at - 6)) {
+                val cur = code[i]
+                val ref = cur.methodRef
+                if (isBoundary(ref, cur.opcode)) break
+                if (ref != null && ref.declaredClassName == interfaceClass && ref.paramCount == 0 &&
+                    (returnTypes.isEmpty() || ref.returnTypeName in returnTypes)
+                ) {
+                    pick = ref
+                    break
+                }
+            }
+            pick
+        }
+    }.distinctBy { it.descriptor }
+    return matches.singleOrNull() ?: matches.firstOrNull()
+        ?: error("Schema getter '$jsonKey' not found on $interfaceClass")
+}
+
+val mediaDashManifestGetterFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaMediaClass().name, "video_dash_manifest", STRING)
+        ?: error("video_dash_manifest Pando getter not found")
+}
+
+val mediaMusicMetadataGetterFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaMediaClass().name, "music_metadata", null)
+        ?: error("music_metadata Pando getter not found")
+}
+
+val mediaClipsMetadataGetterFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaMediaClass().name, "clips_metadata", null)
+        ?: error("clips_metadata Pando getter not found")
+}
+
+val musicTrackGetterFingerprint = findMethodDirect {
+    schemaInterfaceGetter(PANDO_MUSIC_INFO, MUSIC_INFO, "music_asset_info", listOf(TRACK_DATA))
+}
+
+val musicConsumptionGetterFingerprint = findMethodDirect {
+    schemaInterfaceGetter(
+        PANDO_MUSIC_INFO,
+        MUSIC_INFO,
+        "music_consumption_info",
+        listOf(MUSIC_CONSUMPTION_DICT, MUSIC_CONSUMPTION_LEGACY),
+    )
+}
+
+val trackUrlGetterFingerprint = findMethodDirect {
+    schemaInterfaceGetter(PANDO_TRACK_DATA, TRACK_DATA, "progressive_download_url", listOf(STRING))
+}
+
+val musicStartGetterFingerprint = findMethodDirect {
+    runCatching {
+        schemaInterfaceGetter(PANDO_MUSIC_CONSUMPTION, MUSIC_CONSUMPTION_DICT, "audio_asset_start_time_in_ms", listOf("java.lang.Integer"))
+    }.getOrElse {
+        schemaInterfaceGetter(PANDO_MUSIC_CONSUMPTION, MUSIC_CONSUMPTION_LEGACY, "audio_asset_start_time_in_ms", listOf("java.lang.Integer"))
+    }
+}
+
+val musicLengthGetterFingerprint = findMethodDirect {
+    runCatching {
+        schemaInterfaceGetter(PANDO_MUSIC_CONSUMPTION, MUSIC_CONSUMPTION_DICT, "overlap_duration_in_ms", listOf("java.lang.Integer"))
+    }.getOrElse {
+        schemaInterfaceGetter(PANDO_MUSIC_CONSUMPTION, MUSIC_CONSUMPTION_LEGACY, "overlap_duration_in_ms", listOf("java.lang.Integer"))
+    }
+}
 
 val reelMenuRowAdderFingerprint = findMethodDirect {
     findMethod {
@@ -328,10 +486,31 @@ val reelMenuRowAdderFingerprint = findMethodDirect {
             returnType = "void"
             usingStrings(listOf("ClipsOrganicMoreOptionsHelper_addBottomSheetRowItem"), StringMatchType.Contains)
         }
-    }.single { m ->
+    }.singleOrNull { m ->
         val p = m.paramTypeNames
         !Modifier.isStatic(m.modifiers) && p.size == 6 && p[0] == CONTEXT && p[1] == MEDIA_OPTION_CLASS &&
             p[4] == "java.lang.Integer" && p[5] == STRING
+    } ?: run {
+        // 458 extracts Clips row assembly into a static 4-arg helper on ClipsOrganicMoreOptionsHelper:
+        // (model, MediaOption$Option, menuBuilder, helper).
+        val iconGetter = findMethod {
+            matcher { declaredClass = MEDIA_OPTION_CLASS; name = "getIconDrawable"; paramCount = 0 }
+        }.single().descriptor
+        findMethod {
+            matcher {
+                returnType = "void"
+                paramCount = 4
+                addInvoke(iconGetter)
+            }
+        }.single { m ->
+            val p = m.paramTypeNames
+            Modifier.isStatic(m.modifiers) &&
+                p[1] == MEDIA_OPTION_CLASS &&
+                p[3] == m.className &&
+                m.declaredClass?.methods?.any { clsMethod ->
+                    clsMethod.usingStrings.any { s -> "ClipsOrganicMoreOptionsHelper" in s }
+                } == true
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import io.github.nexalloy.morphe.accessFlags
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
+import io.github.nexalloy.revanced.shared.metaMediaClass
 import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Modifier
 
@@ -183,8 +184,7 @@ val ephemeralVanishLocalDeleteFingerprint = findMethodDirect {
             paramTypes("com.instagram.model.direct.DirectThreadKey", "boolean")
             returnType = "void"
             addInvoke {
-                declaredClass(seenEphemeralDataClass)
-                name = "<init>"
+                returnType(seenEphemeralDataClass)
             }
         }
     }.single()
@@ -244,3 +244,5 @@ val replaySyncFingerprint = findMethodDirect {
         }
     }.first()
 }
+
+val ghostMediaClassFingerprint = findClassDirect { metaMediaClass() }

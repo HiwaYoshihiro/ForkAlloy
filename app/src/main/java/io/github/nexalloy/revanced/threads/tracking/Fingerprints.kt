@@ -1,11 +1,21 @@
 package io.github.nexalloy.revanced.threads.tracking
 
+import io.github.nexalloy.morphe.findClassDirect
+import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
-import java.lang.reflect.Modifier
+import io.github.nexalloy.revanced.shared.metaMediaClass
+import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
+import io.github.nexalloy.revanced.shared.metaSerializerField
+import io.github.nexalloy.revanced.shared.metaUserClass
+import io.github.nexalloy.revanced.shared.metaUserUsernameGetter
+import io.github.nexalloy.revanced.shared.pandoGetterOrNull
 
-internal const val MEDIA = "com.instagram.feed.media.Media"
-internal const val USER = "com.instagram.user.model.User"
+val mediaClassFingerprint = findClassDirect { metaMediaClass() }
+
+val mediaPojoFieldFingerprint = findFieldDirect {
+    metaPojoFieldOrNull(metaMediaClass().name)!!
+}
 
 val permalinkResponseParserFingerprint = findMethodDirect {
     findMethod {
@@ -18,16 +28,34 @@ val permalinkResponseParserFingerprint = findMethodDirect {
 }
 
 val permalinkFetchesFingerprint = findMethodListDirect {
-    findMethod {
-        matcher { declaredClass = "com.instagram.barcelona.share.permalink.data.PermalinkRepository" }
-    }.filter { it.paramTypeNames.contains(MEDIA) }.also { check(it.isNotEmpty()) }
+    val media = metaMediaClass().name
+    val repos = listOf(
+        "com.instagram.barcelona.share.permalink.data.PermalinkRepository",
+        "com.instagram.barcelona.share.permalink.data.PermalinkUrlRepository",
+    )
+    repos.flatMap { repo ->
+        findMethod { matcher { declaredClass = repo } }
+    }.filter { it.paramTypeNames.contains(media) }.also { check(it.isNotEmpty()) }
 }
 
-private fun org.luckypray.dexkit.DexKitBridge.pandoGetter(owner: String, field: String, returns: String) =
-    findMethod {
-        matcher { declaredClass = owner; returnType = returns; paramCount = 0; usingNumbers(field.hashCode()) }
-    }.single { !Modifier.isStatic(it.modifiers) }
+val mediaCodeMethodFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaMediaClass().name, "code", "java.lang.String")!!
+}
 
-val mediaCodeFingerprint = findMethodDirect { pandoGetter(MEDIA, "code", "java.lang.String") }
-val mediaUserFingerprint = findMethodDirect { pandoGetter(MEDIA, "user", USER) }
-val userNameFingerprint = findMethodDirect { pandoGetter(USER, "username", "java.lang.String") }
+val mediaCodeFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)!!
+    metaSerializerField(pojo.typeName, "code", "java.lang.String")
+}
+
+val mediaUserMethodFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaMediaClass().name, "user", metaUserClass().name)!!
+}
+
+val mediaUserFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)!!
+    metaSerializerField(pojo.typeName, "user", metaUserClass().name)
+}
+
+val userNameFingerprint = findMethodDirect {
+    metaUserUsernameGetter(metaUserClass().name)
+}

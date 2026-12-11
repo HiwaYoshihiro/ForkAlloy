@@ -19,6 +19,7 @@ val GhostViewOnce = patch(
         "while media you opened stays marked as seen on this device.",
 ) {
     ViewOnceSeenStore.init(appContext)
+    VisualSeenApplier.mediaClass = ::ghostMediaClassFingerprint.clazz
 
     ::visualSeenSendFingerprint.hookMethod { before { param -> block(param, "view-once seen", seenCount = 1) } }
 
@@ -145,7 +146,8 @@ private object MutationModel {
 }
 
 private object VisualSeenApplier {
-    private const val MEDIA = "com.instagram.feed.media.Media"
+    @Volatile
+    var mediaClass: Class<*>? = null
 
     private class VisualModel(val seenCount: Field, val seenUsers: Field)
     private class ItemModel(val visualFields: List<Pair<Field, VisualModel>>, val stringFields: List<Field>)
@@ -203,7 +205,8 @@ private object VisualSeenApplier {
             val fields = type.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
             val ints = fields.filter { it.type == Int::class.javaPrimitiveType }
             val sets = fields.filter { it.type == Set::class.java }
-            val hasMedia = fields.any { it.type.name == MEDIA }
+            val hasMedia = mediaClass?.let { cls -> fields.any { it.type == cls } }
+                ?: fields.any { it.type.name == "com.instagram.feed.media.Media" }
             if (ints.size == 1 && sets.size == 1 && hasMedia) {
                 VisualModel(ints[0].apply { isAccessible = true }, sets[0].apply { isAccessible = true })
             } else NONE

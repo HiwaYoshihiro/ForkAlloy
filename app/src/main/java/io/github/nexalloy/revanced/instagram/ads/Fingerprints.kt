@@ -1,7 +1,13 @@
 package io.github.nexalloy.revanced.instagram.ads
 
+import io.github.nexalloy.morphe.findClassDirect
+import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
+import io.github.nexalloy.revanced.shared.metaMediaClass
+import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
+import io.github.nexalloy.revanced.shared.metaSerializerField
+import io.github.nexalloy.revanced.shared.pandoGetterOrNull
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Modifier
 
@@ -14,7 +20,6 @@ val adInsertGateFingerprint = findMethodDirect {
     }.single()
 }
 
-private const val MEDIA = "com.instagram.feed.media.Media"
 private const val USER_SESSION = "com.instagram.common.session.UserSession"
 private const val LIST = "java.util.List"
 
@@ -47,14 +52,28 @@ val reelsPageSourceMethodsFingerprint = findMethodListDirect {
     }.filter { !Modifier.isAbstract(it.modifiers) }
 }
 
+val reelsMediaClassFingerprint = findClassDirect { metaMediaClass() }
+
+val reelsMediaPojoFieldFingerprint = findFieldDirect {
+    metaPojoFieldOrNull(metaMediaClass().name) ?: error("Media POJO field not found")
+}
+
+val mediaPaidPartnershipFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "is_paid_partnership", "java.lang.Boolean")
+}
+
+val mediaBoostedStatusFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "boosted_status", "java.lang.String")
+}
+
 val mediaPaidPartnershipGetterFingerprint = findMethodDirect {
-    findMethod {
-        matcher { declaredClass(MEDIA); paramCount = 0; returnType = "java.lang.Boolean"; usingNumbers("is_paid_partnership".hashCode()) }
-    }.single()
+    pandoGetterOrNull(metaMediaClass().name, "is_paid_partnership", "java.lang.Boolean")
+        ?: error("paid partnership Pando getter not found")
 }
 
 val mediaBoostedStatusGetterFingerprint = findMethodDirect {
-    findMethod {
-        matcher { declaredClass(MEDIA); paramCount = 0; returnType = "java.lang.String"; usingNumbers("boosted_status".hashCode()) }
-    }.single()
+    pandoGetterOrNull(metaMediaClass().name, "boosted_status", "java.lang.String")
+        ?: error("boosted status Pando getter not found")
 }

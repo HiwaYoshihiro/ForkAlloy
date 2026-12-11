@@ -1,11 +1,17 @@
 package io.github.nexalloy.revanced.instagram.dm
 
 import app.morphe.extension.shared.Logger
+import io.github.nexalloy.PatchExecutor
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findFieldListDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaMediaClass
+import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
+import io.github.nexalloy.revanced.shared.metaSerializerField
+import io.github.nexalloy.revanced.shared.pandoGetterOrNull
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.query.matchers.MethodMatcher
@@ -100,10 +106,32 @@ private val MESSAGE_FIELD_KEYS = listOf(
 
 private fun DexKitBridge.messageFields(): Map<String, FieldData> = once("messageFields") {
     val parser = messageParserClass()
+    val parserSuper = parser.superClass?.name
+    val jsonMethods = parser.methods.filter(::isJsonEntryPoint)
+    val helperClasses = jsonMethods
+        .flatMap { it.invokes }
+        .mapNotNull { it.declaredClass }
+        .filter { cls ->
+            cls.name != parser.name &&
+                (parserSuper == null || cls.superClass?.name == parserSuper || !cls.name.startsWith("com.instagram."))
+        }
+        .distinctBy { it.name }
+    val searchMethods = buildList {
+        addAll(parser.methods)
+        helperClasses.forEach { addAll(it.methods) }
+        // Fallback if future builds split base field parsing into another DirectMessage helper class.
+        if (helperClasses.isEmpty()) {
+            methodsUsingStrings(MESSAGE_MARKER_STRINGS)
+                .mapNotNull { it.declaredClass }
+                .filter { it.name != parser.name && (parserSuper == null || it.superClass?.name == parserSuper) }
+                .distinctBy { it.name }
+                .forEach { addAll(it.methods) }
+        }
+    }
     val found = HashMap<String, FieldData>(MESSAGE_FIELD_KEYS.size)
     val cachedInstructions = HashMap<MethodData, List<org.luckypray.dexkit.result.InstructionData>>()
 
-    for (method in parser.methods) {
+    for (method in searchMethods) {
         if (found.size == MESSAGE_FIELD_KEYS.size) break
 
         val used = runCatching { method.usingStrings.toHashSet() }.getOrNull()
@@ -132,7 +160,7 @@ private fun DexKitBridge.messageFields(): Map<String, FieldData> = once("message
             matcher { usingEqStrings(key); paramTypes("int"); returnType = STRING }
         }.filter { java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.descriptor }.toSet()
         if (pools.isEmpty()) continue
-        val sites = parser.methods.flatMap { method ->
+        val sites = searchMethods.flatMap { method ->
             val code = cachedInstructions.getOrPut(method) {
                 runCatching { method.instructions }.getOrNull().orEmpty()
             }
@@ -185,19 +213,30 @@ private const val AUDIO_INFO = "com.instagram.api.schemas.AudioInfoIntf"
  * writes, so neither depends on an obfuscated name.
  */
 internal val voiceMediaField = findFieldDirect {
-    val media = "com.instagram.feed.media.Media"
+    val media = metaMediaClass().name
     val candidates = messageField("voice_media").type.fields.filter { it.typeName == media }
     candidates.singleOrNull() ?: candidates.first()
 }
 
+internal val voiceMediaPojoField = findFieldDirect {
+    metaPojoFieldOrNull(metaMediaClass().name) ?: error("Media POJO field not found")
+}
+
+internal val voiceAudioInfoField = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "audio", AUDIO_INFO)
+}
+
 internal val voiceAudioInfoMethod = findMethodDirect {
-    findMethod {
-        matcher {
-            declaredClass("com.instagram.feed.media.Media")
-            paramCount = 0
-            returnType = AUDIO_INFO
-        }
-    }.single { !it.isStaticMethod() }
+    val media = metaMediaClass().name
+    pandoGetterOrNull(media, "audio", AUDIO_INFO)
+        ?: findMethod {
+            matcher {
+                declaredClass(media)
+                paramCount = 0
+                returnType = AUDIO_INFO
+            }
+        }.single { !it.isStaticMethod() }
 }
 
 internal val voiceAudioSrcMethod = findMethodDirect {
@@ -226,14 +265,24 @@ internal val voiceAudioSrcMethod = findMethodDirect {
  */
 internal object VoiceAudio {
     @Volatile var mediaField: java.lang.reflect.Field? = null
-    @Volatile var infoMethod: java.lang.reflect.Method? = null
+    @Volatile var infoAccessor: MetaFieldAccessor? = null
     @Volatile var srcMethod: java.lang.reflect.Method? = null
+
+    fun bind(executor: PatchExecutor) = with(executor) {
+        mediaField = ::voiceMediaField.field.apply { isAccessible = true }
+        infoAccessor = MetaFieldAccessor(
+            ::voiceMediaPojoField.fieldOrNull,
+            ::voiceAudioInfoField.fieldOrNull,
+            ::voiceAudioInfoMethod.methodOrNull,
+        ).also { check(it.isAvailable) { "voice audio info accessor not found" } }
+        srcMethod = ::voiceAudioSrcMethod.method.apply { isAccessible = true }
+    }
 
     /** The address of a voice message's recording, or null when this build stores it elsewhere. */
     fun url(voice: Any?): String? {
         if (voice == null) return null
         val media = runCatching { mediaField?.get(voice) }.getOrNull() ?: return null
-        val info = runCatching { infoMethod?.invoke(media) }.getOrNull() ?: return null
+        val info = runCatching { infoAccessor?.get(media) }.getOrNull() ?: return null
         return runCatching { srcMethod?.invoke(info) as? String }.getOrNull()
     }
 }

@@ -6,6 +6,7 @@ import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.MediaDownloadCore
 import io.github.nexalloy.revanced.instagram.download.MediaResolver
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
@@ -20,7 +21,12 @@ val ShowReelTime = patch(
     val render = ::reelTitleRenderFingerprint.method
     val title = render.declaringClass
     val textClass = ::reelSubtitleTextClassFingerprint.clazz
-    val takenAt = ::mediaTakenAtGetterFingerprint.method.apply { isAccessible = true }
+    val takenAt = MetaFieldAccessor(
+        ::mediaPojoFieldFingerprint.fieldOrNull,
+        ::mediaTakenAtFieldFingerprint.fieldOrNull,
+        ::mediaTakenAtGetterFingerprint.methodOrNull,
+    )
+    check(takenAt.isAvailable) { "no taken_at accessor found" }
     val ctor = textClass.declaredConstructors.single().apply { isAccessible = true }
     val takes = ctor.parameterTypes
     check(
@@ -50,7 +56,7 @@ val ShowReelTime = patch(
             runCatching {
                 val parts = param.result?.let(::partsOf) ?: return@runCatching
                 val media = reelMedia(param.thisObject, setOf(takes[1], takes[2])) ?: return@runCatching
-                val seconds = takenAt.invoke(media) as? Long ?: return@runCatching
+                val seconds = takenAt.get(media) as? Long ?: return@runCatching
                 if (seconds <= 0) return@runCatching
                 val s = session.get(param.thisObject)
                 val line = ctor.newInstance(

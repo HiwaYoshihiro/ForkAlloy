@@ -34,6 +34,7 @@ import io.github.nexalloy.revanced.instagram.download.I18n
 import io.github.nexalloy.revanced.instagram.download.MediaDownloadCore
 import io.github.nexalloy.revanced.instagram.download.MediaResolver
 import io.github.nexalloy.revanced.instagram.download.MediaSaver
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -44,7 +45,6 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 private const val REEL_VIEW_GROUP = "com.instagram.reels.viewer.common.ReelViewGroup"
-private const val USER = "com.instagram.user.model.User"
 private const val IG_ACTIVITY = "com.instagram.base.activity.IgFragmentActivity"
 private const val HEADER = "reel_viewer_text_container"
 private const val TITLE = "reel_viewer_title"
@@ -64,10 +64,24 @@ val StoryMentions = patch(
     val page = itemField.declaringClass
     val viewField = generateSequence<Class<*>>(page) { it.superclass }.flatMap { it.declaredFields.asSequence() }
         .single { !Modifier.isStatic(it.modifiers) && it.type.name == REEL_VIEW_GROUP }.apply { isAccessible = true }
-    Mentions.mentionsGetter = ::mediaReelMentionsGetterFingerprint.method.apply { isAccessible = true }
-    Mentions.fullNameGetter = runCatching { ::userFullNameGetterFingerprint.method }.getOrNull()
-    Mentions.pictureGetter = runCatching { ::userProfilePicGetterFingerprint.method }.getOrNull()
-    Mentions.userType = USER.findClassOrNull(classLoader)
+    val mentions = MetaFieldAccessor(
+        ::storyMediaPojoFieldFingerprint.fieldOrNull,
+        ::mediaReelMentionsFieldFingerprint.fieldOrNull,
+        ::mediaReelMentionsGetterFingerprint.methodOrNull,
+    )
+    check(mentions.isAvailable) { "no reel_mentions accessor found" }
+    Mentions.mentionsAccessor = mentions
+    Mentions.fullNameAccessor = MetaFieldAccessor(
+        ::storyUserPojoFieldFingerprint.fieldOrNull,
+        ::userFullNameFieldFingerprint.fieldOrNull,
+        ::userFullNameGetterFingerprint.methodOrNull,
+    )
+    Mentions.pictureAccessor = MetaFieldAccessor(
+        ::storyUserPojoFieldFingerprint.fieldOrNull,
+        ::userProfilePicFieldFingerprint.fieldOrNull,
+        ::userProfilePicGetterFingerprint.methodOrNull,
+    )
+    Mentions.userType = ::storyUserClassFingerprint.clazz
 
     binds.forEach { bind ->
         bind.hookMethod {
@@ -97,9 +111,9 @@ private class Pill(context: Context) : TextView(context) {
 }
 
 private object Mentions {
-    var mentionsGetter: Method? = null
-    var fullNameGetter: Method? = null
-    var pictureGetter: Method? = null
+    var mentionsAccessor: MetaFieldAccessor? = null
+    var fullNameAccessor: MetaFieldAccessor? = null
+    var pictureAccessor: MetaFieldAccessor? = null
     var userType: Class<*>? = null
 
     private val latest = WeakHashMap<View, Any>()
@@ -136,15 +150,15 @@ private object Mentions {
     }
 
     private fun people(media: Any?): List<Person> {
-        val getter = mentionsGetter ?: return emptyList()
-        if (media == null || !getter.declaringClass.isInstance(media)) return emptyList()
-        val list = runCatching { getter.invoke(media) as? List<*> }.getOrNull() ?: return emptyList()
+        val accessor = mentionsAccessor ?: return emptyList()
+        if (media == null) return emptyList()
+        val list = runCatching { accessor.get(media) as? List<*> }.getOrNull() ?: return emptyList()
         val seen = HashSet<String>()
         return list.mapNotNull { mention ->
             val user = mention?.let(::userOf) ?: return@mapNotNull null
             val username = MediaResolver.usernameOfUser(user)?.takeIf { it.isNotBlank() && seen.add(it) } ?: return@mapNotNull null
-            val name = fullNameGetter?.let { runCatching { it.invoke(user) as? String }.getOrNull() }?.takeIf { it.isNotBlank() }
-            val pic = pictureGetter?.let { g -> runCatching { g.invoke(user) }.getOrNull() }
+            val name = fullNameAccessor?.let { runCatching { it.get(user) as? String }.getOrNull() }?.takeIf { it.isNotBlank() }
+            val pic = pictureAccessor?.let { a -> runCatching { a.get(user) }.getOrNull() }
                 ?.let { if (it is String) it else MediaResolver.imageUrlOf(it) }
             Person(username, name, pic)
         }

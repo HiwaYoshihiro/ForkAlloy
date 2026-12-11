@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.instagram.download
 
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import io.github.nexalloy.revanced.shared.media.Dash
 import java.lang.reflect.Method
 
@@ -9,9 +10,8 @@ internal object AudioSource {
 
     private const val MUSIC_INFO = "com.instagram.api.schemas.MusicInfo"
     private const val TRACK_DATA = "com.instagram.api.schemas.TrackData"
-    private const val MUSIC_CONSUMPTION = "com.instagram.music.common.model.MusicConsumptionModel"
 
-    private var holders: List<Method> = emptyList()
+    private var holders: List<MetaFieldAccessor> = emptyList()
     private var musicInfo: Class<*>? = null
     private var trackGetter: Method? = null
     private var consumptionGetter: Method? = null
@@ -19,15 +19,26 @@ internal object AudioSource {
     private var startGetter: Method? = null
     private var lengthGetter: Method? = null
 
-    fun bind(cl: ClassLoader, holders: List<Method>, track: Method, consumption: Method, url: Method, start: Method, length: Method) {
-        fun viaInterface(name: String, m: Method) = cl.loadClass(name).getMethod(m.name)
-        this.holders = holders.onEach { it.isAccessible = true }
-        musicInfo = cl.loadClass(MUSIC_INFO)
-        trackGetter = viaInterface(MUSIC_INFO, track)
-        consumptionGetter = viaInterface(MUSIC_INFO, consumption)
-        urlGetter = viaInterface(TRACK_DATA, url)
-        startGetter = viaInterface(MUSIC_CONSUMPTION, start)
-        lengthGetter = viaInterface(MUSIC_CONSUMPTION, length)
+    fun bind(
+        cl: ClassLoader,
+        holders: List<MetaFieldAccessor>,
+        track: Method,
+        consumption: Method,
+        url: Method,
+        start: Method,
+        length: Method,
+    ) {
+        fun viaInterface(cls: Class<*>, m: Method) = cls.getMethod(m.name)
+        this.holders = holders.filter { it.isAvailable }
+        val infoClass = cl.loadClass(MUSIC_INFO)
+        musicInfo = infoClass
+        trackGetter = viaInterface(infoClass, track)
+        val boundConsumption = viaInterface(infoClass, consumption)
+        consumptionGetter = boundConsumption
+        urlGetter = viaInterface(cl.loadClass(TRACK_DATA), url)
+        val consumptionClass = boundConsumption.returnType
+        startGetter = viaInterface(consumptionClass, start)
+        lengthGetter = viaInterface(consumptionClass, length)
     }
 
     fun of(media: Any?, parent: Any? = null): Audio? {
@@ -41,7 +52,7 @@ internal object AudioSource {
 
     private fun music(media: Any): Audio? {
         val info = holders.firstNotNullOfOrNull { holder ->
-            val value = runCatching { holder.invoke(media) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            val value = runCatching { holder.get(media) }.getOrNull() ?: return@firstNotNullOfOrNull null
             musicInfoOf(value)
         } ?: return null
         val track = runCatching { trackGetter?.invoke(info) }.getOrNull() ?: return null

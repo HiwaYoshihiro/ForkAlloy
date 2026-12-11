@@ -20,8 +20,6 @@ internal fun addReelsRule(name: String, rule: ReelsRule) {
     synchronized(rules) { if (rules.none { it.first == name }) rules += name to rule }
 }
 
-private const val MEDIA = "com.instagram.feed.media.Media"
-
 private val PICKED_BY_INSTAGRAM = setOf(
     "clips_viewer_clips_tab",
     "clips_viewer_homecoming_fyp",
@@ -41,10 +39,14 @@ private val NONE = Any()
 private val mediaFields = ConcurrentHashMap<Class<*>, Any>()
 private val callbackStringFields = ConcurrentHashMap<Class<*>, List<Field>>()
 
+@Volatile
+private var mediaClass: Class<*>? = null
+
 private fun mediaOf(item: Any): Any? {
+    val targetMedia = mediaClass ?: return null
     val field = mediaFields.getOrPut(item.javaClass) {
         item.javaClass.declaredFields
-            .filter { it.type.name == MEDIA && !Modifier.isStatic(it.modifiers) }
+            .filter { it.type == targetMedia && !Modifier.isStatic(it.modifiers) }
             .singleOrNull()?.apply { isAccessible = true } ?: NONE
     } as? Field ?: return null
     return runCatching { field.get(item) }.getOrNull()
@@ -100,6 +102,7 @@ private fun filter(items: List<*>): List<*>? {
 }
 
 internal val ReelsPageFilterHook = patch(name = "<ReelsPageFilterHook>") {
+    mediaClass = ::reelsMediaClassFingerprint.clazz
     val callback = ::reelsPageCallbackFingerprint.method
     val sources = ::reelsPageSourceMethodsFingerprint.dexMethodList.map { it.toMethod() }
     check(sources.isNotEmpty()) { "no Reels page source found" }

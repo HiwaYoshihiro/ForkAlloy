@@ -23,8 +23,8 @@ internal object OpenExternalUrlFingerprint : Fingerprint(
 internal object OpenExternalBrowserFingerprint : Fingerprint(
     classFingerprint = OpenExternalUrlFingerprint,
     returnType = "Z",
-    parameters = listOf("Ljava/lang/String;"),
     strings = listOf("SecurityException opening external app"),
+    custom = { paramCount = 1 },
 )
 
 internal object OpenUrlInAppFingerprint : Fingerprint(

@@ -16,11 +16,14 @@ val HideAI = patch(
     var landed = 0
 
     if (layer("gmail:hide-ai:eligibility") {
-            val ineligible = ::gmailGenAiIneligibleFieldFingerprint.field.apply { isAccessible = true }.get(null)
+            val ineligibleField = ::gmailGenAiIneligibleFieldFingerprint.field.apply { isAccessible = true }
+            val ineligible = ineligibleField.get(null)
             checkNotNull(ineligible) { "GenAI ineligible singleton is null" }
-            ::gmailGenAiEligibilityCtorFingerprint.constructor.hookMethod {
+            val ctor = ::gmailGenAiEligibilityCtorFingerprint.constructor
+            val indices = gmailAiFeatureIndices(ctor.declaringClass, ctor.parameterTypes, ineligibleField.type)
+            ctor.hookMethod {
                 before { param ->
-                    for (idx in GMAIL_AI_FEATURE_INDICES) {
+                    for (idx in indices) {
                         if (idx < param.args.size) param.args[idx] = ineligible
                     }
                 }
@@ -267,4 +270,41 @@ internal object GmailLinkCleaner {
             .build()
             .toString()
     }
+}
+
+val RemoveTelemetry = patch(
+    name = "Remove telemetry",
+    description = "Disables Gmail link-click logging, survey host fetching, and GrowthKit promo sync.",
+) {
+    var landed = 0
+
+    if (layer("gmail:telemetry:link-click") {
+            ::gmailLinkClickLogFingerprint.method.hookMethod {
+                before { it.result = null }
+            }
+        }
+    ) landed++
+
+    if (layer("gmail:telemetry:survey-host") {
+            ::gmailSurveyHostGetterFingerprint.method.hookMethod {
+                before { it.result = "scone-pa.invalid" }
+            }
+        }
+    ) landed++
+
+    if (layer("gmail:telemetry:growthkit") {
+            val futureClass = classLoader.loadClass("com.google.common.util.concurrent.SettableFuture")
+            val create = futureClass.getMethod("create")
+            val set = futureClass.getMethod("set", Any::class.java)
+            ::gmailGrowthKitStartFingerprint.method.hookMethod {
+                before { param ->
+                    val future = create.invoke(null)
+                    set.invoke(future, null)
+                    param.result = future
+                }
+            }
+        }
+    ) landed++
+
+    check(landed > 0) { "No Gmail Remove telemetry layer resolved" }
 }

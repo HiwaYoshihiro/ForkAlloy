@@ -59,9 +59,7 @@ val SaveDeletedMessages = patch(
     val kept = KeptMessages()
 
     val keptMedia = KeptMediaIds(appContext)
-    VoiceAudio.mediaField = ::voiceMediaField.field.apply { isAccessible = true }
-    VoiceAudio.infoMethod = ::voiceAudioInfoMethod.method.apply { isAccessible = true }
-    VoiceAudio.srcMethod = ::voiceAudioSrcMethod.method.apply { isAccessible = true }
+    VoiceAudio.bind(this)
     val media = UnsentMediaCache(appContext, message, keptMedia)
     keptMedia.onEvict = { ids -> media.drop(ids) }
 

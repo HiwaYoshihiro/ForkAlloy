@@ -680,6 +680,9 @@ class PatchExecutor(
     val KProperty0<FindFieldFunc>.field
         get() = dexField.toField()
 
+    val KProperty0<FindFieldFunc>.fieldOrNull: Field?
+        get() = runCatching { field }.onFailure { logResolveMiss(this, it) }.getOrNull()
+
     val KProperty0<FindFieldListFunc>.fieldList: List<Field>
         get() = dexkit.getFieldsDirect(this.name, wrapFindList(this.name, this.get()) { it.descriptor })
             .map { it.toField() }

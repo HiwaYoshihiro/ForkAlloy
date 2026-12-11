@@ -34,14 +34,16 @@ val UnlockDownloads = patch(
     ::offlineVideoEnabledFingerprints.dexMethodList.forEach { it.hookMethod(returnConstant(true)) }
 
     listOf(
-        ::videoDownloadableField to ::videoDownloadableAccessors,
-        ::gifDownloadableField to ::gifDownloadableAccessors,
-        ::imageDownloadableField to ::imageDownloadableAccessors,
-    ).forEach { (fieldRef, accessorsRef) ->
+        Triple(::videoDownloadableField, ::videoDownloadableAccessors, true),
+        Triple(::gifDownloadableField, ::gifDownloadableAccessors, true),
+        // R8 can inline MediaContentImage's simple boolean getter and drop the method completely;
+        // constructor hooks still force the underlying field to true.
+        Triple(::imageDownloadableField, ::imageDownloadableAccessors, false),
+    ).forEach { (fieldRef, accessorsRef, requireAccessors) ->
         val field = fieldRef.field.apply { isAccessible = true }
 
         val accessors = accessorsRef.dexMethodList
-        if (accessors.isEmpty()) throw Exception("No isDownloadable accessor for ${field.declaringClass.name}")
+        if (accessors.isEmpty() && requireAccessors) throw Exception("No isDownloadable accessor for ${field.declaringClass.name}")
         accessors.forEach { it.hookMethod(returnConstant(true)) }
 
         XposedBridge.hookAllConstructors(field.declaringClass, object : XC_MethodHook() {

@@ -32,9 +32,7 @@ val DownloadVoiceMessages = patch(
     description = "Adds Save to the menu you get when you hold a voice message in a chat. It saves the recording as an audio file.",
 ) {
     val voiceField = ::messageVoiceMediaField.field.apply { isAccessible = true }
-    VoiceAudio.mediaField = ::voiceMediaField.field.apply { isAccessible = true }
-    VoiceAudio.infoMethod = ::voiceAudioInfoMethod.method.apply { isAccessible = true }
-    VoiceAudio.srcMethod = ::voiceAudioSrcMethod.method.apply { isAccessible = true }
+    VoiceAudio.bind(this)
     val messageClass = voiceField.declaringClass
     val saveFlag = ::messageMenuActionGuardsFingerprint.fieldList.chunked(2).firstOrNull { pair ->
         val action = pair.getOrNull(1) ?: return@firstOrNull false

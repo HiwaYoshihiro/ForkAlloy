@@ -1,6 +1,7 @@
 package io.github.nexalloy.revanced.instagram.comment
 
 import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.revanced.shared.metaMediaClass
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.ClassData
 import org.luckypray.dexkit.result.MethodData
@@ -9,7 +10,6 @@ import java.lang.reflect.Modifier
 private const val INT = "int"
 private const val INTEGER = "java.lang.Integer"
 private const val GIPHY = "com.instagram.api.schemas.CommentGiphyMediaInfoIntf"
-private const val MEDIA = "com.instagram.feed.media.Media"
 
 /**
  * The comment action sheet's row object.
@@ -39,10 +39,11 @@ internal val commentMenuRowsFingerprint = findMethodDirect {
     val ctor = commentMenuRowCtorFingerprint().descriptor
     findMethod {
         matcher {
-            returnType = "java.util.ArrayList"
             addInvoke(ctor)
         }
-    }.single()
+    }.single {
+        it.returnTypeName == "java.util.ArrayList" || it.returnTypeName == "java.util.List"
+    }
 }
 
 private fun MethodData.isStaticMethod() = Modifier.isStatic(modifiers)
@@ -76,6 +77,7 @@ private fun DexKitBridge.rawCommentInterface(): ClassData = onceOf("rawCommentIn
  */
 internal val commentMediaInfoFingerprint = findMethodDirect {
     val raw = rawCommentInterface()
+    val media = metaMediaClass().name
     val candidates = findMethod { matcher { usingEqStrings("media_comment_info") } }
         .flatMap { method -> runCatching { method.instructions }.getOrNull().orEmpty() }
         .mapNotNull { it.methodRef }
@@ -85,15 +87,16 @@ internal val commentMediaInfoFingerprint = findMethodDirect {
     // More than one getter sits next to that key. The media one is the one whose payload can hand
     // back a Media, so ask for that instead of trusting the order.
     val withMedia = candidates.filter { m ->
-        m.returnType?.methods?.any { g -> g.paramCount == 0 && g.returnTypeName == MEDIA } == true
+        m.returnType?.methods?.any { g -> g.paramCount == 0 && g.returnTypeName == media } == true
     }
     withMedia.singleOrNull() ?: withMedia.firstOrNull() ?: candidates.single()
 }
 
 /** The `Media` accessor on whatever interface [commentMediaInfoFingerprint] hands back. */
 internal val commentMediaGetterFingerprint = findMethodDirect {
+    val media = metaMediaClass().name
     val info = commentMediaInfoFingerprint().returnType ?: error("media_comment_info has no return type")
-    info.methods.single { it.paramCount == 0 && it.returnTypeName == MEDIA }
+    info.methods.single { it.paramCount == 0 && it.returnTypeName == media }
 }
 
 /** The GIF accessor on the raw comment. */

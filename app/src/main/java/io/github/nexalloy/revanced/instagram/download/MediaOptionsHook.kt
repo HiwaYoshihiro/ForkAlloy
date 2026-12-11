@@ -163,12 +163,64 @@ internal object MediaOptionsHook {
         if (param.args[1] !== downloadOption) return
         val carrier = audioOption ?: return
         val adder = reelRowAdder ?: return
+        if (Modifier.isStatic(adder.modifiers) && adder.parameterCount == 4) {
+            afterStaticReelRowAdded(param, carrier, adder)
+            return
+        }
         val helper = param.thisObject ?: return
         if (!hasAudio(mediaOf(helper))) return
         val ctx = param.args[0] as? Context ?: return
         addingReelRow.set(true)
         try {
             adder.invoke(helper, ctx, carrier, param.args[2], param.args[3], downloadIcon, I18n.t(ctx, R.string.ig_dl_audio_title))
+        } catch (t: Throwable) {
+            ModuleLog.line("(NA|Menu) reel audio row failed: $t")
+        } finally {
+            addingReelRow.set(false)
+        }
+    }
+
+    @Volatile private var reelRowListField: java.lang.reflect.Field? = null
+    @Volatile private var reelRowLabelField: java.lang.reflect.Field? = null
+    @Volatile private var reelRowIconField: java.lang.reflect.Field? = null
+
+    private fun afterStaticReelRowAdded(param: XC_MethodHook.MethodHookParam, carrier: Any, adder: Method) {
+        val helper = param.args.getOrNull(3) ?: return
+        val builder = param.args.getOrNull(2) ?: return
+        if (!hasAudio(mediaOf(helper))) return
+        val ctx = (MediaResolver.fieldOfType(helper, Context::class.java) as? Context)
+            ?: AndroidAppHelper.currentApplication()
+            ?: return
+        val listField = reelRowListField ?: generateSequence<Class<*>>(builder.javaClass) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .firstOrNull { !Modifier.isStatic(it.modifiers) && java.util.LinkedList::class.java.isAssignableFrom(it.type) }
+            ?.apply { isAccessible = true }
+            ?.also { reelRowListField = it }
+            ?: return
+        @Suppress("UNCHECKED_CAST")
+        val rows = runCatching { listField.get(builder) as? MutableList<Any?> }.getOrNull() ?: return
+        val downloadRow = rows.lastOrNull() ?: return
+        addingReelRow.set(true)
+        try {
+            adder.invoke(null, param.args[0], carrier, builder, helper)
+            val audioRow = rows.lastOrNull()?.takeIf { it !== downloadRow } ?: return
+            val labelField = reelRowLabelField ?: downloadRow.javaClass.declaredFields.firstOrNull { f ->
+                !Modifier.isStatic(f.modifiers) && CharSequence::class.java.isAssignableFrom(f.type) && runCatching {
+                    f.isAccessible = true
+                    (f.get(downloadRow) as? CharSequence)?.isNotEmpty() == true
+                }.getOrDefault(false)
+            }?.also { reelRowLabelField = it }
+            labelField?.set(audioRow, I18n.t(ctx, R.string.ig_dl_audio_title))
+            val dlIcon = downloadIcon
+            if (dlIcon != null) {
+                val iconField = reelRowIconField ?: downloadRow.javaClass.declaredFields.firstOrNull { f ->
+                    !Modifier.isStatic(f.modifiers) && f.type == Int::class.javaPrimitiveType && runCatching {
+                        f.isAccessible = true
+                        f.getInt(downloadRow) == dlIcon
+                    }.getOrDefault(false)
+                }?.also { reelRowIconField = it }
+                iconField?.setInt(audioRow, dlIcon)
+            }
         } catch (t: Throwable) {
             ModuleLog.line("(NA|Menu) reel audio row failed: $t")
         } finally {

@@ -6,6 +6,8 @@ import io.github.nexalloy.community.canva.CANVA_PACKAGE_NAME
 import io.github.nexalloy.community.canva.CanvaPatches
 import io.github.nexalloy.community.chatgpt.CHATGPT_PACKAGE_NAME
 import io.github.nexalloy.community.chatgpt.ChatGptPatches
+import io.github.nexalloy.community.gboard.GBOARD_PACKAGE_NAME
+import io.github.nexalloy.community.gboard.GboardPatches
 import io.github.nexalloy.community.netflix.NETFLIX_PACKAGE_NAME
 import io.github.nexalloy.community.netflix.NetflixPatches
 import io.github.nexalloy.community.pinterest.PINTEREST_PACKAGE_NAME
@@ -86,6 +88,7 @@ val appPatchConfigurations: List<AppPatchInfo> = listOf(
     AppPatchInfo("Canva", CANVA_PACKAGE_NAME, { CanvaPatches }),
     AppPatchInfo("Speedtest", SPEEDTEST_PACKAGE_NAME, { SpeedtestPatches }),
     AppPatchInfo("Shazam", SHAZAM_PACKAGE_NAME, { ShazamPatches }),
+    AppPatchInfo("Gboard", GBOARD_PACKAGE_NAME, { GboardPatches }),
 )
 
 val appPatchByPackage: Map<String, AppPatchInfo> = appPatchConfigurations.associateBy { it.packageName }

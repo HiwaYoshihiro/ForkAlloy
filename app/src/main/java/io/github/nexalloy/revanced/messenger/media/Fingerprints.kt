@@ -37,7 +37,7 @@ val storyMenuBuilderFingerprint = findMethodDirect {
     }.single()
 }
 
-private class StorySave(code: List<InstructionData>) {
+private class StorySave(bridge: DexKitBridge, code: List<InstructionData>) {
     val isOwn: MethodData
     val ownFlag: InstructionData
     val menuFactory: MethodData
@@ -62,26 +62,10 @@ private class StorySave(code: List<InstructionData>) {
         }.methodRef!!
         ownFlag = (ownAt until code.size).map { code[it] }.first { it.opcode == OP_IGET_BOOLEAN }
         check(ownFlag.fieldRef!!.declaredClassName == fragment)
-        val firstTest = (ownAt until code.size).first { code[it].opcode == OP_INSTANCE_OF }
-        controller = (firstTest downTo ownAt).map { code[it] }.first {
-            it.opcode == OP_INVOKE_STATIC && it.methodRef?.paramTypeNames == listOf(fragment)
-        }.methodRef!!
-        var i = firstTest
-        val types = mutableListOf<String>()
-        while (code[i].opcode == OP_INSTANCE_OF) { types += code[i].classRef!!.name; i += 2 }
-        saveable = types
 
         // Builds a menu row: static, five parameters, the fragment second and an int last.
-        //
-        // 588 put that call in the twelve instructions after the type checks, with the id constant
-        // first and the label constant second. 589 moved it above the checks and swapped which
-        // constant comes first, so neither position nor order can be relied on any more.
-        //
-        // The call is located by its own signature instead, and the two constants are read through
-        // the registers that consume them: the label resource is the operand of the String lookup,
-        // the item id is the last operand of the row call. That names them by role rather than by
-        // where they happen to sit.
-        val addItemAt = (0 until code.size).first { index ->
+        // Locate it after [ownAt] so unrelated branches earlier in `onClick` cannot be picked.
+        val addItemAt = (ownAt + 1 until code.size).first { index ->
             val method = code[index].methodRef ?: return@first false
             code[index].opcode == OP_INVOKE_STATIC &&
                 method.paramCount == 5 &&
@@ -90,7 +74,7 @@ private class StorySave(code: List<InstructionData>) {
         }
         addItem = code[addItemAt].methodRef!!
 
-        val leadingStart = maxOf(0, addItemAt - 12)
+        val leadingStart = maxOf(0, addItemAt - 16)
         val leading = (leadingStart until addItemAt).map { code[it] }
         val labelOfAt = (addItemAt - 1 downTo leadingStart).first {
             code[it].opcode == OP_INVOKE_STATIC && code[it].methodRef?.returnTypeName == "java.lang.String"
@@ -98,19 +82,54 @@ private class StorySave(code: List<InstructionData>) {
         labelOf = code[labelOfAt].methodRef!!
         icon = leading.last { it.opcode == OP_SGET_OBJECT }
 
+        // <=589 checked `instance-of` inline between [ownAt] and [addItemAt]; 590 extracted those
+        // `instance-of` checks into a zero-arg boolean helper on the card controller's base class.
+        val inlineTests = (ownAt until addItemAt).firstOrNull { code[it].opcode == OP_INSTANCE_OF }
+        if (inlineTests != null) {
+            controller = (inlineTests downTo ownAt).map { code[it] }.first {
+                it.opcode == OP_INVOKE_STATIC && it.methodRef?.paramTypeNames == listOf(fragment)
+            }.methodRef!!
+            var i = inlineTests
+            val types = mutableListOf<String>()
+            while (i < addItemAt && code[i].opcode == OP_INSTANCE_OF) {
+                types += code[i].classRef!!.name
+                i += 2
+            }
+            saveable = types
+        } else {
+            controller = (addItemAt - 1 downTo maxOf(ownAt, addItemAt - 24)).map { code[it] }.first {
+                it.opcode == OP_INVOKE_STATIC &&
+                    it.methodRef?.paramTypeNames == listOf(fragment) &&
+                    it.methodRef?.returnTypeName != "void"
+            }.methodRef!!
+            val predicateCall = leading.last {
+                it.opcode == OP_INVOKE_VIRTUAL &&
+                    it.methodRef?.declaredClassName == controller.returnTypeName &&
+                    it.methodRef?.paramCount == 0 &&
+                    it.methodRef?.returnTypeName == "boolean"
+            }.methodRef!!
+            val predicateCode = bridge.findMethod {
+                matcher {
+                    declaredClass = predicateCall.declaredClassName
+                    name = predicateCall.name
+                    returnType = "boolean"
+                    paramCount = 0
+                }
+            }.single().instructions
+            saveable = predicateCode.filter { it.opcode == OP_INSTANCE_OF }.map { it.classRef!!.name }
+            check(saveable.isNotEmpty()) { "no saveable card types in ${predicateCall.descriptor}" }
+        }
+
         // The label resource is the second operand of the String lookup; the item id is the last
-        // operand of the row call. Reading them through those registers names each constant by the
-        // role it plays instead of by its position.
-        //
-        // Both constants often sit in the same register, so the two searches must not overlap: the
-        // label is looked for before the lookup and the id between the lookup and the row call.
+        // operand of the row call. Search back from each consumer across [leadingStart] so both
+        // 589 (`label` then `id`) and 590 (`id` then `label`) resolve cleanly.
         fun literalIn(register: Int?, from: Int, until: Int): Long? = (until - 1 downTo from).firstOrNull {
             code[it].opcode == OP_CONST && register != null && code[it].registerOrNull(0) == register
         }?.let { code[it].literal }
 
         label = literalIn(code[labelOfAt].registerOrNull(1), leadingStart, labelOfAt)
             ?: error("no constant feeds the menu row's label lookup")
-        id = literalIn(code[addItemAt].registerOrNull(4), labelOfAt, addItemAt)
+        id = literalIn(code[addItemAt].registerOrNull(4), leadingStart, addItemAt)
             ?: error("no constant feeds the menu row's id")
     }
 }
@@ -132,7 +151,7 @@ private fun <T> cachedPerBridge(cache: IdentityHashMap<DexKitBridge, T>, bridge:
 }
 
 private fun DexKitBridge.storySave(): StorySave = cachedPerBridge(storySaveBridgeCache, this) {
-    StorySave(storyMenuBuilderFingerprint().instructions)
+    StorySave(this, storyMenuBuilderFingerprint().instructions)
 }
 
 val storyOwnCheckFingerprint = findMethodDirect { storySave().isOwn }

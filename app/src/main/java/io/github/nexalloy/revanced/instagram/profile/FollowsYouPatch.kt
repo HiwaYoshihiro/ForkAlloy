@@ -6,6 +6,7 @@ import android.widget.TextView
 import io.github.nexalloy.R
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.I18n
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,22 +33,37 @@ val FollowsYou = patch(
     name = "Show if a profile follows you",
     description = "Shows Follows you, Following each other or Doesn't follow you on someone's profile.",
 ) {
-    val friendship = ::userFriendshipStatusGetterFingerprint.method
+    val userPojo = ::profileUserPojoFieldFingerprint.fieldOrNull
+    val friendship = MetaFieldAccessor(
+        userPojo,
+        ::userFriendshipStatusFieldFingerprint.fieldOrNull,
+        ::userFriendshipStatusGetterFingerprint.methodOrNull,
+    )
+    check(friendship.isAvailable) { "no friendship_status accessor found" }
     val relationFollowedBy = runCatching { ::relationshipFollowedByGetterFingerprint.method }.getOrNull()
     val relationFollowing = runCatching { ::relationshipFollowingGetterFingerprint.method }.getOrNull()
-    val userFollowedBy = runCatching { ::userFollowedByGetterFingerprint.method }.getOrNull()
-    check(relationFollowedBy != null || userFollowedBy != null) { "no followed_by getter found" }
+    val userFollowedBy = MetaFieldAccessor(
+        userPojo,
+        ::userFollowedByFieldFingerprint.fieldOrNull,
+        ::userFollowedByGetterFingerprint.methodOrNull,
+    )
+    check(relationFollowedBy != null || userFollowedBy.isAvailable) { "no followed_by getter found" }
     dependsOn(ProfileHeaderHook)
     runCatching { ScreenAnswer.load(appContext, classLoader) }
     val reads = Reads(friendship, relationFollowedBy, relationFollowing, userFollowedBy)
     ProfileHeader.onBound { bound -> label(bound, reads) }
 }
 
-private class Reads(val friendship: Method, val followedBy: Method?, val following: Method?, val ownFollowedBy: Method?)
+private class Reads(
+    val friendship: MetaFieldAccessor,
+    val followedBy: Method?,
+    val following: Method?,
+    val ownFollowedBy: MetaFieldAccessor,
+)
 
 private fun statusFlag(user: Any, reads: Reads, getter: Method?): Boolean? {
     getter ?: return null
-    val status = runCatching { reads.friendship.invoke(user) }.getOrNull() ?: return null
+    val status = runCatching { reads.friendship.get(user) }.getOrNull() ?: return null
     val resolved = statusGetterCache.getOrPut(status.javaClass.name + "#" + getter.name) {
         runCatching { status.javaClass.getMethod(getter.name) }.getOrDefault(NO_STATUS_GETTER)
     } as? Method ?: return null
@@ -60,7 +76,7 @@ private fun relation(bound: ProfileHeader.Bound, reads: Reads): Relation? {
     var followedBy = screen?.let { answer.flag(it, ScreenAnswer.FOLLOWED_BY) }
     var following = if (followedBy != null) screen?.let { answer.flag(it, ScreenAnswer.FOLLOWING) } else null
     if (followedBy == null) followedBy = statusFlag(bound.user, reads, reads.followedBy)
-    if (followedBy == null) followedBy = reads.ownFollowedBy?.let { runCatching { it.invoke(bound.user) as? Boolean }.getOrNull() }
+    if (followedBy == null) followedBy = runCatching { reads.ownFollowedBy.get(bound.user) as? Boolean }.getOrNull()
     followedBy ?: return null
     if (following == null) following = statusFlag(bound.user, reads, reads.following)
     return when {

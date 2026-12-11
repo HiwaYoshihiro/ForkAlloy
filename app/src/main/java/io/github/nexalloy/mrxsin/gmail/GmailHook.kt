@@ -5,6 +5,7 @@ import io.github.nexalloy.mrxsin.gmail.ads.HideAds
 import io.github.nexalloy.mrxsin.gmail.community.BlockRemoteImages
 import io.github.nexalloy.mrxsin.gmail.community.HideAI
 import io.github.nexalloy.mrxsin.gmail.community.HideUpsells
+import io.github.nexalloy.mrxsin.gmail.community.RemoveTelemetry
 import io.github.nexalloy.mrxsin.gmail.community.StripLinkTrackers
 import io.github.nexalloy.mrxsin.gmail.community.TurnOffSmartCompose
 
@@ -17,4 +18,5 @@ val GmailPatches = arrayOf<Patch>(
     TurnOffSmartCompose,
     BlockRemoteImages,
     StripLinkTrackers,
+    RemoveTelemetry,
 )

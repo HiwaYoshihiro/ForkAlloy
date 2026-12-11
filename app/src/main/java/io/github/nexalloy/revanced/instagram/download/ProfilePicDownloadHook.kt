@@ -83,7 +83,7 @@ internal object ProfilePicDownloadHook {
         val user = ProfileHeader.lastUser
         val username = user?.let { UserUtils.callUsernameGetter(it) }
             ?: CarouselIndex.activityOf(ctx)?.let { usernameFromScreen(it) }
-        val bio = user?.let { u -> runCatching { ProfileHeader.biographyGetter?.invoke(u) as? String }.getOrNull() }
+        val bio = user?.let { u -> runCatching { ProfileHeader.biographyAccessor?.get(u) as? String }.getOrNull() }
         val url = fullSizeUrl(user) ?: extractUrl(v)
         val menu = PopupMenu(ctx, v)
         val items = listOfNotNull(
@@ -109,11 +109,13 @@ internal object ProfilePicDownloadHook {
     private var actionBarTitleId = -1
 
     private fun fullSizeUrl(user: Any?): String? {
-        val info = user?.let { runCatching { ProfileHeader.hdPictureGetter?.invoke(it) }.getOrNull() } ?: return null
+        val info = user?.let { runCatching { ProfileHeader.hdPictureAccessor?.get(it) }.getOrNull() } ?: return null
         val getter = getUrlMethodCache.getOrPut(info.javaClass) {
             runCatching { info.javaClass.getMethod("getUrl") }.getOrDefault(NO_METHOD)
-        } as? java.lang.reflect.Method ?: return null
-        return runCatching { getter.invoke(info) as? String }.getOrNull()?.takeIf { it.startsWith("http") }
+        } as? java.lang.reflect.Method
+        val direct = getter?.let { g -> runCatching { g.invoke(info) as? String }.getOrNull() }
+            ?: MediaResolver.imageUrlOf(info)
+        return direct?.takeIf { it.startsWith("http") }
     }
 
     private fun copy(ctx: Context, text: String) {

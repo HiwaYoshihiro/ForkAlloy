@@ -13,31 +13,36 @@ val ShowPostTime = patch(
 ) {
     val formatters = ::relativeTimeFormatterMethodsFingerprint.dexMethodList.map { it.toMethod() }
     check(formatters.isNotEmpty()) { "no relative time formatter" }
-    val rowTime = ::commentRowTimeFieldFingerprint.field
-    val rowClass = rowTime.declaringClass
     val inside = ThreadLocal.withInitial { 0 }
 
     fun scope(method: java.lang.reflect.Method, applies: (Any?) -> Boolean = { true }) = method.hookMethod {
-        before { param -> if (applies(param.thisObject)) inside.set(inside.get() + 1) else param.setObjectExtra("na_out", true) }
+        before { param -> if (applies(param.thisObject)) inside.set((inside.get() ?: 0) + 1) else param.setObjectExtra("na_out", true) }
         after { param ->
             if (param.getObjectExtra("na_out") == true) return@after
-            val now = inside.get() - 1
+            val now = (inside.get() ?: 0) - 1
             if (now <= 0) inside.remove() else inside.set(now)
         }
     }
 
     scope(::feedFooterBuilderFingerprint.method)
-    // Comment timestamps go through a Compose header whose source-information string Instagram
-    // dropped in 457. Losing it costs comment times only; the feed footer above still works.
-    layer("time:comment-header") { scope(::commentHeaderFingerprint.method) }
-    ::commentRowTimeReadersFingerprint.dexMethodList.map { it.toMethod() }.forEach { reader ->
-        scope(reader) { self -> self == null || holds(self, rowClass) }
+    // Comment timestamps go through Compose in newer builds or the legacy XML view holder in
+    // older builds. Keep both inside best-effort layers so losing one never breaks feed times.
+    layer("time:comment-header") {
+        val method = ::commentHeaderFingerprint.methodOrNull ?: ::commentComposeHeaderFingerprint.method
+        scope(method)
+    }
+    layer("time:comment-row-xml") {
+        val rowTime = ::commentRowTimeFieldFingerprint.fieldOrNull ?: return@layer
+        val rowClass = rowTime.declaringClass
+        ::commentRowTimeReadersFingerprint.dexMethodList.map { it.toMethod() }.forEach { reader ->
+            scope(reader) { self -> self == null || holds(self, rowClass) }
+        }
     }
 
     formatters.forEach { f ->
         f.hookMethod {
             after { param ->
-                if (inside.get() <= 0 || param.result !is String) return@after
+                if ((inside.get() ?: 0) <= 0 || param.result !is String) return@after
                 val ctx = param.args[0] as? Context ?: return@after
                 val seconds = (param.args[1] as? Number)?.toDouble() ?: return@after
                 if (seconds.isNaN() || seconds <= 0 || seconds > Long.MAX_VALUE / 1000.0) return@after

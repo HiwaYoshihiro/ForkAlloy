@@ -59,7 +59,7 @@ internal val videoTabDownloadHandlersFingerprint = findMethodListDirect {
     val matches = methodsUsing(VIDEO_TAB_DOWNLOAD_STRING).filter { method ->
         method.className.startsWith(VIDEO_TAB_PACKAGE) &&
             method.returnTypeName == VOID &&
-            method.paramCount == 1 &&
+            method.paramCount in 1..2 &&
             method.invokes.any { it.isSubscriptionCheck() } &&
             method.invokes.any {
                 it.className.startsWith(MODELS_PACKAGE) &&
@@ -174,7 +174,7 @@ private fun DexKitBridge.downloadableField(modelName: String): FieldData {
     throw Exception("Unable to resolve isDownloadable field of NewX $modelName ($owner)")
 }
 
-private fun DexKitBridge.downloadableAccessors(modelName: String): List<MethodData> {
+private fun DexKitBridge.downloadableAccessors(modelName: String, allowEmpty: Boolean = false): List<MethodData> {
     val field = downloadableField(modelName)
     val owner = field.className
     val clazz = findClass { matcher { className(owner) } }.single()
@@ -186,7 +186,7 @@ private fun DexKitBridge.downloadableAccessors(modelName: String): List<MethodDa
             method.returnTypeName == BOOLEAN &&
             method.ownBooleanReads(owner).map { it.descriptor } == listOf(field.descriptor)
     }
-    if (accessors.isEmpty()) throw Exception("No isDownloadable accessor found for NewX $modelName ($owner)")
+    if (accessors.isEmpty() && !allowEmpty) throw Exception("No isDownloadable accessor found for NewX $modelName ($owner)")
     return accessors
 }
 
@@ -196,4 +196,4 @@ internal val imageDownloadableField = findFieldDirect { downloadableField("Media
 
 internal val videoDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentVideo") }
 internal val gifDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentGif") }
-internal val imageDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentImage") }
+internal val imageDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentImage", allowEmpty = true) }

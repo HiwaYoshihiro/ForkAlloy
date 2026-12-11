@@ -72,11 +72,18 @@ internal fun unshortenArgs(
 }
 
 internal fun unshortenArgAt(param: MethodHookParam, index: Int) {
-    val url = param.args.getOrNull(index) as? String ?: return
+    val raw = param.args.getOrNull(index) ?: return
+    val url = when (raw) {
+        is String -> raw
+        is android.net.Uri -> raw.toString()
+        else -> return
+    }
     val key = cacheKey(url)
     if (!isShortLinkKey(key)) return
 
     val expanded = synchronized(expansions) { expansions[key] } ?: return
     val target = withScheme(expanded)
-    if (target != url) param.args[index] = target
+    if (target != url) {
+        param.args[index] = if (raw is android.net.Uri) android.net.Uri.parse(target) else target
+    }
 }

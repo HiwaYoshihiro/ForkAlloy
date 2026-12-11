@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.os.SystemClock
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
@@ -16,11 +17,12 @@ val SanitizeTrackingLinks = patch(
     description = "Removes tracking tags from Threads links you copy or share, " +
         "and turns short share links into the post's own link.",
 ) {
-    val code = runCatching { ::mediaCodeFingerprint.method }.getOrNull()
-    val user = runCatching { ::mediaUserFingerprint.method }.getOrNull()
-    val username = runCatching { ::userNameFingerprint.method }.getOrNull()
+    val pojo = ::mediaPojoFieldFingerprint.fieldOrNull
+    val code = MetaFieldAccessor(pojo, ::mediaCodeFieldFingerprint.fieldOrNull, ::mediaCodeMethodFingerprint.methodOrNull)
+    val user = MetaFieldAccessor(pojo, ::mediaUserFieldFingerprint.fieldOrNull, ::mediaUserMethodFingerprint.methodOrNull)
+    val username = ::userNameFingerprint.methodOrNull?.apply { isAccessible = true }
 
-    val mediaClass = classLoader.loadClass(MEDIA)
+    val mediaClass = ::mediaClassFingerprint.clazz
     runCatching {
         ::permalinkFetchesFingerprint.dexMethodList.forEach { m ->
             m.hookMethod {
@@ -40,8 +42,8 @@ val SanitizeTrackingLinks = patch(
                 var clean = LinkCleaner.clean(url)
                 if (LinkCleaner.isShortLink(clean)) {
                     val media = LinkCleaner.recentMedia()
-                    val postCode = runCatching { code?.invoke(media) as? String }.getOrNull()
-                    val author = runCatching { username?.invoke(user?.invoke(media)) as? String }.getOrNull()
+                    val postCode = code.get(media) as? String
+                    val author = runCatching { username?.invoke(user.get(media)) as? String }.getOrNull()
                     clean = LinkCleaner.ownLink(clean, author, postCode)
                 }
                 if (clean != url) field.set(response, clean)

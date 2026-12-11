@@ -6,8 +6,13 @@ import app.morphe.extension.shared.Logger
 import io.github.nexalloy.R
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.DownloadUi
-import io.github.nexalloy.revanced.threads.tracking.mediaCodeFingerprint
-import io.github.nexalloy.revanced.threads.tracking.mediaUserFingerprint
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.threads.tracking.mediaClassFingerprint
+import io.github.nexalloy.revanced.threads.tracking.mediaCodeFieldFingerprint
+import io.github.nexalloy.revanced.threads.tracking.mediaCodeMethodFingerprint
+import io.github.nexalloy.revanced.threads.tracking.mediaPojoFieldFingerprint
+import io.github.nexalloy.revanced.threads.tracking.mediaUserFieldFingerprint
+import io.github.nexalloy.revanced.threads.tracking.mediaUserMethodFingerprint
 import io.github.nexalloy.revanced.threads.tracking.userNameFingerprint
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -21,7 +26,7 @@ val SaveVideos = patch(
     description = "Adds Save video to a post's menu when the post has a video, and to the menu of a video you open. " +
         "A post with several videos lets you pick one or save them all. Videos go to Movies/Threads at the best quality.",
 ) {
-    val mediaClass = classLoader.loadClass(MEDIA)
+    val mediaClass = ::mediaClassFingerprint.clazz
     val row = ::menuRowFingerprint.method.apply { isAccessible = true }
     val click = ::menuClickModifierFingerprint.method.apply { isAccessible = true }
     val role = ::menuRoleFingerprint.method.apply { isAccessible = true }
@@ -31,16 +36,17 @@ val SaveVideos = patch(
     val close = runCatching { ::postMenuCloseFingerprint.method.apply { isAccessible = true } }.getOrNull()
     val function0 = classLoader.loadClass("kotlin.jvm.functions.Function0")
 
+    val pojo = ::mediaPojoFieldFingerprint.fieldOrNull
     val reader = ThreadsMedia(
-        videoVersions = ::mediaVideoVersionsFingerprint.method,
-        manifest = ::mediaDashManifestFingerprint.method,
-        carousel = ::mediaCarouselFingerprint.method,
+        videoVersions = MetaFieldAccessor(pojo, ::mediaVideoVersionsFieldFingerprint.fieldOrNull, ::mediaVideoVersionsMethodFingerprint.methodOrNull),
+        manifest = MetaFieldAccessor(pojo, ::mediaDashManifestFieldFingerprint.fieldOrNull, ::mediaDashManifestMethodFingerprint.methodOrNull),
+        carousel = MetaFieldAccessor(pojo, ::mediaCarouselFieldFingerprint.fieldOrNull, ::mediaCarouselMethodFingerprint.methodOrNull),
         url = ::versionUrlFingerprint.method,
         width = ::versionWidthFingerprint.method,
         height = ::versionHeightFingerprint.method,
-        code = runCatching { ::mediaCodeFingerprint.method }.getOrNull(),
-        user = runCatching { ::mediaUserFingerprint.method }.getOrNull(),
-        username = runCatching { ::userNameFingerprint.method }.getOrNull(),
+        code = MetaFieldAccessor(pojo, ::mediaCodeFieldFingerprint.fieldOrNull, ::mediaCodeMethodFingerprint.methodOrNull),
+        user = MetaFieldAccessor(pojo, ::mediaUserFieldFingerprint.fieldOrNull, ::mediaUserMethodFingerprint.methodOrNull),
+        username = ::userNameFingerprint.methodOrNull,
     )
 
     val res = appContext.resources
@@ -161,14 +167,14 @@ private fun offer(ctx: Context, reader: ThreadsMedia, media: Any) {
 }
 
 internal class ThreadsMedia(
-    private val videoVersions: Method,
-    private val manifest: Method,
-    private val carousel: Method,
+    private val videoVersions: MetaFieldAccessor,
+    private val manifest: MetaFieldAccessor,
+    private val carousel: MetaFieldAccessor,
     private val url: Method,
     private val width: Method,
     private val height: Method,
-    private val code: Method?,
-    private val user: Method?,
+    private val code: MetaFieldAccessor,
+    private val user: MetaFieldAccessor,
     private val username: Method?,
 ) {
     private val versionMethods = java.util.concurrent.ConcurrentHashMap<Class<*>, java.util.Optional<Triple<Method, Method, Method>>>()
@@ -179,10 +185,10 @@ internal class ThreadsMedia(
     }.getOrNull()
 
     fun pages(media: Any): List<Any> =
-        (call(carousel, media) as? List<*>)?.filterNotNull()?.takeIf { it.isNotEmpty() } ?: listOf(media)
+        (carousel.get(media) as? List<*>)?.filterNotNull()?.takeIf { it.isNotEmpty() } ?: listOf(media)
 
     private fun versions(page: Any): List<ThreadsSaver.Rendition> {
-        val list = call(videoVersions, page) as? List<*> ?: return emptyList()
+        val list = videoVersions.get(page) as? List<*> ?: return emptyList()
         return list.filterNotNull().mapNotNull { v ->
             val (u, w, h) = getters(v.javaClass) ?: return@mapNotNull null
             val address = call(u, v) as? String ?: return@mapNotNull null
@@ -198,14 +204,14 @@ internal class ThreadsMedia(
         }.getOrNull())
     }.orElse(null)
 
-    private fun hasVideo(page: Any) = versions(page).isNotEmpty() || !(call(manifest, page) as? String).isNullOrEmpty()
+    private fun hasVideo(page: Any) = versions(page).isNotEmpty() || !(manifest.get(page) as? String).isNullOrEmpty()
 
     fun videoPages(media: Any): List<IndexedValue<Any>> = pages(media).withIndex().filter { hasVideo(it.value) }
 
     fun video(page: Any, post: Any, number: Int?): ThreadsSaver.Video {
-        val owner = call(user, post) ?: call(user, page)
-        val name = ThreadsSaver.fileName(call(username, owner) as? String, call(code, post) as? String, number)
-        return ThreadsSaver.Video(versions(page), call(manifest, page) as? String, name)
+        val owner = user.get(post) ?: user.get(page)
+        val name = ThreadsSaver.fileName(call(username, owner) as? String, code.get(post) as? String, number)
+        return ThreadsSaver.Video(versions(page), manifest.get(page) as? String, name)
     }
 }
 

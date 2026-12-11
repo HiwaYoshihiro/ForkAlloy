@@ -4,6 +4,10 @@ import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
 import io.github.nexalloy.morphe.findClassDirect
+import io.github.nexalloy.revanced.shared.metaMediaClass
+import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
+import io.github.nexalloy.revanced.shared.metaSerializerField
+import io.github.nexalloy.revanced.shared.pandoGetterOrNull
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.ClassData
@@ -80,6 +84,16 @@ val commentHeaderFingerprint = findMethodDirect {
     }.single()
 }
 
+val commentComposeHeaderFingerprint = findMethodDirect {
+    findMethod {
+        matcher { usingEqStrings("row_comment_textview_time_ago") }
+    }.single { m ->
+        Modifier.isStatic(m.modifiers) &&
+            "java.lang.Long" in m.paramTypeNames &&
+            m.paramTypeNames.count { it == "kotlin.jvm.functions.Function1" } >= 2
+    }
+}
+
 val commentRowTimeFieldFingerprint = findFieldDirect {
     findClass { matcher { addUsingString("row_comment_textview_time_ago", StringMatchType.Equals) } }.mapNotNull { c ->
         c.fields.filter { !Modifier.isStatic(it.modifiers) && it.typeName == "java.lang.Long" }.singleOrNull()
@@ -127,13 +141,16 @@ val reelSubtitleTextClassFingerprint = findClassDirect {
         }.single().declaredClass!!
 }
 
+val mediaPojoFieldFingerprint = findFieldDirect {
+    metaPojoFieldOrNull(metaMediaClass().name) ?: error("Media POJO field not found")
+}
+
+val mediaTakenAtFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "taken_at", "java.lang.Long")
+}
+
 val mediaTakenAtGetterFingerprint = findMethodDirect {
-    findMethod {
-        matcher {
-            declaredClass("com.instagram.feed.media.Media")
-            paramCount = 0
-            returnType = "java.lang.Long"
-            usingNumbers("taken_at".hashCode())
-        }
-    }.single { !Modifier.isStatic(it.modifiers) }
+    pandoGetterOrNull(metaMediaClass().name, "taken_at", "java.lang.Long")
+        ?: error("taken_at Pando getter not found")
 }

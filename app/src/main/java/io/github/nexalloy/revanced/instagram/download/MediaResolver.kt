@@ -1,6 +1,7 @@
 package io.github.nexalloy.revanced.instagram.download
 
 import android.content.Context
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -30,17 +31,41 @@ internal object MediaResolver {
     private val screenImageGetters = ArrayList<Method>()
     private var authorGetter: Method? = null
     private var dashManifestGetter: Method? = null
+    private var videoVersionsAccessor: MetaFieldAccessor? = null
+    private var carouselAccessor: MetaFieldAccessor? = null
+    private var imageInfoAccessor: MetaFieldAccessor? = null
+    private var authorAccessor: MetaFieldAccessor? = null
+    private var dashManifestAccessor: MetaFieldAccessor? = null
 
     private var videoUrlClass: Class<*>? = null
     private var videoUrlField: Field? = null
     private var videoUrlIntFields: List<Field> = emptyList()
 
-    fun bindClasses(classLoader: ClassLoader) {
-        mediaClass = load(classLoader, MEDIA_CLASS)
+    fun bindClasses(
+        classLoader: ClassLoader,
+        resolvedMediaClass: Class<*>? = null,
+        resolvedUserClass: Class<*>? = null,
+    ) {
+        mediaClass = resolvedMediaClass ?: load(classLoader, MEDIA_CLASS)
+        if (resolvedUserClass != null) userClass = resolvedUserClass
         reelItemClass = load(classLoader, REEL_ITEM_CLASS)
         imageUrlClass = load(classLoader, IMAGE_URL_CLASS)
         extendedImageUrlClass = load(classLoader, EXTENDED_IMAGE_URL_CLASS)
         if (videoUrlClass == null) videoUrlClass = load(classLoader, VIDEO_URL_CLASS)
+    }
+
+    fun bindPojoAccessors(
+        videoVersions: MetaFieldAccessor?,
+        carousel: MetaFieldAccessor?,
+        imageInfo: MetaFieldAccessor?,
+        author: MetaFieldAccessor?,
+        dashManifest: MetaFieldAccessor?,
+    ) {
+        videoVersionsAccessor = videoVersions
+        carouselAccessor = carousel
+        imageInfoAccessor = imageInfo
+        authorAccessor = author
+        dashManifestAccessor = dashManifest
     }
 
     fun bindDashManifestGetter(method: Method?) {
@@ -48,8 +73,11 @@ internal object MediaResolver {
     }
 
     fun dashManifest(media: Any?): String? {
+        if (media == null) return null
+        val pojoValue = (dashManifestAccessor?.get(media) as? String)?.takeIf { it.contains("<MPD") }
+        if (pojoValue != null) return pojoValue
         val g = dashManifestGetter ?: return null
-        if (media == null || !g.declaringClass.isInstance(media)) return null
+        if (!g.declaringClass.isInstance(media)) return null
         return runCatching { g.invoke(media) as? String }.getOrNull()?.takeIf { it.contains("<MPD") }
     }
 
@@ -126,6 +154,8 @@ internal object MediaResolver {
 
     val mediaType: Class<*>? get() = mediaClass
 
+    val userType: Class<*>? get() = userClass
+
     val imageUrlType: Class<*>? get() = imageUrlClass
 
     fun items(ctx: Context?, media: Any?): List<MediaItem> {
@@ -158,6 +188,9 @@ internal object MediaResolver {
 
     fun videoUrl(media: Any?): String? {
         if (media == null) return null
+        (videoVersionsAccessor?.get(media) as? List<*>)?.let { list ->
+            bestVideoVersion(list)?.let { return it }
+        }
         for (getter in videoVersionsGetters) {
             if (!getter.declaringClass.isInstance(media)) continue
             val list = runCatching { getter.invoke(media) as? List<*> }.getOrNull() ?: continue
@@ -169,11 +202,13 @@ internal object MediaResolver {
 
     fun imageUrl(ctx: Context?, media: Any?): String? {
         if (media == null) return null
-        var best: Candidate? = null
-        for (getter in imageInfoGetters) {
-            val info = invokeGetter(getter, media) ?: continue
-            best = maxOf(best, bestImageCandidate(info))
-            if (best != null) break
+        var best: Candidate? = imageInfoAccessor?.get(media)?.let { bestImageCandidate(it) }
+        if (best == null) {
+            for (getter in imageInfoGetters) {
+                val info = invokeGetter(getter, media) ?: continue
+                best = maxOf(best, bestImageCandidate(info))
+                if (best != null) break
+            }
         }
         if (best == null && ctx != null) {
             for (getter in screenImageGetters) {
@@ -190,16 +225,21 @@ internal object MediaResolver {
     }
 
     fun carouselChildren(media: Any?): List<Any> {
+        if (media == null) return emptyList()
+        (carouselAccessor?.get(media) as? List<*>)?.let { return it.filterNotNull() }
         val g = carouselGetter ?: return emptyList()
-        if (media == null || !g.declaringClass.isInstance(media)) return emptyList()
+        if (!g.declaringClass.isInstance(media)) return emptyList()
         val list = runCatching { g.invoke(media) as? List<*> }.getOrNull() ?: return emptyList()
         return list.filterNotNull()
     }
 
     fun username(media: Any?): String? {
-        val g = authorGetter ?: return null
-        if (media == null || !g.declaringClass.isInstance(media)) return null
-        val user = runCatching { g.invoke(media) }.getOrNull() ?: return null
+        if (media == null) return null
+        val user = authorAccessor?.get(media) ?: run {
+            val g = authorGetter ?: return null
+            if (!g.declaringClass.isInstance(media)) return null
+            runCatching { g.invoke(media) }.getOrNull()
+        } ?: return null
         return UserUtils.callUsernameGetter(user)
     }
 

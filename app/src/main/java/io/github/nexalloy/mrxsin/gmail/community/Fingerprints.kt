@@ -1,5 +1,6 @@
 package io.github.nexalloy.mrxsin.gmail.community
 
+import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.ResourceType
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
@@ -11,27 +12,57 @@ import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.ClassData
 import java.lang.reflect.Modifier
 
-internal const val GMAIL_ELIGIBILITY_FIELDS =
-    "userTypeForFeedback;aiInboxLifecycleState;aiSearchOverviewLifecycleState;adHocSchedulingV2Eligibility;" +
-        "addToCalendarEligibility;aiInboxEligibility;aiSearchOverviewEligibility;contextualSmartReplyEligibility;" +
-        "helpMeWriteEligibility;proofreadEligibility;schedulingIntentDetectionEligibility;sidekickEligibility;" +
-        "summarizationEligibility;voiceHmwEligibility;voiceLiveEligibility"
+private const val GMAIL_ELIGIBILITY_PREFIX = "userTypeForFeedback;"
+private const val GMAIL_ELIGIBILITY_ANCHOR = "helpMeWriteEligibility"
 
-internal val GMAIL_ELIGIBILITY_FIELD_NAMES = GMAIL_ELIGIBILITY_FIELDS.split(';')
+private val GMAIL_NON_AI_ELIGIBILITY_FIELDS = setOf(
+    "adHocSchedulingV2Eligibility",
+    "addToCalendarEligibility",
+    "schedulingIntentDetectionEligibility",
+)
 
-internal val GMAIL_AI_FEATURE_INDICES: IntArray = listOf(
+private val GMAIL_FALLBACK_AI_FIELDS = listOf(
+    "userTypeForFeedback",
+    "aiInboxLifecycleState",
+    "aiSearchOverviewLifecycleState",
+    "adHocSchedulingV2Eligibility",
+    "addToCalendarEligibility",
     "aiInboxEligibility",
     "aiSearchOverviewEligibility",
     "contextualSmartReplyEligibility",
     "helpMeWriteEligibility",
     "proofreadEligibility",
+    "schedulingIntentDetectionEligibility",
     "sidekickEligibility",
+    "sobiDelegateToGeminiEligibility",
     "summarizationEligibility",
     "voiceHmwEligibility",
     "voiceLiveEligibility",
-).map { name ->
-    GMAIL_ELIGIBILITY_FIELD_NAMES.indexOf(name).also { check(it >= 0) { "Missing $name" } }
-}.toIntArray()
+)
+
+internal fun gmailAiFeatureIndices(
+    infoClass: Class<*>,
+    paramTypes: Array<Class<*>>,
+    eligibilityType: Class<*>,
+): IntArray {
+    val liveFieldNames = runCatching {
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val allocate = unsafeClass.getMethod("allocateInstance", Class::class.java)
+        val blank = allocate.invoke(unsafe, infoClass) ?: return@runCatching null
+        val dumped = blank.toString()
+        val body = dumped.substringAfter('[', "").substringBeforeLast(']', "")
+        body.split(", ").map { it.substringBefore('=') }.takeIf { it.size == paramTypes.size && "helpMeWriteEligibility" in it }
+    }.getOrNull()
+
+    val names = liveFieldNames ?: GMAIL_FALLBACK_AI_FIELDS.takeIf { it.size == paramTypes.size }
+    if (names != null) {
+        return names.indices.filter { idx ->
+            paramTypes[idx] == eligibilityType && names[idx] !in GMAIL_NON_AI_ELIGIBILITY_FIELDS
+        }.toIntArray()
+    }
+    return paramTypes.indices.filter { paramTypes[it] == eligibilityType }.toIntArray()
+}
 
 private const val SIDEKICK_CHECKER_LOG =
     "com/google/android/apps/gmail/features/sidekick/impl/SidekickEligibilityCheckerImpl"
@@ -52,8 +83,11 @@ private const val GEMNOVA_UPSELL_LOG =
     "com/google/android/apps/gmail/featurelibraries/gemnovaupsell/impl/GemnovaUpsellImpl"
 private const val WORKSPACE_OFFERS_STR = "Failed to get recommendation manager"
 private const val SETTINGS_CLASS = "com.android.mail.providers.Settings"
-private const val CONVERSATION_WEB_VIEW_CLIENT_LOG =
-    "com/android/mail/browse/cv/AbstractConversationWebViewClient"
+private const val SETTINGS_BASE_CLASS = "com.google.android.apps.gmail.libraries.settings.Settings"
+private val CONVERSATION_WEB_VIEW_CLIENT_LOGS = listOf(
+    "com/google/android/apps/gmail/libraries/conversationview/webview/AbstractConversationWebViewClient",
+    "com/android/mail/browse/cv/AbstractConversationWebViewClient",
+)
 
 private const val OP_IGET_OBJECT = 0x54
 private const val OP_IGET_BOOLEAN = 0x55
@@ -72,16 +106,35 @@ private fun DexKitBridge.singleClassLogging(tag: String): ClassData =
 
 // region Hide AI
 
+private fun DexKitBridge.gmailEligibilityInfo(): Pair<ClassData, List<String>> {
+    val match = findMethod {
+        matcher {
+            name = "toString"
+            returnType = "java.lang.String"
+            paramCount = 0
+            usingStrings(listOf(GMAIL_ELIGIBILITY_PREFIX), StringMatchType.StartsWith)
+        }
+    }.singleOrNull() ?: findMethod {
+        matcher { usingStrings(listOf(GMAIL_ELIGIBILITY_PREFIX), StringMatchType.StartsWith) }
+    }.first()
+    val fields = match.usingStrings
+        .first { it.startsWith(GMAIL_ELIGIBILITY_PREFIX) }
+        .split(';')
+    val infoClass = match.declaredClass ?: error("GenAI eligibility info class not found")
+    return infoClass to fields
+}
+
 internal val gmailGenAiEligibilityCtorFingerprint = findMethodDirect {
-    val infoClass = findMethod {
-        matcher { usingEqStrings(GMAIL_ELIGIBILITY_FIELDS) }
-    }.single().declaredClass!!
-    infoClass.methods.single { it.name == "<init>" && it.paramCount == GMAIL_ELIGIBILITY_FIELD_NAMES.size }
+    val (infoClass, fieldNames) = gmailEligibilityInfo()
+    infoClass.methods.single { it.name == "<init>" && it.paramCount == fieldNames.size }
 }
 
 internal val gmailGenAiIneligibleFieldFingerprint = findFieldDirect {
     val ctor = gmailGenAiEligibilityCtorFingerprint()
-    val eligibilityType = ctor.paramTypeNames[GMAIL_ELIGIBILITY_FIELD_NAMES.indexOf("helpMeWriteEligibility")]
+    val (_, fieldNames) = gmailEligibilityInfo()
+    val anchorIdx = fieldNames.indexOf(GMAIL_ELIGIBILITY_ANCHOR)
+    check(anchorIdx >= 0) { "Missing $GMAIL_ELIGIBILITY_ANCHOR in $fieldNames" }
+    val eligibilityType = ctor.paramTypeNames[anchorIdx]
     val eligibilityClass = getClassData(eligibilityType)
         ?: error("GenAI eligibility class $eligibilityType not found")
     eligibilityClass.fields.single { Modifier.isStatic(it.modifiers) && it.typeName == eligibilityType }
@@ -286,10 +339,22 @@ internal val gmailSmartReplyEnabledFingerprint = findMethodDirect {
 
 // region Block remote images
 
+private fun DexKitBridge.settingsClassWithCursorCtor(): String =
+    listOf(SETTINGS_CLASS, SETTINGS_BASE_CLASS).firstOrNull { className ->
+        findMethod {
+            matcher {
+                declaredClass = className
+                name = "<init>"
+                paramTypes("android.database.Cursor")
+            }
+        }.isNotEmpty()
+    } ?: error("Gmail Settings(Cursor) constructor not found in $SETTINGS_CLASS or $SETTINGS_BASE_CLASS")
+
 internal val gmailSettingsShowImagesFieldFingerprint = findFieldDirect {
+    val owner = settingsClassWithCursorCtor()
     val cursorCtor = findMethod {
         matcher {
-            declaredClass = SETTINGS_CLASS
+            declaredClass = owner
             name = "<init>"
             paramTypes("android.database.Cursor")
         }
@@ -299,18 +364,19 @@ internal val gmailSettingsShowImagesFieldFingerprint = findFieldDirect {
     check(at >= 0) { "Settings(Cursor) does not read show_images" }
     code.drop(at).firstNotNullOfOrNull { insn ->
         if (insn.opcode != OP_IPUT) return@firstNotNullOfOrNull null
-        insn.fieldRef?.takeIf { it.declaredClassName == SETTINGS_CLASS && it.typeName == "int" }
-    } ?: error("Settings show_images int field not found")
+        insn.fieldRef?.takeIf { it.declaredClassName == owner && it.typeName == "int" }
+    } ?: error("Settings show_images int field not found on $owner")
 }
 
 internal val gmailSettingsShowImagesCtorsFingerprint = findMethodListDirect {
-    val fieldName = gmailSettingsShowImagesFieldFingerprint().name
-    val settingsClass = getClassData(SETTINGS_CLASS) ?: error("$SETTINGS_CLASS not found")
+    val field = gmailSettingsShowImagesFieldFingerprint()
+    val owner = field.declaredClassName
+    val settingsClass = getClassData(owner) ?: error("$owner not found")
     settingsClass.methods.filter { m ->
         m.name == "<init>" && m.instructions.any { insn ->
             insn.opcode == OP_IPUT &&
-                insn.fieldRef?.declaredClassName == SETTINGS_CLASS &&
-                insn.fieldRef?.name == fieldName
+                insn.fieldRef?.declaredClassName == owner &&
+                insn.fieldRef?.name == field.name
         }
     }
 }
@@ -320,11 +386,68 @@ internal val gmailSettingsShowImagesCtorsFingerprint = findMethodListDirect {
 // region Strip link trackers
 
 internal val gmailConversationWebViewOverrideFingerprint = findMethodDirect {
-    val client = singleClassLogging(CONVERSATION_WEB_VIEW_CLIENT_LOG)
+    val client = CONVERSATION_WEB_VIEW_CLIENT_LOGS.firstNotNullOfOrNull { tag ->
+        findMethod {
+            matcher {
+                name = "<clinit>"
+                usingEqStrings(tag)
+            }
+        }.mapNotNull { it.declaredClass }.distinctBy { it.name }.singleOrNull()
+    } ?: error("Gmail AbstractConversationWebViewClient class not found")
     client.methods.single {
         it.name == "shouldOverrideUrlLoading" &&
             it.paramTypeNames == listOf("android.webkit.WebView", "java.lang.String")
     }
+}
+
+// endregion
+
+// region Remove telemetry
+
+private const val LINK_CLICK_STR = "Failed to log interaction of type MESSAGE_LINK_CLICK"
+private const val SURVEY_HOST_STR = "scone-pa.googleapis.com"
+private const val SURVEY_FEEDBACK_HOST_STR = "feedback-pa.googleapis.com"
+private const val GROWTHKIT_FAILED_STR = "GrowthKit failed to start."
+
+internal val gmailLinkClickLogFingerprint = findMethodDirect {
+    findMethod {
+        matcher {
+            usingEqStrings(LINK_CLICK_STR)
+            returnType = "void"
+            paramTypes("java.lang.String")
+        }
+    }.single()
+}
+
+internal val gmailSurveyHostGetterFingerprint = findMethodDirect {
+    findMethod {
+        matcher {
+            usingEqStrings(SURVEY_HOST_STR, SURVEY_FEEDBACK_HOST_STR)
+            returnType = "java.lang.String"
+            paramCount = 0
+        }
+    }.single()
+}
+
+internal val gmailGrowthKitStartFingerprint = findMethodDirect {
+    val failed = findMethod {
+        matcher { usingEqStrings(GROWTHKIT_FAILED_STR) }
+    }.single()
+    val code = failed.instructions
+    val at = code.indexOfFirst { it.string == GROWTHKIT_FAILED_STR }
+    check(at >= 0) { "GrowthKit failure string index missing" }
+    val ref = code.subList(0, at).lastOrNull { it.opcode == Opcode.SGET_OBJECT.opCode }?.fieldRef
+        ?: error("GrowthKit starter singleton field not found before failure log")
+    listOfNotNull(ref.declaredClass, ref.type)
+        .flatMap { cls ->
+            cls.methods.filter { m ->
+                !Modifier.isStatic(m.modifiers) &&
+                    m.paramCount == 0 &&
+                    m.returnTypeName == LISTENABLE_FUTURE_CLASS
+            }
+        }
+        .distinctBy { it.descriptor }
+        .single()
 }
 
 // endregion

@@ -7,6 +7,7 @@ import io.github.nexalloy.PatchExecutor
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.profile.ProfileHeaderHook
+import io.github.nexalloy.revanced.shared.MetaFieldAccessor
 import java.lang.reflect.Member
 import java.lang.reflect.Method
 import kotlin.reflect.KProperty0
@@ -16,26 +17,31 @@ private fun PatchExecutor.methodsOf(fingerprint: KProperty0<FindMethodListFunc>)
         .filter { it.isMethod }
         .map { it.toMethod() }
 
-private fun PatchExecutor.declaringClassOf(fingerprint: KProperty0<FindMethodListFunc>): Class<*>? =
+private fun PatchExecutor.constructorsOf(
+    fingerprint: KProperty0<FindMethodListFunc>,
+    mediaClassName: String,
+): List<Member> =
     fingerprint.dexMethodList
-        .filterNot { isAnchor(it.declaredClassName, it.isConstructor) }
-        .sortedBy { !it.isMethod }
-        .firstOrNull()
-        ?.let { classLoader.loadClass(it.declaredClassName) }
-
-private fun PatchExecutor.constructorsOf(fingerprint: KProperty0<FindMethodListFunc>): List<Member> =
-    fingerprint.dexMethodList
-        .filter { it.isConstructor && !isAnchor(it.declaredClassName, true) }
+        .filter { it.isConstructor && !isAnchor(it.declaredClassName, true, mediaClassName) }
         .map { it.toConstructor() }
 
 val MediaDownloadCore = patch(name = "<MediaDownloadCore>") {
-    MediaResolver.bindClasses(classLoader)
+    val resolvedMedia = ::mediaClassFingerprint.clazz
+    val resolvedUser = ::userClassFingerprint.clazz
+    MediaResolver.bindClasses(classLoader, resolvedMedia, resolvedUser)
+    val mediaPojo = ::mediaPojoFieldFingerprint.fieldOrNull
+    val videoVersionsAcc = MetaFieldAccessor(mediaPojo, ::mediaVideoVersionsFieldFingerprint.fieldOrNull, null)
+    val carouselAcc = MetaFieldAccessor(mediaPojo, ::mediaCarouselFieldFingerprint.fieldOrNull, null)
+    val imageInfoAcc = MetaFieldAccessor(mediaPojo, ::mediaImageInfoFieldFingerprint.fieldOrNull, null)
+    val authorAcc = MetaFieldAccessor(mediaPojo, ::mediaAuthorFieldFingerprint.fieldOrNull, null)
+    val dashAcc = MetaFieldAccessor(mediaPojo, ::mediaDashManifestFieldFingerprint.fieldOrNull, ::mediaDashManifestGetterFingerprint.methodOrNull)
+    MediaResolver.bindPojoAccessors(videoVersionsAcc, carouselAcc, imageInfoAcc, authorAcc, dashAcc)
     MediaResolver.bindVideoVersionsGetters(methodsOf(::videoVersionsGetterMethods))
     MediaResolver.bindCarouselGetter(methodsOf(::carouselMediaGetterMethods))
     MediaResolver.bindIsVideoMethod(methodsOf(::isVideoMethods).firstOrNull())
     MediaResolver.bindImageInfoGetters(methodsOf(::mediaImageInfoGetterMethods))
     MediaResolver.bindScreenImageGetters(methodsOf(::mediaScreenImageMethods))
-    MediaResolver.bindUserClass(declaringClassOf(::userClassAnchorMethods))
+    MediaResolver.bindUserClass(resolvedUser)
     methodsOf(::userUsernameGetterMethods).firstOrNull()?.let {
         it.isAccessible = true
         UserUtils.userUsernameGetter = it
@@ -46,12 +52,14 @@ val MediaDownloadCore = patch(name = "<MediaDownloadCore>") {
     val urlArg = VideoUrlProbe.urlArgIndex(ctor)
     MediaResolver.bindVideoUrlModel(ctor.declaringClass, VideoUrlProbe.urlField(ctor, urlArg))
 
-    runCatching { MediaResolver.bindDashManifestGetter(::mediaDashManifestGetterFingerprint.method) }
+    runCatching { MediaResolver.bindDashManifestGetter(::mediaDashManifestGetterFingerprint.methodOrNull) }
         .onFailure { Logger.printInfo { "MediaDownloadCore: no DASH manifest getter: ${it.message}" } }
     runCatching {
+        val musicAcc = MetaFieldAccessor(mediaPojo, ::mediaMusicMetadataFieldFingerprint.fieldOrNull, ::mediaMusicMetadataGetterFingerprint.methodOrNull)
+        val clipsAcc = MetaFieldAccessor(mediaPojo, ::mediaClipsMetadataFieldFingerprint.fieldOrNull, ::mediaClipsMetadataGetterFingerprint.methodOrNull)
         AudioSource.bind(
             classLoader,
-            listOf(::mediaMusicMetadataGetterFingerprint.method, ::mediaClipsMetadataGetterFingerprint.method),
+            listOf(musicAcc, clipsAcc),
             ::musicTrackGetterFingerprint.method, ::musicConsumptionGetterFingerprint.method,
             ::trackUrlGetterFingerprint.method, ::musicStartGetterFingerprint.method, ::musicLengthGetterFingerprint.method,
         )
@@ -145,8 +153,9 @@ val SaveInstants: Patch = patch(
 ) {
     dependsOn(MediaDownloadCore)
     FeatureFlags.saveInstants = true
-    InstantSaveHook.hookViewer(constructorsOf(::instantViewerConstructors))
-    InstantSaveHook.hookLongPress(constructorsOf(::instantLongPressConstructors), classLoader)
+    val mediaName = MediaResolver.mediaType?.name ?: MEDIA_CLASS
+    InstantSaveHook.hookViewer(constructorsOf(::instantViewerConstructors, mediaName))
+    InstantSaveHook.hookLongPress(constructorsOf(::instantLongPressConstructors, mediaName), classLoader)
 }
 
 val UploadInstants: Patch = patch(

@@ -1,27 +1,23 @@
 package io.github.nexalloy.revanced.instagram.story
 
+import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
+import io.github.nexalloy.revanced.shared.metaMediaClass
+import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
+import io.github.nexalloy.revanced.shared.metaSerializerField
+import io.github.nexalloy.revanced.shared.metaSerializerFieldOrNull
+import io.github.nexalloy.revanced.shared.metaUserClass
+import io.github.nexalloy.revanced.shared.pandoGetterOrNull
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.FieldUsingType
 import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Modifier
 
 private const val REEL_ITEM = "com.instagram.model.reels.ReelItem"
-private const val MEDIA = "com.instagram.feed.media.Media"
-private const val USER = "com.instagram.user.model.User"
 private const val SHARE_TYPE = "com.instagram.pendingmedia.model.constants.ShareType"
 private const val BIND_MEDIA = "ReelViewerItemBinder.bindMedia"
-
-private fun DexKitBridge.pandoGetter(type: String, field: String, returns: String?): MethodData = findMethod {
-    matcher {
-        declaredClass(type)
-        paramCount = 0
-        if (returns != null) returnType = returns
-        usingNumbers(field.hashCode())
-    }
-}.single { !Modifier.isStatic(it.modifiers) && '.' in it.returnTypeName }
 
 val storyBindMethodsFingerprint = findMethodListDirect {
     findMethod { matcher { usingEqStrings(BIND_MEDIA) } }
@@ -33,22 +29,68 @@ val storyPageItemFieldFingerprint = findFieldDirect {
     }.distinctBy { it.descriptor }.single()
 }
 
-val mediaReelMentionsGetterFingerprint = findMethodDirect { pandoGetter(MEDIA, "reel_mentions", "java.util.List") }
+val storyUserClassFingerprint = findClassDirect { metaUserClass() }
 
-val userFullNameGetterFingerprint = findMethodDirect { pandoGetter(USER, "full_name", "java.lang.String") }
+val storyMediaPojoFieldFingerprint = findFieldDirect {
+    metaPojoFieldOrNull(metaMediaClass().name) ?: error("Media POJO field not found")
+}
 
-val userProfilePicGetterFingerprint = findMethodDirect { pandoGetter(USER, "profile_pic_url", null) }
+val storyUserPojoFieldFingerprint = findFieldDirect {
+    metaPojoFieldOrNull(metaUserClass().name) ?: error("User POJO field not found")
+}
+
+val mediaReelMentionsFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaMediaClass().name)?.typeName ?: error("Media POJO not found")
+    metaSerializerField(pojo, "reel_mentions", "java.util.List")
+}
+
+val userFullNameFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaUserClass().name)?.typeName ?: error("User POJO not found")
+    metaSerializerField(pojo, "full_name", "java.lang.String")
+}
+
+val userProfilePicFieldFingerprint = findFieldDirect {
+    val pojo = metaPojoFieldOrNull(metaUserClass().name)?.typeName ?: error("User POJO not found")
+    metaSerializerFieldOrNull(pojo, "profile_pic_url", "com.instagram.common.typedurl.ImageUrl")
+        ?: metaSerializerField(pojo, "profile_pic_url", null)
+}
+
+val mediaReelMentionsGetterFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaMediaClass().name, "reel_mentions", "java.util.List")
+        ?: error("reel_mentions Pando getter not found")
+}
+
+val userFullNameGetterFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaUserClass().name, "full_name", "java.lang.String")
+        ?: error("full_name Pando getter not found")
+}
+
+val userProfilePicGetterFingerprint = findMethodDirect {
+    pandoGetterOrNull(metaUserClass().name, "profile_pic_url", null)
+        ?: error("profile_pic_url Pando getter not found")
+}
 
 private fun DexKitBridge.highQualityPrefReaders(): List<MethodData> {
-    // The literal now lives in the obfuscated string container, so the pref reader is the method
-    // that calls into that container and reads an int back, not the method that owns the text.
-    val container = findMethod { matcher { usingEqStrings("high_quality_media_upload") } }.single()
-    return findMethod {
+    val direct = findMethod {
         matcher {
             returnType = "boolean"
             paramCount = 1
-            addInvoke(container.descriptor)
+            usingEqStrings("high_quality_media_upload")
             addInvoke { name = "getInt"; paramTypes("java.lang.String", "int") }
+        }
+    }.filter { Modifier.isStatic(it.modifiers) }
+    if (direct.isNotEmpty()) return direct.distinctBy { it.descriptor }
+
+    // Legacy builds keep the key inside an obfuscated string container referenced by the pref reader.
+    val containers = findMethod { matcher { usingEqStrings("high_quality_media_upload") } }
+    return containers.flatMap { container ->
+        findMethod {
+            matcher {
+                returnType = "boolean"
+                paramCount = 1
+                addInvoke(container.descriptor)
+                addInvoke { name = "getInt"; paramTypes("java.lang.String", "int") }
+            }
         }
     }.filter { Modifier.isStatic(it.modifiers) }.distinctBy { it.descriptor }
 }
