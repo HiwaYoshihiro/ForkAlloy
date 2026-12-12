@@ -44,9 +44,11 @@ jobs:
       run: |
         CODE=$(grep -E '^forkalloy\.versionCode=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
         SHORT=$(git rev-parse --short HEAD)
+        DATE=$(git log -1 --format=%ct)
         echo "code=$CODE" >> $GITHUB_OUTPUT
         echo "name=2.0.$CODE" >> $GITHUB_OUTPUT
         echo "short=$SHORT" >> $GITHUB_OUTPUT
+        echo "date=$DATE" >> $GITHUB_OUTPUT
         echo "Building ForkAlloy 2.0.$CODE ($SHORT)"
 
     - name: Write signing key
@@ -65,16 +67,17 @@ jobs:
         printf "KEYSTORE_ALIAS_PASSWORD=%s\n" "$K_PASS" >> signing.properties
         printf "KEYSTORE_FILE=../key.jks\n" >> signing.properties
 
-    - name: Build Debug
-      run: ./gradlew assembleDebug
-
+    # One variant, not two: `assembleDebug` used to run first and cost 124s of a 366s job while
+    # producing an APK nobody could download (workflow artifacts need an authenticated request)
+    # and the ci-apk branch only publishes the signed release build anyway. The debug variant
+    # also compiled every Java and Kotlin source a second time, which the release leg then
+    # compiled again.
     - name: Build Release
-      run: ./gradlew assembleRelease
+      run: ./gradlew assembleRelease -PcommitHash=${{ steps.version.outputs.short }} -PcommitDate=${{ steps.version.outputs.date }}
 
     - name: Collect APKs
       run: |
         mkdir -p dist
-        cp app/build/outputs/apk/debug/*.apk "dist/ForkAlloy-${{ steps.version.outputs.name }}-debug-${{ steps.version.outputs.short }}.apk"
         cp app/build/outputs/apk/release/*.apk "dist/ForkAlloy-${{ steps.version.outputs.name }}-release-${{ steps.version.outputs.short }}.apk"
         ls -la dist
 

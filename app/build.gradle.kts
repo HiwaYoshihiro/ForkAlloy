@@ -13,15 +13,25 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val gitCommitHashProvider = providers.exec {
-    commandLine("git", "rev-parse", "--short", "HEAD")
-    workingDir = rootProject.rootDir
-}.standardOutput.asText!!
-
-val gitCommitDateProvider = providers.exec {
-    commandLine("git log -1 --format=%ct".split(" "))
-    workingDir = rootProject.rootDir
-}.standardOutput.asText!!
+// Commit stamp for BuildConfig.
+//
+// `-PcommitHash=abc1234 -PcommitDate=1700000000` wins (CI already resolves both, so it passes them
+// instead of making Gradle shell out). Local builds fall back to reading the git ref files, because
+// Gradle 9 refuses *any* external process started during configuration: the previous
+// `providers.exec { git ... }` failed the whole build with "A problem occurred starting process
+// 'command git'" whenever the daemon could not see git on PATH, and also failed the configuration
+// cache store. Reading files is allowed and needs no process.
+val headRefFile = runCatching {
+    val head = rootProject.file(".git/HEAD").readText().trim()
+    if (head.startsWith("ref: ")) rootProject.file(".git/" + head.removePrefix("ref: ")) else null
+}.getOrNull()
+val headSha = runCatching { headRefFile?.readText()?.trim() }.getOrNull()
+val commitHash = (findProperty("commitHash") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    ?: headSha?.takeIf { it.length >= 7 }?.take(7)
+    ?: "unknown"
+val commitDate = (findProperty("commitDate") as String?)?.trim()?.toLongOrNull()
+    ?: headRefFile?.lastModified()?.div(1000)?.takeIf { it > 0 }
+    ?: 0L
 
 val forkalloyVersionCode = (findProperty("forkalloy.versionCode") as String?)?.toIntOrNull() ?: 1
 
@@ -36,8 +46,8 @@ android {
             rootProject.file("morphe-patches/gradle.properties").inputStream().use { load(it) }
         }["version"]
         buildConfigField("String", "PATCH_VERSION", "\"$patchVersion\"")
-        buildConfigField("String", "COMMIT_HASH", "\"${gitCommitHashProvider.get().trim()}\"")
-        buildConfigField("long", "COMMIT_DATE", "${gitCommitDateProvider.get().trim()}L")
+        buildConfigField("String", "COMMIT_HASH", "\"$commitHash\"")
+        buildConfigField("long", "COMMIT_DATE", "${commitDate}L")
     }
     androidResources {
         additionalParameters += arrayOf("--allow-reserved-package-id", "--package-id", "0x4b")
@@ -77,6 +87,17 @@ android {
             if (ksFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        // Iteration build: everything the release build has except R8, which is ~83% of a
+        // release build here (2m28s of 2m57s measured on a 12-core host) and is only worth its
+        // time when cutting a release. Signed with the same key and the same applicationId, so
+        // it installs over an installed release; unlike `debug` it keeps BuildConfig.DEBUG false,
+        // so the fingerprint cache in PatchExecutor stays enabled and on-device behaviour matches
+        // a release build.
+        create("dev") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            matchingFallbacks += listOf("release")
         }
     }
 
