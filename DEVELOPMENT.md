@@ -4,6 +4,57 @@
 
 The primary hook entry point is [MainHook.kt](app/src/main/java/io/github/nexalloy/MainHook.kt).
 
+## Build and verification
+
+Pick the cheapest variant that answers your question — the release build is dominated by R8 (~2m30 of
+~3m on a 12-core machine), the other variants skip it:
+
+| Command | Measured on a 12-core host | Use for |
+| --- | --- | --- |
+| `./gradlew assembleDebug` | 27s after one Kotlin file | UI/logic iteration. `BuildConfig.DEBUG` is true, so `PatchExecutor`'s fingerprint cache is **disabled** — patched apps cold-start slowly and behave unlike a release. |
+| `./gradlew assembleDev` | 42s after one Kotlin file | On-device testing that must match release behaviour: same `applicationId` and signing key, `BuildConfig.DEBUG` false, no R8 (APK ~57MB). First build of the variant compiles everything (~4 min). |
+| `./gradlew assembleRelease` | ~3 min | The artifact users get. Signed only when `app/signing.properties` exists, which CI writes from its secrets. |
+| `./gradlew testReleaseUnitTest` | 5s + test time | The suite that ships with the module (APK-independent tests). |
+
+Two build knobs, both from `-P`:
+
+- `-PcommitHash=<sha> -PcommitDate=<epoch>` — CI passes what it already resolved; local builds read
+  `.git/refs/...` instead. Gradle 9 refuses external processes during configuration, so `git` is never
+  invoked (`references` in `app/build.gradle.kts` explain why).
+- `-Pforkalloy.locales=<csv>` — which translation files the module injects into the patched apps'
+  settings. Defaults to 18 languages (~1.9MB); `-Pforkalloy.locales=all` ships every one again (~7.3MB,
+  i.e. +5.4MB on the APK).
+
+### Fingerprint suite
+
+`io.github.nexalloy.FingerprintsKtTest` validates every `Fingerprints.kt` against a real APK:
+
+```bash
+mkdir -p app/binaries/com.google.android.youtube
+cp youtube.apk app/binaries/com.google.android.youtube/com.google.android.youtube-21.49.127-1561319606.apk
+./gradlew testReleaseUnitTest --tests 'io.github.nexalloy.FingerprintsKtTest'
+```
+
+The filename is load-bearing: the suite maps it to an app by prefix (`com.google.android.youtube-…`,
+`…apps.youtube.music-…`, `com.reddit.frontpage-…`, `com.zing.zalo-…`) and silently finds nothing
+otherwise. Without APKs the suite disables itself, so CI stays green; the Fingerprint Gate workflow
+passes `-Pfingerprints=true` to make a missing APK a hard error there.
+
+Getting the APK from a rooted device (base APK holds all dex; the splits are resources and native libs):
+
+```bash
+adb shell pm path com.google.android.youtube | head -1
+adb pull /data/app/…/base.apk youtube.apk
+```
+
+### CI
+
+- `android.yml` — on every push: `testReleaseUnitTest assembleRelease` in one invocation, then publishes
+  the signed APK to the `ci-apk` branch. A failing test stops it before publishing.
+- `release-from-ci.yml` — publishes an existing tag's APK from `ci-apk` as a GitHub release, entirely
+  with the workflow token (no interactive login, idempotent, `dry_run` supported).
+- `fingerprint.yml` — manual gate: point it at an APK URL, it reports which fingerprints no longer match.
+
 ### Patch Organization and Conventions
 
 Patches adhere to a specific structure:

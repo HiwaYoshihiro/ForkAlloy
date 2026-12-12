@@ -340,7 +340,7 @@ val NavigationBar = patch(
                     it.thisObject.createProxy { reference ->
                         NavigationBarPatch.BottomUiHeightsAccess { view, height ->
                             reference.get()?.let { host ->
-                                XposedBridge.invokeOriginalMethod(setHeight, host, arrayOf(view, height))
+                                XposedBridge.invokeOriginalMethod(setHeight, host, arrayOf<Any?>(view, height))
                             }
                         }
                     }

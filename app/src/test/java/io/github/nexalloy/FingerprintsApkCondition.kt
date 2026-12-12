@@ -3,8 +3,6 @@ package io.github.nexalloy
 import org.junit.jupiter.api.extension.ConditionEvaluationResult
 import org.junit.jupiter.api.extension.ExecutionCondition
 import org.junit.jupiter.api.extension.ExtensionContext
-import java.nio.file.Files
-import java.nio.file.Paths
 
 /**
  * The fingerprint suite reads real APKs out of `app/binaries`, which only exist on a developer
@@ -24,14 +22,10 @@ class FingerprintsApkCondition : ExecutionCondition {
         if (System.getProperty("fingerprints.required")?.toBoolean() == true) {
             return ConditionEvaluationResult.enabled("-Pfingerprints=true")
         }
-        val directory = Paths.get("binaries")
-        val hasApk = Files.isDirectory(directory) && Files.walk(directory).use { paths ->
-            paths.anyMatch { Files.isRegularFile(it) && !it.fileName.toString().startsWith(".") }
-        }
-        return if (hasApk) {
-            ConditionEvaluationResult.enabled("APKs under $directory")
+        return if (FingerprintApkSource.hasApks()) {
+            ConditionEvaluationResult.enabled("APKs under ${FingerprintApkSource.directory()}")
         } else {
-            ConditionEvaluationResult.disabled("no APKs under $directory, nothing to check")
+            ConditionEvaluationResult.disabled("no APKs under binaries/, nothing to check")
         }
     }
 }

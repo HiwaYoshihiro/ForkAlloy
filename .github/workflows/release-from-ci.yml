@@ -1,0 +1,142 @@
+name: Release from CI APK
+
+# Publishes the APK that Android CI already built and signed onto the `ci-apk` branch, under the
+# tag that matches its version. Everything runs with the workflow token, so nobody needs to be
+# logged in to GitHub on a phone to cut a release.
+#
+# Safe to run twice: an existing release is left alone unless `recreate` is set.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish, e.g. 2.0.231 (empty = 2.0.<versionCode on main>)"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+      notes:
+        description: "Extra text prepended to the release notes"
+        required: false
+        type: string
+      recreate:
+        description: "Replace the release if it already exists"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Build everything, publish nothing"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-from-ci
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - name: Resolve tag
+      id: tag
+      run: |
+        TAG="${{ inputs.tag }}"
+        if [ -z "$TAG" ]; then
+          CODE=$(grep -E '^forkalloy\.versionCode=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          TAG="2.0.$CODE"
+        fi
+        if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          echo "::error::Tag $TAG does not exist. Run the Release workflow to bump, tag and build it first."
+          exit 1
+        fi
+        echo "tag=$TAG" >> $GITHUB_OUTPUT
+        echo "sha=$(git rev-parse "$TAG^{commit}")" >> $GITHUB_OUTPUT
+        echo "Publishing $TAG"
+
+    - name: Fetch the signed APK from ci-apk
+      run: |
+        set -euo pipefail
+        TAG="${{ steps.tag.outputs.tag }}"
+        git fetch --depth=1 origin ci-apk
+        FILE=$(git ls-tree --name-only origin/ci-apk | grep -E "^ForkAlloy-${TAG}-release-[0-9a-f]+\.apk$" | head -1)
+        if [ -z "$FILE" ]; then
+          echo "::error::ci-apk holds no APK for $TAG. Re-run Android CI on the tagged commit."
+          git ls-tree --name-only origin/ci-apk
+          exit 1
+        fi
+        mkdir -p dist
+        git show "origin/ci-apk:$FILE" > "dist/ForkAlloy-${TAG}.apk"
+        ls -l dist
+
+    - name: Verify the APK is signed
+      run: |
+        set -euo pipefail
+        BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+        "$BUILD_TOOLS/apksigner" verify --print-certs "dist/ForkAlloy-${{ steps.tag.outputs.tag }}.apk"
+        # An unsigned CI build (no KEYSTORE_BASE64 secret) must never become a release.
+        if ! "$BUILD_TOOLS/apksigner" verify "dist/ForkAlloy-${{ steps.tag.outputs.tag }}.apk"; then
+          echo "::error::The CI APK is not signed; refusing to publish it."
+          exit 1
+        fi
+
+    - name: Compose notes
+      env:
+        # Free text from the dispatch form: never interpolate it into the script body.
+        EXTRA_NOTES: ${{ inputs.notes }}
+        TAG: ${{ steps.tag.outputs.tag }}
+        SHA: ${{ steps.tag.outputs.sha }}
+      run: |
+        {
+          if [ -n "$EXTRA_NOTES" ]; then echo "$EXTRA_NOTES"; echo ""; fi
+          git log -1 --format=%b "$TAG"
+          echo "Built from \`main\` at $SHA."
+        } > notes.md
+        head -40 notes.md
+
+    - name: Check for an existing release
+      id: existing
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        TAG="${{ steps.tag.outputs.tag }}"
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "exists=true" >> $GITHUB_OUTPUT
+          echo "Release $TAG already exists."
+        else
+          echo "exists=false" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Publish
+      if: inputs.dry_run == false && (steps.existing.outputs.exists == 'false' || inputs.recreate == true)
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        TAG="${{ steps.tag.outputs.tag }}"
+        if [ "${{ steps.existing.outputs.exists }}" = "true" ]; then
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+        fi
+        gh release create "$TAG" "dist/ForkAlloy-$TAG.apk#ForkAlloy-$TAG.apk" \
+          --repo "$GITHUB_REPOSITORY" \
+          --verify-tag \
+          --title "ForkAlloy $TAG" \
+          --notes-file notes.md \
+          ${{ inputs.prerelease && '--prerelease' || '--latest' }}
+
+    - name: Summary
+      run: |
+        {
+          echo "### Release from CI APK"
+          echo ""
+          echo "- tag: \`${{ steps.tag.outputs.tag }}\`"
+          echo "- commit: \`${{ steps.tag.outputs.sha }}\`"
+          echo "- dry run: \`${{ inputs.dry_run }}\`"
+          echo "- release already existed: \`${{ steps.existing.outputs.exists }}\`"
+        } >> $GITHUB_STEP_SUMMARY

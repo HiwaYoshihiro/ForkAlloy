@@ -1,0 +1,50 @@
+name: Lint
+
+# Lint was disabled in the build (checkReleaseBuilds = false), so nothing static ever ran. It is too
+# slow for a per-push job (~12 min on the reference project), so it lives here instead: weekly, plus
+# on demand. Anything lint reports beyond app/lint-baseline.xml fails this workflow.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+concurrency:
+  group: lint
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        submodules: recursive
+
+    - name: set up JDK
+      uses: actions/setup-java@v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Run lint
+      run: ./gradlew lintRelease -PcommitHash=${{ github.sha }}
+
+    - name: Upload report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: lint-report
+        path: |
+          app/build/reports/lint-results-release.html
+          app/build/reports/lint-results-release.txt
+        if-no-files-found: warn

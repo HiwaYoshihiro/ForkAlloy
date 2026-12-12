@@ -35,6 +35,24 @@ val commitDate = (findProperty("commitDate") as String?)?.trim()?.toLongOrNull()
 
 val forkalloyVersionCode = (findProperty("forkalloy.versionCode") as String?)?.toIntOrNull() ?: 1
 
+// Which translation files the module ships into the patched apps' settings screens.
+//
+// Every locale is a full copy of the patch strings (~88KB compressed, ~7.3MB for all 81), read only
+// by a patched app whose UI language matches, and falling back to English otherwise. The default set
+// is the app's own languages (en/vi/zh-rCN) plus the largest non-English YouTube audiences, which
+// takes ~5.4MB off the APK. Override with -Pforkalloy.locales=vi-rVN,ja-rJP for a custom set, or
+// -Pforkalloy.locales=all to ship every language again.
+val defaultShippedLocales = setOf(
+    "vi-rVN", "zh-rCN", "zh-rTW", "ja-rJP", "ko-rKR", "de-rDE", "fr-rFR", "es-rES",
+    "pt-rBR", "ru-rRU", "in-rID", "th-rTH", "tr-rTR", "ar-rSA", "hi-rIN", "it-rIT",
+    "pl-rPL", "nl-rNL",
+)
+val shippedLocales: Set<String> = when (val raw = (findProperty("forkalloy.locales") as String?)?.trim()) {
+    null, "" -> defaultShippedLocales
+    "all" -> emptySet() // empty = no filtering
+    else -> raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+}
+
 android {
     namespace = "io.github.nexalloy"
 
@@ -48,10 +66,30 @@ android {
         buildConfigField("String", "PATCH_VERSION", "\"$patchVersion\"")
         buildConfigField("String", "COMMIT_HASH", "\"$commitHash\"")
         buildConfigField("long", "COMMIT_DATE", "${commitDate}L")
+        // x86/x86_64 only exist so an emulator can load dexkit; a phone never does, and the two
+        // libraries are ~0.88MB of the APK stored uncompressed.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
     androidResources {
         additionalParameters += arrayOf("--allow-reserved-package-id", "--package-id", "0x4b")
         localeFilters += listOf("en", "vi", "zh-rCN")
+    }
+    lint {
+        // Lint was off entirely (checkReleaseBuilds = false), so nothing static ever ran: dead
+        // branches such as `Build.VERSION.SDK_INT >= P` under minSdk 31 stayed in the tree.
+        // The baseline records the existing backlog; anything new fails the build.
+        baseline = file("lint-baseline.xml")
+        checkReleaseBuilds = true
+        abortOnError = true
+        // Version nags, not defects: AGP/Kotlin/dependency pins here are deliberate.
+        disable += setOf(
+            "GradleDependency",
+            "AndroidGradlePluginVersion",
+            "NewerVersionAvailable",
+            "KtxExtensionAvailable",
+        )
     }
     packaging.resources {
         excludes.addAll(
@@ -196,6 +234,10 @@ dependencies {
     testImplementation(libs.junit.jupiter.params)
     testImplementation(libs.jadx.core)
     testImplementation(libs.slf4j.simple)
+    // The fingerprint suite mirrors finder functions through KProperty references, so it needs
+    // kotlin-reflect on the *test* runtime. It was only on the debug variant, which meant the suite
+    // silently failed with KotlinReflectionNotSupportedError the moment it ran anywhere else.
+    testImplementation(kotlin("reflect"))
     debugImplementation(kotlin("reflect"))
     compileOnly(libs.xposed)
     compileOnly(libs.libxposed.api)
@@ -332,11 +374,15 @@ abstract class GenerateStringsTask @Inject constructor(
     // YouTube reads the injected settings labels directly from native preference XML.
     private val nativeSettingsLabels = setOf("morphe_settings_title", "morphe_settings_submenu_title")
 
+    @get:Input
+    abstract val locales: SetProperty<String>
+
     @TaskAction
     fun action() {
         val inputDir = inputDirectory.get().asFile
         val outputDir = outputDirectory.get().asFile
         val assetsDir = assetsDirectory.get().asFile
+        val shipped = locales.get()
         fun resourceFiles(variant: String, filename: String): List<File> =
             subDirs.map { File(inputDir, "$variant/$it/$filename") }
 
@@ -354,9 +400,14 @@ abstract class GenerateStringsTask @Inject constructor(
                 .toSortedSet()
             variants.forEach { variant ->
                 val resVariant = if (variant == "values-vi-rVN") "values-vi" else variant
+                val locale = variant.removePrefix("values-")
+                // Translations are the single largest thing in this APK (~7.3MB compressed, 38%):
+                // one ~88KB file per language, each read only by the patched app running in that
+                // language. Skipping a locale costs those users English settings labels and saves
+                // its whole file. "values" (the default language) is always written.
+                if (variant != "values" && shipped.isNotEmpty() && locale !in shipped) return@forEach
                 val genResDir = File(outputDir, resVariant).apply { mkdirs() }
                 val stringFiles = resourceFiles(variant, "strings.xml")
-                val locale = variant.removePrefix("values-")
                 if (variant == "values") {
                     writeResources(readResources(stringFiles), File(genResDir, "strings.xml"), "")
                 } else {
@@ -451,6 +502,7 @@ androidComponents {
         val variantName = variant.name.uppercaseFirstChar()
         val strTask = project.tasks.register<GenerateStringsTask>("generateStrings$variantName") {
             inputDirectory.set(project.file("../morphe-patches/patches/src/main/resources/addresources"))
+            locales.set(shippedLocales)
         }
         variant.sources.res?.addGeneratedSourceDirectory(
             strTask, GenerateStringsTask::outputDirectory

@@ -16,12 +16,10 @@ class FilePathArgumentsProvider : ArgumentsProvider {
         context: ExtensionContext
     ): Stream<out Arguments> {
         println(Path(".").toAbsolutePath())
-        val projectDir = Paths.get(".") //.toAbsolutePath().normalize()
-        val testInputPath = projectDir.resolve("binaries")
-
-        if (!Files.exists(testInputPath)) {
-            throw IllegalStateException("APKs folder not found: $testInputPath")
-        }
+        val testInputPath = FingerprintApkSource.directory()
+            ?: throw IllegalStateException(
+                "APKs folder not found: ${Paths.get("binaries").toAbsolutePath()}"
+            )
 
         val paths = Files.walk(testInputPath).use { files ->
             files.filter { path ->
