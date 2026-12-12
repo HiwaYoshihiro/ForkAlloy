@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.AfterParameterizedClassInvocation
 import org.junit.jupiter.params.ParameterizedClass
 import org.junit.jupiter.params.provider.ArgumentsSource
@@ -23,6 +24,7 @@ import kotlin.io.path.invariantSeparatorsPathString
 
 @ParameterizedClass
 @ArgumentsSource(FilePathArgumentsProvider::class)
+@ExtendWith(FingerprintsApkCondition::class)
 class FingerprintsKtTest(val apkPath: Path) {
     val context = contexts.computeIfAbsent(apkPath) { ApkContext(it.toString()) }
     val dexkit: DexKitBridge = context.dexkit

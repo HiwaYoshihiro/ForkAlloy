@@ -72,8 +72,10 @@ jobs:
     # and the ci-apk branch only publishes the signed release build anyway. The debug variant
     # also compiled every Java and Kotlin source a second time, which the release leg then
     # compiled again.
-    - name: Build Release
-      run: ./gradlew assembleRelease -PcommitHash=${{ steps.version.outputs.short }} -PcommitDate=${{ steps.version.outputs.date }}
+    # Tests and the APK in the same invocation, so the Kotlin/Java compile is shared and a failing
+    # test stops the build before an APK is packaged or published to ci-apk.
+    - name: Test and build release
+      run: ./gradlew testReleaseUnitTest assembleRelease -PcommitHash=${{ steps.version.outputs.short }} -PcommitDate=${{ steps.version.outputs.date }}
 
     - name: Collect APKs
       run: |

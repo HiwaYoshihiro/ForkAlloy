@@ -173,6 +173,10 @@ tasks.withType<Test> {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     val fingerprintReport = layout.buildDirectory.file("reports/fingerprints/$name.json")
     systemProperty("fingerprints.report", fingerprintReport.get().asFile.absolutePath)
+    // The fingerprint suite needs real APKs under app/binaries. The Android CI job has none, so it
+    // must skip the suite rather than fail; the Fingerprint Gate workflow passes -Pfingerprints=true
+    // with an APK, where a missing folder is an error instead of an empty pass.
+    systemProperty("fingerprints.required", ((findProperty("fingerprints") as String?)?.toBoolean() ?: false).toString())
     inputs.files(fileTree("binaries")).withPropertyName("fingerprintApks")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(fingerprintReport)
@@ -430,6 +434,15 @@ abstract class CopyResourcesTask @Inject constructor() : DefaultTask() {
 }
 
 androidComponents {
+    // `testReleaseUnitTest` only exists when the release variant opts in, and without it
+    // `assembleRelease` compiles no test source at all: CI could publish an APK whose tests never
+    // ran. Turning it on lets the one CI job verify the same variant it ships, instead of
+    // compiling a second variant just to run tests. The cast is needed because the Kotlin DSL
+    // types this lambda as VariantBuilder, which does not expose the unit-test flag.
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+    }
+
     onVariants(selector().withBuildType("release")) { variant ->
         variant.packaging.resources.excludes.add("kotlin/**")
     }

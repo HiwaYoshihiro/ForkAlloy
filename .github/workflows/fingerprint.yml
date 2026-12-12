@@ -59,6 +59,7 @@ jobs:
       run: |
         ./gradlew testDebugUnitTest \
           --tests 'io.github.nexalloy.FingerprintsKtTest' \
+          -Pfingerprints=true \
           --info 2>&1 | tee fingerprint.log
 
     - name: Show report
