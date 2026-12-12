@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -2201,8 +2202,8 @@ private fun MiuixAppListCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 when {
-                    modifiedInSession -> MiuixTagPill(stringResource(R.string.fa_pill_edited), Color(0xFFD97706))
-                    installedVersion != null -> MiuixTagPill("v$installedVersion", MiuixTheme.colorScheme.primary)
+                    modifiedInSession -> MiuixTagPill(stringResource(R.string.fa_pill_edited), Color(0xFFD97706), maxWidth = 104.dp)
+                    installedVersion != null -> MiuixTagPill("v${shortVersion(installedVersion)}", MiuixTheme.colorScheme.primary, maxWidth = 104.dp)
                     else -> MiuixTagPill("$count", MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
                 Icon(
@@ -2260,7 +2261,7 @@ private fun MiuixAppGridCard(
             )
             Text(
                 text = when {
-                    installedVersion != null -> "v$installedVersion · $count"
+                    installedVersion != null -> "v${shortVersion(installedVersion)} · $count"
                     count == 1 -> stringResource(R.string.fa_patch_count_one)
                     else -> stringResource(R.string.fa_patch_count_many, count)
                 },
@@ -3124,10 +3125,23 @@ private fun MiuixPrefIcon(icon: ImageVector) {
     )
 }
 
+/**
+ * `18.6.3.1002251336-release-arm64-v8a` is a build stamp, not a version to read: keep the version
+ * part and cap it, so the pill stays a pill and the app name keeps its room in the row.
+ */
+private fun shortVersion(version: String): String {
+    val core = version.substringBefore('-').ifEmpty { version }
+    return if (core.length > 14) core.take(14) + "…" else core
+}
+
 @Composable
-private fun MiuixTagPill(text: String, color: Color) {
+private fun MiuixTagPill(text: String, color: Color, maxWidth: Dp = Dp.Unspecified) {
+    // A version like `18.6.3.1002251336-release-arm64-v8a` used to measure at its full intrinsic
+    // width, which left the app name column at almost zero and clipped the row to "…". Cap the pill
+    // and let the version ellipsize instead of the name.
     Box(
         modifier = Modifier
+            .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
             .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.14f))
             .padding(horizontal = 7.dp, vertical = 3.dp),
@@ -3141,6 +3155,7 @@ private fun MiuixTagPill(text: String, color: Color) {
                 color = color,
             ),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
