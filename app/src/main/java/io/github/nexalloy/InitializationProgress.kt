@@ -37,6 +37,7 @@ internal class InitializationProgress private constructor(
     private var started = false
     private var activePatchName: String? = null
 
+    private val uiLock = Any()
     // Views and rendered state belong to the UI thread.
     private lateinit var context: Context
     private var dialog: Dialog? = null
@@ -109,11 +110,11 @@ internal class InitializationProgress private constructor(
 
     private fun show(token: IBinder) {
         val display = app.getSystemService(DisplayManager::class.java)
-            .getDisplay(Display.DEFAULT_DISPLAY)
-        val windowContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ?.getDisplay(Display.DEFAULT_DISPLAY)
+        val windowContext = if (display != null) {
             app.createWindowContext(display, WindowManager.LayoutParams.TYPE_APPLICATION, null)
         } else {
-            app.createDisplayContext(display)
+            app
         }
         windowContext.addModuleAssets()
         // Unlike an Activity, this window context needs a dialog theme. MainTheme's
@@ -124,33 +125,35 @@ internal class InitializationProgress private constructor(
             android.R.style.Theme_Material_Light_Dialog
         }
         context = ContextThemeWrapper(windowContext, theme)
-        if (closed) return
-        val view = View.inflate(context, R.layout.initialization_progress, null)
-        val progressDialog = CustomDialog.Builder(context)
-            .setTitle(context.getString(R.string.initialization_title))
-            .addContent(view)
-            .build()
-        view.findViewById<TextView>(R.id.initialization_status)
-            .setTextColor(ThemeUtils.getDialogTextColor())
-        view.findViewById<TextView>(R.id.initialization_count)
-            .setTextColor(ThemeUtils.getDialogTextColor())
-        view.findViewById<ProgressBar>(R.id.initialization_progress).apply {
-            max = total.coerceAtLeast(1)
-            val foreground = ThemeUtils.getAppForegroundColor()
-            progressTintList = ColorStateList.valueOf(foreground)
-            progressBackgroundTintList = ColorStateList.valueOf((foreground and 0x00FFFFFF) or 0x33000000)
-        }
-        content = view
-        dialog = progressDialog.dialog
-        progressDialog.dialog.apply {
-            setCanceledOnTouchOutside(false)
-            window!!.attributes = window!!.attributes.apply {
-                this.token = token
-                type = WindowManager.LayoutParams.TYPE_APPLICATION
-                title = "ForkAlloy initialization"
+        synchronized(uiLock) {
+            if (closed) return
+            val view = View.inflate(context, R.layout.initialization_progress, null)
+            val progressDialog = CustomDialog.Builder(context)
+                .setTitle(context.getString(R.string.initialization_title))
+                .addContent(view)
+                .build()
+            view.findViewById<TextView>(R.id.initialization_status)
+                .setTextColor(ThemeUtils.getDialogTextColor())
+            view.findViewById<TextView>(R.id.initialization_count)
+                .setTextColor(ThemeUtils.getDialogTextColor())
+            view.findViewById<ProgressBar>(R.id.initialization_progress).apply {
+                max = total.coerceAtLeast(1)
+                val foreground = ThemeUtils.getAppForegroundColor()
+                progressTintList = ColorStateList.valueOf(foreground)
+                progressBackgroundTintList = ColorStateList.valueOf((foreground and 0x00FFFFFF) or 0x33000000)
             }
-            render()
-            if (!closed) show()
+            content = view
+            dialog = progressDialog.dialog
+            progressDialog.dialog.apply {
+                setCanceledOnTouchOutside(false)
+                window!!.attributes = window!!.attributes.apply {
+                    this.token = token
+                    type = WindowManager.LayoutParams.TYPE_APPLICATION
+                    title = "ForkAlloy initialization"
+                }
+                render()
+                if (!closed) show()
+            }
         }
     }
 
@@ -185,22 +188,32 @@ internal class InitializationProgress private constructor(
     }
 
     override fun close() {
-        closed = true
+        synchronized(uiLock) {
+            closed = true
+        }
         handler?.post(refreshProgress)
     }
 
     private fun stopUi() {
         try {
-            dialog?.dismiss()
-            if (dialog != null) {
-                // Dispose this looper's vsync receiver before shutting down its queue.
-                Choreographer::class.java.callStaticMethod("releaseInstance")
+            val activeDialog: Dialog?
+            synchronized(uiLock) {
+                activeDialog = dialog
+                dialog = null
+                content = null
             }
-        } catch (error: Exception) {
+            activeDialog?.dismiss()
+            if (activeDialog != null) {
+                // Dispose this looper's vsync receiver before shutting down its queue without crashing on ROMs lacking it.
+                runCatching {
+                    Choreographer::class.java.getDeclaredMethod("releaseInstance").apply {
+                        isAccessible = true
+                    }.invoke(null)
+                }
+            }
+        } catch (error: Throwable) {
             XposedBridge.log(error)
         } finally {
-            dialog = null
-            content = null
             handler = null
             thread.quitSafely()
         }

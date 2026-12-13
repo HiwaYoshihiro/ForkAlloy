@@ -57,7 +57,7 @@ jobs:
       id: test
       continue-on-error: true
       run: |
-        ./gradlew testDebugUnitTest \
+        ./gradlew testReleaseUnitTest \
           --tests 'io.github.nexalloy.FingerprintsKtTest' \
           -Pfingerprints=true \
           --info 2>&1 | tee fingerprint.log

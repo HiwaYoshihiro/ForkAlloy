@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.R
 import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
+import io.github.nexalloy.common.UpdateUiStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,13 +51,25 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
     }
 
     private var service by mutableStateOf<XposedService?>(null)
+    private var serviceInfo by mutableStateOf(SettingApplication.mServiceInfo)
     private var iconHidden by mutableStateOf(false)
     private var powerSaveMode by mutableStateOf(false)
+    private var resumeTick by mutableIntStateOf(0)
     private var appDarkAppearance: Boolean? = null
-    private val updateChecker = UpdateChecker()
+    private lateinit var updateChecker: UpdateChecker
+    private val prefsSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        updateChecker = UpdateChecker(
+            uiStrings = UpdateUiStrings(
+                checkFailed = getString(R.string.fa_update_check_failed),
+                upToDate = getString(R.string.fa_update_up_to_date),
+                updateTitleFormat = getString(R.string.fa_update_found_title),
+            ),
+            darkThemeOverride = { appDarkAppearance == true },
+            fromManagerApp = true,
+        )
         val initialPrefs = GlassPrefs.load(this)
         val deviceLowEnd = ForkAlloyDeviceTier.isLowEndDevice(this)
         powerSaveMode = ForkAlloyDeviceTier.isPowerSaveMode(this)
@@ -104,7 +118,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             },
         )
 
-        Utils.setContext(this)
+        Utils.setContext(applicationContext)
 
         setContent {
             var uiPrefs by remember { mutableStateOf(initialPrefs) }
@@ -115,8 +129,23 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             fun updatePrefs(next: ForkAlloyUiPreferences) {
                 if (next == uiPrefs) return
                 val nextLite = next.isLiteActive(deviceLowEnd, currentPowerSave)
+                val autoUpdateChanged = next.disableAutoCheckUpdate != uiPrefs.disableAutoCheckUpdate
                 GlassPrefs.save(applicationContext, next)
                 uiPrefs = next
+                if (autoUpdateChanged) {
+                    val activeService = service
+                    if (activeService != null) {
+                        val disabled = next.disableAutoCheckUpdate
+                        prefsSyncScope.launch {
+                            runCatching {
+                                activeService.getRemotePreferences(ForkAlloyConfigBackup.MANAGER_PREFS_STORE)
+                                    .edit()
+                                    .putBoolean("disable_auto_check_update", disabled)
+                                    .apply()
+                            }
+                        }
+                    }
+                }
                 if (nextLite) {
                     ForkAlloyWallpaperCache.clear()
                 } else if (next.homeLayout == ForkAlloyHomeLayout.Panorama) {
@@ -152,7 +181,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             val versionLabel = remember {
                 "${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT_HASH})"
             }
-            val relativeCommitTime = remember {
+            val relativeCommitTime = remember(resumeTick) {
                 DateUtils.getRelativeTimeSpanString(BuildConfig.COMMIT_DATE * 1000).toString()
             }
             val buildStamp = stringResource(R.string.fa_updated_stamp, relativeCommitTime)
@@ -181,6 +210,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             ) {
                 ForkAlloyMiuixRoot(
                     service = service,
+                    serviceInfo = serviceInfo,
                     uiPrefs = uiPrefs,
                     liteActive = liteActive,
                     deviceLowEnd = deviceLowEnd,
@@ -193,13 +223,14 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                     onHideIconChange = onHideIcon,
                     onCheckUpdate = onCheckUpdate,
                     onOpenUrl = onOpenUrl,
+                    onRefreshServiceInfo = { SettingApplication.refreshServiceInfo() },
                     onExitRoot = { finishAndRemoveTask() },
                 )
             }
         }
 
         updateChecker.setActivity(this)
-        updateChecker.autoCheckUpdate()
+        updateChecker.autoCheckUpdate(disableAutoCheck = initialPrefs.disableAutoCheckUpdate)
     }
 
     override fun onDestroy() {
@@ -209,14 +240,18 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 
     override fun onStart() {
         super.onStart()
+        resumeTick++
         iconHidden = isIconHidden()
         powerSaveMode = ForkAlloyDeviceTier.isPowerSaveMode(this)
         SettingApplication.addServiceStateListener(this, true)
+        if (SettingApplication.mService != null) {
+            SettingApplication.refreshServiceInfo()
+        }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             ForkAlloyWallpaperCache.clear()
             clearAppIconCache()
         }
@@ -228,7 +263,11 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
     }
 
     override fun onServiceStateChanged(service: XposedService?) {
-        runOnUiThread { this.service = service }
+        val updatedInfo = SettingApplication.mServiceInfo
+        runOnUiThread {
+            this.service = service
+            this.serviceInfo = updatedInfo
+        }
     }
 
     private fun aliasName() = ComponentName(this, SettingsActivity::class.java.name + "Alias")

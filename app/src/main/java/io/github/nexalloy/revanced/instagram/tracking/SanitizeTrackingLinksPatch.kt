@@ -5,8 +5,12 @@ import android.content.ClipboardManager
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
+import io.github.nexalloy.revanced.shared.tracking.UrlSanitizer
 
-private val TRACKING_QUERY = Regex("[?&](igsh|igsi|ig_rid|utm_source|story_media_id)=.*")
+private val INSTAGRAM_TRACKING_PARAMS = setOf("igsh", "igshid", "igsi", "ig_rid", "utm_source", "story_media_id")
+
+internal fun sanitizeInstagramText(text: String): String =
+    UrlSanitizer.cleanText(text, hostContains = "instagram.com/", trackingKeys = INSTAGRAM_TRACKING_PARAMS)
 
 val SanitizeTrackingLinks = patch(
     name = "Sanitize tracking links",
@@ -18,10 +22,13 @@ val SanitizeTrackingLinks = patch(
             if (clipData.itemCount == 0) return@before
 
             val text = clipData.getItemAt(0)?.text?.toString() ?: return@before
-            if (!text.contains("https://www.instagram.com/")) return@before
+            if (!text.contains("instagram.com/", ignoreCase = true)) return@before
 
-            Logger.printDebug { "Sanitize tracking link: $text" }
-            param.args[0] = ClipData.newPlainText("URL", text.replace(TRACKING_QUERY, ""))
+            val sanitized = sanitizeInstagramText(text)
+            if (sanitized != text) {
+                Logger.printDebug { "Sanitize tracking link: $sanitized" }
+                param.args[0] = ClipData.newPlainText(clipData.description?.label ?: "URL", sanitized)
+            }
         }
     }
 }

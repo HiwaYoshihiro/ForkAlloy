@@ -1,5 +1,6 @@
 package io.github.nexalloy.morphe.twitter.premium.downloads
 
+import io.github.nexalloy.SkipTest
 import io.github.nexalloy.morphe.AccessFlags
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.findFieldDirect
@@ -127,6 +128,8 @@ internal val offlinePremiumFingerprint = findMethodDirect {
     }
 }
 
+// Optional: X 12.49+ removed subscriptions_feature_offline_video; UnlockDownloads handles empty lists.
+@get:SkipTest
 internal val offlineVideoEnabledFingerprints = findMethodListDirect {
     methodsUsing(OFFLINE_VIDEO_FEATURE)
         .filter { it.isSubscriptionCheck() && it.paramCount == 0 }
@@ -196,4 +199,6 @@ internal val imageDownloadableField = findFieldDirect { downloadableField("Media
 
 internal val videoDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentVideo") }
 internal val gifDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentGif") }
+// Optional: R8 can inline MediaContentImage's simple getter; constructor hooks enforce field access.
+@get:SkipTest
 internal val imageDownloadableAccessors = findMethodListDirect { downloadableAccessors("MediaContentImage", allowEmpty = true) }

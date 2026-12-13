@@ -210,4 +210,47 @@
     <string name="fa_wallpaper_import_failed">Could not import selected image.</string>
     <string name="fa_wallpaper_lite_hint">Wallpaper is hidden while Rendering Mode is in Lite.</string>
     <string name="fa_cd_wallpaper">Panorama Wallpaper</string>
+
+    <!-- Scope, Backup, Diagnostics & Updates -->
+    <string name="fa_dex_source_apk">APK DexKit</string>
+    <string name="fa_dex_source_splits">Split APKs</string>
+    <string name="fa_dex_source_classloader">ClassLoader</string>
+    <string name="fa_engine_lsposed_ok">LSPosed OK</string>
+    <string name="fa_action_launch_app">Launch App</string>
+    <string name="fa_action_copy">Copy</string>
+    <string name="fa_action_share">Share</string>
+    <string name="fa_copied_to_clipboard">Copied to clipboard</string>
+    <string name="fa_scope_title">LSPosed Scope</string>
+    <string name="fa_scope_active">In module scope</string>
+    <string name="fa_scope_missing">Not in module scope</string>
+    <string name="fa_scope_request">Add to Scope</string>
+    <string name="fa_scope_remove">Remove from Scope</string>
+    <string name="fa_scope_pill_off">UNSCOPED</string>
+    <string name="fa_scope_request_approved">Added %1$s to LSPosed scope</string>
+    <string name="fa_scope_request_failed">Scope request declined or unavailable</string>
+    <string name="fa_settings_disable_auto_update_summary">Skip automatic update checks on launch and inside hooked apps</string>
+    <string name="fa_backup_section_title">Backup &amp; Diagnostics</string>
+    <string name="fa_backup_export">Export Settings Backup</string>
+    <string name="fa_backup_export_summary">Save all 28 app patch states and UI preferences to JSON</string>
+    <string name="fa_backup_import">Restore Settings Backup</string>
+    <string name="fa_backup_import_summary">Import a ForkAlloy JSON backup file</string>
+    <string name="fa_backup_exported">Exported backup for %1$d apps</string>
+    <string name="fa_backup_export_failed">Could not export backup</string>
+    <string name="fa_backup_imported">Restored %1$d apps (%2$d settings)</string>
+    <string name="fa_backup_import_failed">Could not restore backup file</string>
+    <string name="fa_diag_title">Diagnostics &amp; Hook Report</string>
+    <string name="fa_diag_summary">Inspect active LSPosed scope, running processes, and hook logs</string>
+    <string name="fa_diag_connected_summary">%1$s · %2$d scoped · %3$d active</string>
+    <string name="fa_diag_framework">Framework</string>
+    <string name="fa_diag_running_targets">Running Hooked Processes (%1$d)</string>
+    <string name="fa_diag_no_running">No active hooked target processes reported yet</string>
+    <string name="fa_diag_version_mismatch">Stale · loaded %1$d vs installed %2$d</string>
+    <string name="fa_diag_root_report">Read Root Hook Report</string>
+    <string name="fa_diag_root_loading">Reading /data/user/0/%1$s/files/…</string>
+    <string name="fa_diag_root_empty">No root hook report found for %1$s (or root denied)</string>
+    <string name="fa_diag_root_summary">Status: %1$s · Cache %2$d/%3$d · Misses %4$d</string>
+    <string name="fa_detail_preview_readonly">Preview Mode is read-only — enable ForkAlloy in LSPosed Manager to save patch settings.</string>
+    <string name="fa_update_check_failed">Could not check for updates.</string>
+    <string name="fa_update_up_to_date">ForkAlloy is up to date.</string>
+    <string name="fa_update_found_title">Found new version of ForkAlloy %1$s</string>
 </resources>

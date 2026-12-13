@@ -75,7 +75,10 @@ jobs:
         printf "KEYSTORE_FILE=../key.jks\n" >> signing.properties
 
     - name: Build Release
-      run: ./gradlew assembleRelease
+      run: |
+        SHORT=$(git rev-parse --short HEAD)
+        DATE=$(git log -1 --format=%ct)
+        ./gradlew testReleaseUnitTest assembleRelease -PcommitHash="$SHORT" -PcommitDate="$DATE"
 
     - name: Verify signature
       run: |

@@ -11,6 +11,7 @@ import app.morphe.extension.shared.spoof.requests.StreamingDataRequest
 import app.morphe.extension.youtube.patches.DownloadsPatch
 import app.morphe.extension.youtube.patches.InAppDownloadsPatch
 import app.morphe.extension.youtube.settings.preference.DownloadAudioLanguagePreference
+import app.morphe.extension.youtube.settings.preference.DownloadQualityAboutPreference
 import app.morphe.extension.youtube.videoplayer.ExportDownloadButton
 import app.morphe.extension.youtube.videoplayer.ExternalDownloadButton
 import app.morphe.extension.youtube.videoplayer.ShortsDownloadButton
@@ -61,36 +62,36 @@ val Downloads = patch(
         commandRouterHookPatch,
     )
 
-    PreferenceScreen.GENERAL.addPreferences(
-        PreferenceScreenPreference(
-            key = "morphe_external_downloader_screen",
-            sorting = PreferenceScreenPreference.Sorting.UNSORTED,
-            preferences = setOf(
-                ListPreference("morphe_download_mode"),
-                SwitchPreference("morphe_shorts_download_flyout_button", summary = true),
-                SwitchPreference("morphe_feed_download_flyout_button", summary = true),
-                // SwitchPreference("morphe_download_force_4k", summary = true),
-                ListPreference(
-                    "morphe_download_audio_language",
-                    tag = DownloadAudioLanguagePreference::class.java,
-                    entriesKey = null,
-                    entryValuesKey = null,
-                ),
-                NonInteractivePreference(
-                    "morphe_export_download_folder",
-                    summaryKey = null,
-                    tag = ExportFolderPreference::class.java,
-                    selectable = true
-                ),
-                SwitchPreference("morphe_external_downloader_overlay_button", summary = true),
-                TextPreference(
-                    "morphe_external_downloader_name",
-                    tag = ExternalDownloaderPreference::class.java
-                ),
-                SwitchPreference("morphe_external_downloader_quick_menu", summary = true),
-                SwitchPreference("morphe_external_downloader_mark_watched", summary = true),
-            ),
+    PreferenceScreen.DOWNLOADS.addPreferences(
+        ListPreference("morphe_download_mode"),
+        SwitchPreference("morphe_shorts_download_flyout_button", summary = true),
+        SwitchPreference("morphe_feed_download_flyout_button", summary = true),
+        SwitchPreference("morphe_download_force_4k", summary = true),
+        ListPreference(
+            "morphe_download_audio_language",
+            tag = DownloadAudioLanguagePreference::class.java,
+            entriesKey = null,
+            entryValuesKey = null,
         ),
+        NonInteractivePreference(
+            "morphe_download_quality_about",
+            summaryKey = null,
+            tag = DownloadQualityAboutPreference::class.java,
+            selectable = true,
+        ),
+        NonInteractivePreference(
+            "morphe_export_download_folder",
+            summaryKey = null,
+            tag = ExportFolderPreference::class.java,
+            selectable = true
+        ),
+        SwitchPreference("morphe_external_downloader_overlay_button", summary = true),
+        TextPreference(
+            "morphe_external_downloader_name",
+            tag = ExternalDownloaderPreference::class.java
+        ),
+        SwitchPreference("morphe_external_downloader_quick_menu", summary = true),
+        SwitchPreference("morphe_external_downloader_mark_watched", summary = true),
     )
 
     addTopControl(
@@ -108,7 +109,9 @@ val Downloads = patch(
 
     OfflineVideoEndpointFingerprint.hookMethod {
         before {
-            if (DownloadsPatch.inAppDownloadButtonOnClick(it.args[2] as String)) it.result = null
+            if (DownloadsPatch.inAppDownloadButtonOnClick(it.args[2] as String, it.args[3] as Enum<*>)) {
+                it.result = null
+            }
         }
     }
 

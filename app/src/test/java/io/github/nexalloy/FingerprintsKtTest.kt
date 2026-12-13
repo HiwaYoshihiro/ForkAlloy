@@ -303,14 +303,20 @@ class FingerprintsKtTest(val apkPath: Path) {
                 }.toList().toMutableList()
 
         val appRoot = when (app) {
-            "zalo" -> "src/main/java/io/github/nexalloy/revanced/zalo"
+            "alltrails", "protonvpn" -> "src/main/java/io/github/nexalloy/hoodles/morphe/$app"
+            "gmail" -> "src/main/java/io/github/nexalloy/mrxsin/gmail"
+            "soundcloud" -> "src/main/java/io/github/nexalloy/v4n1x/morphe/soundcloud"
+            "facebook", "googlephotos", "instagram", "messenger", "photomath", "strava", "threads", "zalo" ->
+                "src/main/java/io/github/nexalloy/revanced/$app"
             else -> "src/main/java/io/github/nexalloy/morphe/$app"
         }
         val packageNames = findFingerprintPackages(appRoot)
 
         // Add shared fingerprints packages.
-        if (app == "youtube"  || app == "music"){
+        if (app == "youtube" || app == "music") {
             packageNames.addAll(findFingerprintPackages("src/main/java/io/github/nexalloy/morphe/shared"))
+        } else if (app in setOf("facebook", "instagram", "messenger", "threads")) {
+            packageNames.addAll(findFingerprintPackages("src/main/java/io/github/nexalloy/revanced/shared"))
         }
 
         return packageNames.distinct().map { packageName ->

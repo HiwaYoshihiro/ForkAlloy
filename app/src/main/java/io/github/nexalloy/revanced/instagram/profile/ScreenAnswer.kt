@@ -1,12 +1,9 @@
 package io.github.nexalloy.revanced.instagram.profile
 
-import android.content.Context
 import app.morphe.extension.shared.Logger
-import io.github.nexalloy.DexKitNative
-import org.luckypray.dexkit.DexKitBridge
+import io.github.nexalloy.PatchExecutor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
-import kotlin.concurrent.thread
 
 internal class ScreenAnswer private constructor(
     private val answer: Field,
@@ -31,7 +28,6 @@ internal class ScreenAnswer private constructor(
     fun flag(status: Any, key: Int): Boolean? = runCatching { flag.invoke(status, key) as? Boolean }.getOrNull()
 
     companion object {
-        private const val PREFS = "nexalloy_instagram"
         private val FRIENDSHIP_STATUS = "friendship_status".hashCode()
         val FOLLOWED_BY = "followed_by".hashCode()
         val FOLLOWING = "following".hashCode()
@@ -41,21 +37,19 @@ internal class ScreenAnswer private constructor(
 
         fun get(): ScreenAnswer? = loaded
 
-        fun load(context: Context, classLoader: ClassLoader) {
-            val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            val key = "screen_answer:${info.versionName}:${info.lastUpdateTime}"
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            prefs.getString(key, null)?.let { parse(it, classLoader)?.let { a -> loaded = a; return } }
-            thread(name = "nexalloy-screen-answer", isDaemon = true) {
-                runCatching {
-                    DexKitNative.ensureLoaded()
-                    val value = DexKitBridge.create(context.applicationInfo.sourceDir).use { it.screenAnswerValue() }
-                    prefs.edit().apply { prefs.all.keys.filter { it.startsWith("screen_answer:") }.forEach { remove(it) } }
-                        .putString(key, value).apply()
-                    loaded = parse(value, classLoader)
-                    Logger.printInfo { "Instagram: profile screen answer $value" }
-                }.onFailure { Logger.printInfo { "Instagram: profile screen answer not found: $it" } }
-            }
+        fun load(executor: PatchExecutor) {
+            val cl = executor.classLoader
+            executor.loadAsyncDexValue(
+                key = "screen_answer",
+                parse = { raw ->
+                    val parsed = parse(raw, cl)
+                    if (parsed != null) {
+                        loaded = parsed
+                        true
+                    } else false
+                },
+                query = { it.screenAnswerValue() },
+            )
         }
 
         private fun parse(value: String, classLoader: ClassLoader): ScreenAnswer? = runCatching {

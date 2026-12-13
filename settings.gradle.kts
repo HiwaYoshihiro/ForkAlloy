@@ -15,9 +15,6 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        flatDir {
-            dirs("libs")
-        }
         google()
         mavenCentral()
         maven(url = "https://api.xposed.info")
@@ -36,6 +33,7 @@ android {
     minSdk = 31
 }
 
-rootProject.name = "NexAlloy"
+rootProject.name = "ForkAlloy"
 include(":app")
+include(":morphe-protos")
 include(":stub")

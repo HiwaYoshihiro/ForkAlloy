@@ -5,8 +5,10 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.ArgumentsProvider
 import org.junit.jupiter.params.support.ParameterDeclarations
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.stream.Stream
+import java.util.zip.ZipFile
 import kotlin.io.path.Path
 import kotlin.io.path.name
 
@@ -23,10 +25,31 @@ class FilePathArgumentsProvider : ArgumentsProvider {
 
         val paths = Files.walk(testInputPath).use { files ->
             files.filter { path ->
-                Files.isRegularFile(path) && path.normalize().none { it.name.startsWith(".") }
+                Files.isRegularFile(path) &&
+                    path.normalize().none { it.name.startsWith(".") } &&
+                    !isMetaCompressedDexApk(path)
             }.toList()
         }
         FingerprintTestReport.start(paths)
         return paths.stream().map { Arguments.of(it) }
+    }
+
+    /**
+     * Meta Superpack APKs store secondary DEX inside compressed assets/secondary-program-dex-jars (.xzs)
+     * and load them via [io.github.nexalloy.DexSource.CLASS_LOADER] at runtime rather than classes*.dex.
+     */
+    private fun isMetaCompressedDexApk(path: Path): Boolean {
+        if (!path.name.endsWith(".apk", ignoreCase = true)) return false
+        return runCatching {
+            ZipFile(path.toFile()).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    if (entries.nextElement().name.startsWith("assets/secondary-program-dex-jars/")) {
+                        return@use true
+                    }
+                }
+                false
+            }
+        }.getOrDefault(false)
     }
 }

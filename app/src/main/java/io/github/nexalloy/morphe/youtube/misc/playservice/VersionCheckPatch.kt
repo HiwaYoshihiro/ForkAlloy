@@ -124,14 +124,21 @@ var is_21_45_or_greater: Boolean by Delegates.notNull()
 var is_21_46_or_greater: Boolean by Delegates.notNull()
     private set
 
+var is_21_47_or_greater: Boolean by Delegates.notNull()
+    private set
+
 var is_21_49_or_greater: Boolean by Delegates.notNull()
+    private set
+
+var is_21_50_or_greater: Boolean by Delegates.notNull()
     private set
 
 val VersionCheck = patch {
     val versionName = appContext.packageManager
         .getPackageInfo(appContext.packageName, 0).versionName!!
 
-    fun isEqualsOrGreaterThan(version: String) = versionName >= version
+    fun isEqualsOrGreaterThan(version: String) =
+        io.github.nexalloy.morphe.compareAppVersions(versionName, version) >= 0
 
     is_20_22_or_greater = isEqualsOrGreaterThan("20.22.00")
     is_20_26_or_greater = isEqualsOrGreaterThan("20.26.00")
@@ -190,5 +197,7 @@ val VersionCheck = patch {
     is_21_43_or_greater = isEqualsOrGreaterThan("21.43.000")
     is_21_45_or_greater = isEqualsOrGreaterThan("21.45.000")
     is_21_46_or_greater = isEqualsOrGreaterThan("21.46.000")
+    is_21_47_or_greater = isEqualsOrGreaterThan("21.47.000")
     is_21_49_or_greater = isEqualsOrGreaterThan("21.49.000")
+    is_21_50_or_greater = isEqualsOrGreaterThan("21.50.000")
 }

@@ -164,6 +164,7 @@ internal object ForkAlloyWallpaperCache {
     private class Cached(
         val width: Int,
         val height: Int,
+        val sampleSize: Int,
         val bitmap: ImageBitmap,
         val isStaticAsset: Boolean,
         val customSlot: ForkAlloyWallpaperSlot?,
@@ -176,13 +177,18 @@ internal object ForkAlloyWallpaperCache {
         val customRevision: Long,
     )
 
+    private fun resolveSampleSize(widthPx: Int, heightPx: Int, lowMemory: Boolean): Int =
+        if (lowMemory || minOf(widthPx, heightPx) <= 720) 2 else 1
+
     private fun Cached.matches(
         width: Int,
         height: Int,
+        sampleSize: Int,
         customSlot: ForkAlloyWallpaperSlot?,
         customRevision: Long,
     ): Boolean = this.customSlot == customSlot &&
         this.customRevision == customRevision &&
+        this.sampleSize == sampleSize &&
         (isStaticAsset || (this.width == width && this.height == height))
 
     private fun BlurredCached.matches(
@@ -203,12 +209,14 @@ internal object ForkAlloyWallpaperCache {
         isDark: Boolean,
         widthPx: Int,
         heightPx: Int,
+        lowMemory: Boolean = false,
         customSlot: ForkAlloyWallpaperSlot? = null,
         customRevision: Long = 0L,
     ): ImageBitmap? {
         val existing = (if (isDark) dark else light) ?: return null
         val (width, height) = normalizedDimensions(widthPx, heightPx)
-        return if (existing.matches(width, height, customSlot, customRevision)) existing.bitmap else null
+        val sample = resolveSampleSize(widthPx, heightPx, lowMemory)
+        return if (existing.matches(width, height, sample, customSlot, customRevision)) existing.bitmap else null
     }
 
     fun getCachedBlurred(
@@ -230,7 +238,7 @@ internal object ForkAlloyWallpaperCache {
         customSlot: ForkAlloyWallpaperSlot? = null,
         customRevision: Long = 0L,
     ) {
-        val needMain = getCached(isDark, widthPx, heightPx, customSlot, customRevision) == null
+        val needMain = getCached(isDark, widthPx, heightPx, lowMemory, customSlot, customRevision) == null
         val needBlur = includeBlurred && getCachedBlurred(isDark, customSlot, customRevision) == null
         if (!needMain && !needBlur) return
         val appContext = context?.applicationContext ?: context
@@ -409,17 +417,17 @@ internal object ForkAlloyWallpaperCache {
         customRevision: Long = 0L,
     ): ImageBitmap {
         val (width, height) = normalizedDimensions(widthPx, heightPx)
+        val sample = resolveSampleSize(widthPx, heightPx, lowMemory)
         val existing = if (isDark) dark else light
-        if (existing != null && existing.matches(width, height, customSlot, customRevision)) {
+        if (existing != null && existing.matches(width, height, sample, customSlot, customRevision)) {
             return existing.bitmap
         }
         val appContext = context?.applicationContext ?: context
         return synchronized(this) {
             val cached = if (isDark) dark else light
-            if (cached != null && cached.matches(width, height, customSlot, customRevision)) {
+            if (cached != null && cached.matches(width, height, sample, customSlot, customRevision)) {
                 return@synchronized cached.bitmap
             }
-            val sample = if (lowMemory || minOf(widthPx, heightPx) <= 720) 2 else 1
             val decoded = appContext?.let { ctx ->
                 decodeCustomBitmap(ctx, customSlot, customRevision, targetSampleSize = sample, preferRgb565 = true)
                     ?.apply { prepareToDraw() }
@@ -439,12 +447,12 @@ internal object ForkAlloyWallpaperCache {
                     }.getOrNull()
             }
             val entry = if (decoded != null) {
-                Cached(decoded.width, decoded.height, decoded, isStaticAsset = true, customSlot = customSlot, customRevision = customRevision)
+                Cached(decoded.width, decoded.height, sample, decoded, isStaticAsset = true, customSlot = customSlot, customRevision = customRevision)
             } else {
                 val rendered = renderSilkWallpaper(isDark = isDark, w = width, h = height)
                     .apply { prepareToDraw() }
                     .asImageBitmap()
-                Cached(width, height, rendered, isStaticAsset = false, customSlot = customSlot, customRevision = customRevision)
+                Cached(width, height, sample, rendered, isStaticAsset = false, customSlot = customSlot, customRevision = customRevision)
             }
             if (isDark) dark = entry else light = entry
             entry.bitmap
@@ -685,11 +693,21 @@ internal fun ForkAlloyWallpaper(
         isDark = isDark,
         widthPx = widthPx,
         heightPx = heightPx,
+        lowMemory = lowMemory,
         customSlot = customSlot,
         customRevision = customRevision,
     )
-    val bitmap by produceState(initialValue = cached, context, isDark, customSlot, customRevision) {
-        if (value == null || cached == null) {
+    val bitmap by produceState(
+        initialValue = cached,
+        context,
+        isDark,
+        customSlot,
+        customRevision,
+        widthPx,
+        heightPx,
+        lowMemory,
+    ) {
+        if (cached == null) {
             value = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ForkAlloyWallpaperCache.get(
                     context = context,
@@ -701,6 +719,8 @@ internal fun ForkAlloyWallpaper(
                     customRevision = customRevision,
                 )
             }
+        } else {
+            value = cached
         }
     }
     val currentBitmap = bitmap
@@ -760,8 +780,16 @@ internal fun ForkAlloyBlurredWallpaper(
         customSlot = customSlot,
         customRevision = customRevision,
     )
-    val bitmap by produceState(initialValue = cached, context, isDark, customSlot, customRevision) {
-        if (value == null || cached == null) {
+    val bitmap by produceState(
+        initialValue = cached,
+        context,
+        isDark,
+        customSlot,
+        customRevision,
+        dm.widthPixels,
+        dm.heightPixels,
+    ) {
+        if (cached == null) {
             value = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 ForkAlloyWallpaperCache.getBlurred(
                     context = context,
@@ -772,6 +800,8 @@ internal fun ForkAlloyBlurredWallpaper(
                     customRevision = customRevision,
                 )
             }
+        } else {
+            value = cached
         }
     }
     val currentBitmap = bitmap

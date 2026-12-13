@@ -428,26 +428,42 @@ val SpotifyPatches = arrayOf<Patch>(
 // region Runtime Helpers
 
 internal object SpotifyReflection {
+    private val sentinelField: Field = SpotifyReflection::class.java.declaredFields.first()
+    private val fieldsByName = ConcurrentHashMap<Pair<Class<*>, String>, Field>()
+    private val fieldsByType = ConcurrentHashMap<Pair<Class<*>, Class<*>>, Field>()
+
     fun findFieldOrNull(clazz: Class<*>, name: String): Field? {
+        val key = clazz to name
+        fieldsByName[key]?.let { cached -> return if (cached === sentinelField) null else cached }
         var cur: Class<*>? = clazz
         while (cur != null) {
             try {
-                return cur.getDeclaredField(name).apply { isAccessible = true }
+                val found = cur.getDeclaredField(name).apply { isAccessible = true }
+                fieldsByName.putIfAbsent(key, found)
+                return found
             } catch (_: NoSuchFieldException) {
                 cur = cur.superclass
             }
         }
+        fieldsByName.putIfAbsent(key, sentinelField)
         return null
     }
 
     fun findFirstFieldByType(clazz: Class<*>, type: Class<*>): Field? {
+        val key = clazz to type
+        fieldsByType[key]?.let { cached -> return if (cached === sentinelField) null else cached }
         var cur: Class<*>? = clazz
         while (cur != null) {
             cur.declaredFields.firstOrNull {
                 it.type == type && !Modifier.isStatic(it.modifiers)
-            }?.let { return it.apply { isAccessible = true } }
+            }?.let { found ->
+                found.isAccessible = true
+                fieldsByType.putIfAbsent(key, found)
+                return found
+            }
             cur = cur.superclass
         }
+        fieldsByType.putIfAbsent(key, sentinelField)
         return null
     }
 
@@ -783,28 +799,43 @@ internal object SpotifyAdBreakDisabler {
         executor.scheduleWithFixedDelay({ disableSlots(cosmosTransport) }, 10L, 120L, TimeUnit.SECONDS)
     }
 
+    private data class TransportMethods(
+        val callbackClass: Class<*>,
+        val createRequest: Method,
+        val routerField: Field,
+    )
+
+    private val transportCache = ConcurrentHashMap<Class<*>, TransportMethods>()
+    private val resolveMethodCache = ConcurrentHashMap<Class<*>, Method>()
+
     private fun disableSlots(transport: Any?) {
         if (transport == null) return
         runCatching {
             val transportClass = transport.javaClass
             val loader = transportClass.classLoader
-            val callbackClass = Class.forName(RESOLVE_CALLBACK_CLASS, false, loader)
-            val createRequest: Method = transportClass.getDeclaredMethod(
-                "access\$createRequest",
-                transportClass,
-                String::class.java,
-                String::class.java,
-                ByteArray::class.java,
-                String::class.java,
-            ).apply { isAccessible = true }
-            val router = transportClass.getDeclaredField("router").apply { isAccessible = true }.get(transport)
-                ?: return
-            val resolve = router.javaClass.methods.firstOrNull {
-                it.name == "resolve" && it.parameterTypes.size == 2
-            }?.apply { isAccessible = true } ?: return
+            val tm = transportCache.getOrPut(transportClass) {
+                TransportMethods(
+                    callbackClass = Class.forName(RESOLVE_CALLBACK_CLASS, false, loader),
+                    createRequest = transportClass.getDeclaredMethod(
+                        "access\$createRequest",
+                        transportClass,
+                        String::class.java,
+                        String::class.java,
+                        ByteArray::class.java,
+                        String::class.java,
+                    ).apply { isAccessible = true },
+                    routerField = transportClass.getDeclaredField("router").apply { isAccessible = true },
+                )
+            }
+            val router = tm.routerField.get(transport) ?: return
+            val resolve = resolveMethodCache.getOrPut(router.javaClass) {
+                router.javaClass.methods.firstOrNull {
+                    it.name == "resolve" && it.parameterTypes.size == 2
+                }?.apply { isAccessible = true } ?: return
+            }
 
             for (slot in AD_BREAK_SLOTS) {
-                val req = createRequest.invoke(
+                val req = tm.createRequest.invoke(
                     null,
                     transport,
                     SETTINGS_SERVICE,
@@ -812,7 +843,7 @@ internal object SpotifyAdBreakDisabler {
                     encodeUpdateSlotEnabled(slot, false),
                     "POST",
                 )
-                val callback = Proxy.newProxyInstance(loader, arrayOf(callbackClass)) { proxy, method, args ->
+                val callback = Proxy.newProxyInstance(loader, arrayOf(tm.callbackClass)) { proxy, method, args ->
                     when (method.name) {
                         "hashCode" -> System.identityHashCode(proxy)
                         "equals" -> args != null && proxy === args[0]

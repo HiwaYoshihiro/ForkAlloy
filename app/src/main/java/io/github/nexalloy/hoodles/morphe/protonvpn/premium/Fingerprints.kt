@@ -1,5 +1,6 @@
 package io.github.nexalloy.hoodles.morphe.protonvpn.premium
 
+import io.github.nexalloy.SkipTest
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
@@ -204,6 +205,8 @@ internal val standardProfileStateConstructor = findMethodDirect {
         .maxByOrNull { it.paramCount } ?: throw Exception("Standard screen state constructor not found")
 }
 
+// Legacy fallback only used when upgradeDialogLauncherFingerprint is absent on older builds.
+@get:SkipTest
 internal val upgradeOnboardingLaunchFingerprint = findMethodDirect {
     val owner = classByConstructorParams("upgradeDialogLauncher") { ctor ->
         ctor.paramCount == 1 && ctor.declaredClass!!.methods.any { m ->

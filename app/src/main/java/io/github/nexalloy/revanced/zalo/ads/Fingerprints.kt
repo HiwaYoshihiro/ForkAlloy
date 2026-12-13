@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.zalo.ads
 
+import io.github.nexalloy.AllowAbstract
 import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
@@ -71,6 +72,7 @@ val adsNativeLayoutFingerprint = findMethodDirect {
     )()
 }
 
+@get:AllowAbstract
 val advertisingItemFingerprints = findMethodListDirect {
     findMethod {
         matcher {

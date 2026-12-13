@@ -1,15 +1,14 @@
-import com.google.protobuf.gradle.proto
 import groovy.json.JsonGenerator
 import groovy.xml.MarkupBuilder
 import groovy.xml.XmlSlurper
 import groovy.xml.slurpersupport.NodeChild
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.kotlin.dsl.support.uppercaseFirstChar
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.protobuf)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -53,6 +52,15 @@ val shippedLocales: Set<String> = when (val raw = (findProperty("forkalloy.local
     else -> raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 }
 
+val resourceLocaleFilters: Set<String> = buildSet {
+    add("en")
+    add("vi")
+    add("zh-rCN")
+    shippedLocales.forEach { locale ->
+        add(if (locale == "vi-rVN") "vi" else locale)
+    }
+}
+
 android {
     namespace = "io.github.nexalloy"
 
@@ -74,14 +82,14 @@ android {
     }
     androidResources {
         additionalParameters += arrayOf("--allow-reserved-package-id", "--package-id", "0x4b")
-        localeFilters += listOf("en", "vi", "zh-rCN")
+        if (shippedLocales.isNotEmpty()) {
+            localeFilters += resourceLocaleFilters
+        }
     }
     lint {
-        // Lint was off entirely (checkReleaseBuilds = false), so nothing static ever ran: dead
-        // branches such as `Build.VERSION.SDK_INT >= P` under minSdk 31 stayed in the tree.
-        // The baseline records the existing backlog; anything new fails the build.
         baseline = file("lint-baseline.xml")
-        checkReleaseBuilds = true
+        // Weekly/on-demand `lintRelease` runs via .github/workflows/lint.yml so release builds stay fast.
+        checkReleaseBuilds = false
         abortOnError = true
         // Version nags, not defects: AGP/Kotlin/dependency pins here are deliberate.
         disable += setOf(
@@ -91,12 +99,11 @@ android {
             "KtxExtensionAvailable",
         )
     }
-    packaging.resources {
-        excludes.addAll(
-            arrayOf(
-                "META-INF/**", "**.bin", "google/**"
-            )
-        )
+    packaging {
+        resources {
+            excludes += listOf("META-INF/**", "**.bin", "google/**")
+            merges += "META-INF/xposed/*"
+        }
     }
     val ksFile = rootProject.file("signing.properties")
     signingConfigs {
@@ -139,16 +146,6 @@ android {
         }
     }
 
-    packaging {
-        resources {
-            merges += "META-INF/xposed/*"
-//            excludes += "**"
-        }
-    }
-
-    lint {
-        checkReleaseBuilds = false
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -161,23 +158,15 @@ android {
                 "../morphe-patches/extensions/youtube/src/main/java",
                 "../morphe-patches/extensions/music/src/main/java",
                 "../morphe-patches/extensions/reddit/src/main/java",
-                "../morphe-patches-library/extension-library/src/main/java"
+                "../morphe-patches-library/extension-library/src/main/java",
             )
             java.directories += srcDirs
             kotlin.directories += srcDirs
-
-            proto {
-                srcDirs(
-                    "../morphe-patches/extensions/youtube/src/main/proto",
-                    "../morphe-patches/extensions/shared-youtube/library/src/main/proto",
-                )
-            }
         }
     }
 }
 
-// Exclude Morphe-specific files that depend on protobuf/innertube/javascriptengine
-// which are not available in the Xposed module build context.
+// Exclude Morphe-only extension files tailored for APK bytecode patching rather than Xposed injection.
 tasks.withType<JavaCompile>().configureEach {
     exclude(
         "**/patches/HideRelatedVideosPatch.java",
@@ -187,6 +176,7 @@ tasks.withType<JavaCompile>().configureEach {
         "**/SpoofSignaturePatch.java",
     )
 }
+
 kotlin {
     compilerOptions {
         freeCompilerArgs.addAll(
@@ -214,19 +204,21 @@ tasks.withType<Test> {
     // The fingerprint suite needs real APKs under app/binaries. The Android CI job has none, so it
     // must skip the suite rather than fail; the Fingerprint Gate workflow passes -Pfingerprints=true
     // with an APK, where a missing folder is an error instead of an empty pass.
-    systemProperty("fingerprints.required", ((findProperty("fingerprints") as String?)?.toBoolean() ?: false).toString())
+    val fingerprintsRequired = (findProperty("fingerprints") as String?)?.toBoolean() ?: false
+    inputs.property("fingerprintsRequired", fingerprintsRequired)
+    systemProperty("fingerprints.required", fingerprintsRequired.toString())
     inputs.files(fileTree("binaries")).withPropertyName("fingerprintApks")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(fingerprintReport)
 }
 
 dependencies {
-//    implementation(libs.dexkit)
+    implementation(project(":morphe-protos"))
 
     // DexKit fork with instruction operand introspection
     // https://github.com/NexAlloy/DexKit/commit/59d5d332a1ac1bc543d1588b9c9f0377ea3c6ea5
-    implementation(":dexkit-android@aar")
-    implementation("com.google.flatbuffers:flatbuffers-java:23.5.26") // dexkit dependency
+    implementation(files("../libs/dexkit-android.aar"))
+    implementation(libs.flatbuffers) // dexkit dependency
     implementation(libs.annotation)
     implementation(libs.gson)
     implementation(libs.kotlinx.coroutines.android)
@@ -234,22 +226,16 @@ dependencies {
     testImplementation(libs.junit.jupiter.params)
     testImplementation(libs.jadx.core)
     testImplementation(libs.slf4j.simple)
-    // The fingerprint suite mirrors finder functions through KProperty references, so it needs
-    // kotlin-reflect on the *test* runtime. It was only on the debug variant, which meant the suite
-    // silently failed with KotlinReflectionNotSupportedError the moment it ran anywhere else.
     testImplementation(kotlin("reflect"))
-    debugImplementation(kotlin("reflect"))
     compileOnly(libs.xposed)
     compileOnly(libs.libxposed.api)
     testImplementation(libs.xposed)
     testImplementation(libs.libxposed.api)
     implementation(libs.libxposed.service)
-//    implementation(project(":extensions"))
     compileOnly(project(":stub"))
     implementation(libs.androidx.javascriptengine)
-    implementation(libs.protobuf.javalite)
     implementation(libs.collections4)
-    implementation("io.github.fastfilter.fastfilter_java:fastfilter:1.0.5")
+    implementation(libs.fastfilter)
     implementation(libs.hiddenapibypass)
 
     // Settings UI (HyperOS Miuix + Jetpack Compose).
@@ -262,21 +248,7 @@ dependencies {
     implementation(libs.miuix.preference)
 }
 
-protobuf {
-    protoc {
-        artifact = libs.protobuf.protoc.get().toString()
-    }
-    generateProtoTasks {
-        all().forEach { task ->
-            task.builtins {
-                create("java") {
-                    option("lite")
-                }
-            }
-        }
-    }
-}
-
+@CacheableTask
 abstract class GenerateStringsTask @Inject constructor(
 ) : DefaultTask() {
     @get:InputDirectory
@@ -439,6 +411,7 @@ abstract class GenerateStringsTask @Inject constructor(
     }
 }
 
+@CacheableTask
 abstract class CopyResourcesTask @Inject constructor() : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)

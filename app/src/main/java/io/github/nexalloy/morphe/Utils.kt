@@ -572,3 +572,17 @@ fun MethodData.indexOfFirstInstructionReversed(startIndex: Int? = null, targetOp
 fun MethodData.indexOfFirstInstructionReversed(startIndex: Int? = null, filter: InstructionData.() -> Boolean): Int {
     return indexOfLastIn(this.instructions, startIndex, filter)
 }
+
+/**
+ * Compares dot-separated version strings numerically (`2026.9.0` < `2026.18.0`, `10.0.0` > `9.37.00`).
+ */
+internal fun compareAppVersions(actual: String, target: String): Int {
+    val aParts = actual.substringBefore('-').split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+    val bParts = target.substringBefore('-').split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+    val count = maxOf(aParts.size, bParts.size)
+    for (i in 0 until count) {
+        val diff = aParts.getOrElse(i) { 0 }.compareTo(bParts.getOrElse(i) { 0 })
+        if (diff != 0) return diff
+    }
+    return 0
+}

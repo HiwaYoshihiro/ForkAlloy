@@ -23,9 +23,11 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
 
     companion object {
         const val ARGUMENT_APP_NAME = "app_name_key"
+        const val ARGUMENT_PACKAGE_NAME = "package_name_key"
     }
 
     private var service by mutableStateOf<XposedService?>(null)
+    private var serviceInfo by mutableStateOf(SettingApplication.mServiceInfo)
     private var uiPrefs by mutableStateOf(ForkAlloyUiPreferences())
     private var appDarkAppearance: Boolean? = null
 
@@ -56,7 +58,11 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         }
 
         val appName = intent.getStringExtra(ARGUMENT_APP_NAME)
-        val info = appPatchConfigurations.find { it.appName == appName }
+        val packageName = intent.getStringExtra(ARGUMENT_PACKAGE_NAME)
+        val info = appPatchConfigurations.find {
+            (packageName != null && it.packageName == packageName) ||
+                (appName != null && it.appName == appName)
+        }
         if (info == null) {
             finish()
             return
@@ -83,6 +89,8 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                     info = info,
                     highlightPatch = null,
                     service = service,
+                    serviceInfo = serviceInfo,
+                    onRefreshServiceInfo = { SettingApplication.refreshServiceInfo() },
                     onNavigateBack = { finish() },
                 )
             }
@@ -93,6 +101,9 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         super.onStart()
         uiPrefs = GlassPrefs.load(this)
         SettingApplication.addServiceStateListener(this, true)
+        if (SettingApplication.mService != null) {
+            SettingApplication.refreshServiceInfo()
+        }
     }
 
     override fun onStop() {
@@ -101,6 +112,10 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
     }
 
     override fun onServiceStateChanged(service: XposedService?) {
-        runOnUiThread { this.service = service }
+        val updatedInfo = SettingApplication.mServiceInfo
+        runOnUiThread {
+            this.service = service
+            this.serviceInfo = updatedInfo
+        }
     }
 }

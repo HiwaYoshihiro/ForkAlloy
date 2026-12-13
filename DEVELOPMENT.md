@@ -2,45 +2,48 @@
 
 ## Project Structure
 
-The primary hook entry point is [MainHook.kt](app/src/main/java/io/github/nexalloy/MainHook.kt).
+- **`:app`** — LSPosed entry point ([MainHook.kt](app/src/main/java/io/github/nexalloy/MainHook.kt)), [PatchExecutor.kt](app/src/main/java/io/github/nexalloy/PatchExecutor.kt), [Helper.kt](app/src/main/java/io/github/nexalloy/Helper.kt) (`ScopedMemberDispatcher`), patch sets, and the Miuix settings manager under `activity/`.
+- **`:morphe-protos`** — pre-compiles the generated YouTube/Morphe protobuf Java sources as a cached library module so incremental `:app` Kotlin changes skip compiling ~170+ proto classes.
+- **`:stub`** — compile-only Android/framework API stubs.
+- **`morphe-patches` & `morphe-patches-library`** — git submodules supplying upstream extension sources.
 
 ## Build and verification
 
-Pick the cheapest variant that answers your question — the release build is dominated by R8 (~2m30 of
-~3m on a 12-core machine), the other variants skip it:
+Pick the variant that matches what you are testing — release is dominated by R8 minification, while `dev` matches release runtime flags without R8:
 
-| Command | Measured on a 12-core host | Use for |
-| --- | --- | --- |
-| `./gradlew assembleDebug` | 27s after one Kotlin file | UI/logic iteration. `BuildConfig.DEBUG` is true, so `PatchExecutor`'s fingerprint cache is **disabled** — patched apps cold-start slowly and behave unlike a release. |
-| `./gradlew assembleDev` | 42s after one Kotlin file | On-device testing that must match release behaviour: same `applicationId` and signing key, `BuildConfig.DEBUG` false, no R8 (APK ~57MB). First build of the variant compiles everything (~4 min). |
-| `./gradlew assembleRelease` | ~3 min | The artifact users get. Signed only when `app/signing.properties` exists, which CI writes from its secrets. |
-| `./gradlew testReleaseUnitTest` | 5s + test time | The suite that ships with the module (APK-independent tests). |
+| Command | Use for |
+| --- | --- |
+| `./gradlew assembleDebug` | UI/layout iteration (`BuildConfig.DEBUG = true`, fingerprint cache disabled). |
+| `./gradlew assembleDev` | On-device runtime testing matching release behavior (`BuildConfig.DEBUG = false`, same `applicationId`, skips R8). |
+| `./gradlew assembleRelease` | Final R8-minified APK (`android.resourceLocaleFilters` + resource shrinker). Signed only when `signing.properties` exists. |
+| `./gradlew testReleaseUnitTest` | Unit tests + performance/UI catalog tests (run with `-Pfingerprints=true` when validating APKs in `app/binaries/`). |
+| `./gradlew :app:lintRelease` | Release lint verified against `app/lint-baseline.xml`. |
 
-Two build knobs, both from `-P`:
+Build knobs via `-P`:
 
-- `-PcommitHash=<sha> -PcommitDate=<epoch>` — CI passes what it already resolved; local builds read
-  `.git/refs/...` instead. Gradle 9 refuses external processes during configuration, so `git` is never
-  invoked (`references` in `app/build.gradle.kts` explain why).
-- `-Pforkalloy.locales=<csv>` — which translation files the module injects into the patched apps'
-  settings. Defaults to 18 languages (~1.9MB); `-Pforkalloy.locales=all` ships every one again (~7.3MB,
-  i.e. +5.4MB on the APK).
+- `-PcommitHash=<sha> -PcommitDate=<epoch>` — CI passes git metadata directly; local builds read `.git/` files without spawning external `git` processes (Gradle configuration cache compatible).
+- `-Pforkalloy.locales=<csv|all>` — controls injected extension locales and `localeFilters` (`defaultShippedLocales` ships the 18 default extension locales alongside manager UI locales `en`, `vi`, `zh-rCN`; pass `-Pforkalloy.locales=all` to include all translations).
+- `-Pfingerprints=true` — requires APKs in `app/binaries/` so `FingerprintsKtTest` fails if no APKs are found instead of skipping.
+
+### Shared Hook Utilities
+
+- **`WindowFlagSecureHook`** ([WindowFlagSecureHook.kt](app/src/main/java/io/github/nexalloy/revanced/shared/screencapture/WindowFlagSecureHook.kt)) — shared screenshot/`FLAG_SECURE` unblocker across Instagram, Facebook, Messenger, and TikTok.
+- **`UrlSanitizer`** ([UrlSanitizer.kt](app/src/main/java/io/github/nexalloy/revanced/shared/tracking/UrlSanitizer.kt)) — shared tracking parameter stripper for Meta apps.
+- **`compareAppVersions`** ([Utils.kt](app/src/main/java/io/github/nexalloy/morphe/Utils.kt)) — numeric dot-separated version comparison for Play Service and Reddit version checks.
 
 ### Fingerprint suite
 
-`io.github.nexalloy.FingerprintsKtTest` validates every `Fingerprints.kt` against a real APK:
+`io.github.nexalloy.FingerprintsKtTest` validates every `Fingerprints.kt` against real APKs placed in `app/binaries/` (including four-part `.Release` version strings via numeric extraction in `ApkContext.kt`). Meta Superpack base APKs containing `assets/secondary-program-dex-jars/` (`.xzs` compressed `CLASS_LOADER` DEX) are skipped automatically by `FilePathArgumentsProvider.kt`.
 
 ```bash
 mkdir -p app/binaries/com.google.android.youtube
 cp youtube.apk app/binaries/com.google.android.youtube/com.google.android.youtube-21.49.127-1561319606.apk
-./gradlew testReleaseUnitTest --tests 'io.github.nexalloy.FingerprintsKtTest'
+./gradlew testReleaseUnitTest -Pfingerprints=true --tests 'io.github.nexalloy.FingerprintsKtTest'
 ```
 
-The filename is load-bearing: the suite maps it to an app by prefix (`com.google.android.youtube-…`,
-`…apps.youtube.music-…`, `com.reddit.frontpage-…`, `com.zing.zalo-…`) and silently finds nothing
-otherwise. Without APKs the suite disables itself, so CI stays green; the Fingerprint Gate workflow
-passes `-Pfingerprints=true` to make a missing APK a hard error there.
+The filename prefix picks the target fingerprint suite (`FingerprintTestReport.appFor`); see [FingerprintTestReport.kt](app/src/test/java/io/github/nexalloy/FingerprintTestReport.kt) for all 18 supported prefixes.
 
-Getting the APK from a rooted device (base APK holds all dex; the splits are resources and native libs):
+Getting the base APK from a rooted device:
 
 ```bash
 adb shell pm path com.google.android.youtube | head -1
@@ -49,11 +52,10 @@ adb pull /data/app/…/base.apk youtube.apk
 
 ### CI
 
-- `android.yml` — on every push: `testReleaseUnitTest assembleRelease` in one invocation, then publishes
-  the signed APK to the `ci-apk` branch. A failing test stops it before publishing.
-- `release-from-ci.yml` — publishes an existing tag's APK from `ci-apk` as a GitHub release, entirely
-  with the workflow token (no interactive login, idempotent, `dry_run` supported).
-- `fingerprint.yml` — manual gate: point it at an APK URL, it reports which fingerprints no longer match.
+- `android.yml` — on push/PR to `main`: runs `testReleaseUnitTest assembleRelease` in one invocation, uploads artifacts, and publishes signed builds to `ci-apk`.
+- `lint.yml` — weekly and `workflow_dispatch`: runs `./gradlew lintRelease` against `app/lint-baseline.xml`.
+- `release.yml` / `release-from-ci.yml` — bumps `forkalloy.versionCode`, signs and publishes GitHub releases (`2.0.<versionCode>`).
+- `fingerprint.yml` — manual gate (`workflow_dispatch`): fetches an APK URL, runs `FingerprintsKtTest -Pfingerprints=true`, and uploads the JSON report.
 
 ### Patch Organization and Conventions
 
@@ -65,8 +67,8 @@ Patches adhere to a specific structure:
  └ SomePatch.kt
 ```
 
--   **Project-specific patches:** [app/src/main/java/io/github/nexalloy/morphe](app/src/main/java/io/github/nexalloy/morphe)
--   **Upstream patches:** [revanced-patches/patches/src/main/kotlin/app/revanced/patches](revanced-patches/patches/src/main/kotlin/app/revanced/patches)
+-   **Project-specific patches:** [app/src/main/java/io/github/nexalloy/morphe](app/src/main/java/io/github/nexalloy/morphe) (alongside `revanced/`, `community/`, `hoodles/`, `mrxsin/`, and `v4n1x/`)
+-   **Upstream patches:** [morphe-patches/patches/src/main/kotlin/app/morphe/patches](morphe-patches/patches/src/main/kotlin/app/morphe/patches)
 
 Upstream patches are included via Git submodule for reference and to utilize shared extension code. They are not modified within this project.
 
@@ -126,7 +128,7 @@ val appPatchConfigurations = listOf(
 
 ### Porting Upstream Patches
 
-The [FingerprintCompat.kt](app/src/main/java/io/github/nexalloy/morphe/FingerprintCompat.kt) utility assists in translating ReVanced Patcher API calls to DexKit Matchers. While simple fingerprints can often be directly copied, consider the following translation patterns for complex cases:
+The [FingerprintCompat.kt](app/src/main/java/io/github/nexalloy/morphe/FingerprintCompat.kt) utility assists in translating Morphe/ReVanced Patcher API calls to DexKit Matchers. While simple fingerprints can often be directly copied, consider the following translation patterns for complex cases:
 
 1.  **Literal Mapping:**
     If an upstream patch defines a literal within the patch file (e.g., `aLiteral = resourceMappings["id", "aLiteral"]`) for use in a fingerprint, convert it to a getter property in the corresponding `Fingerprints.kt` file.
@@ -267,10 +269,10 @@ The [FingerprintCompat.kt](app/src/main/java/io/github/nexalloy/morphe/Fingerpri
 As per ReVanced Patcher documentation:
 > Instead of involving many abstract changes in one patch or writing entire methods or classes in a patch, you can write code in extensions.
 
-This project shares extension code with the upstream project, located at `./revanced-patches/extensions`. Upstream organizes extensions into separate modules (e.g., `./revanced-patches/extensions/<appAlias>/src/main/java/app/revanced/extension/<appAlias>`). Modifications to shared extensions and other code under `revanced-patches` are minimized.
+This project shares extension code with the upstream project, located at `./morphe-patches/extensions` (backed by `./morphe-patches-library`). Upstream organizes extensions into separate modules (e.g., `./morphe-patches/extensions/<appAlias>/src/main/java/app/morphe/extension/<appAlias>`). Modifications to shared extensions and other code under `morphe-patches` or `morphe-patches-library` are not allowed; adapt integration hooks in `app/` instead.
 
 ## Unit Testing
 
-Refer to [FingerprintsKtTest.kt](app/src/test/java/io/github/nexalloy/morphe/FingerprintsKtTest.kt) for testing examples.
+Refer to [FingerprintsKtTest.kt](app/src/test/java/io/github/nexalloy/FingerprintsKtTest.kt) for testing examples.
 
 For running tests, place necessary APKs into the `./app/binaries/` directory. APK filenames should be prefixed with their respective package names (e.g., `com.example.app-1.0.0.apk`).

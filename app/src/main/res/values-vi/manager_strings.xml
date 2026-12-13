@@ -216,4 +216,56 @@
     <string name="fa_wallpaper_import_failed">Không thể nhập ảnh đã chọn.</string>
     <string name="fa_wallpaper_lite_hint">Hình nền đang ẩn khi Chế độ hiển thị ở mức Lite.</string>
     <string name="fa_cd_wallpaper">Hình nền Panorama</string>
+
+    <!-- Scope, Backup, Diagnostics & Updates -->
+    <string name="fa_dex_source_apk">APK DexKit</string>
+    <string name="fa_dex_source_splits">Split APKs</string>
+    <string name="fa_dex_source_classloader">ClassLoader</string>
+    <string name="fa_engine_lsposed_ok">LSPosed sẵn sàng</string>
+    <string name="fa_action_launch_app">Mở app</string>
+    <string name="fa_action_copy">Sao chép</string>
+    <string name="fa_action_share">Chia sẻ</string>
+    <string name="fa_copied_to_clipboard">Đã sao chép vào bộ nhớ tạm</string>
+    <string name="fa_scope_title">Phạm vi LSPosed</string>
+    <string name="fa_scope_active">Đã bật trong scope</string>
+    <string name="fa_scope_missing">Chưa thêm vào scope</string>
+    <string name="fa_scope_request">Thêm vào Scope</string>
+    <string name="fa_scope_remove">Gỡ khỏi Scope</string>
+    <string name="fa_scope_pill_off">CHƯA SCOPE</string>
+    <string name="fa_scope_request_approved">Đã thêm %1$s vào LSPosed scope</string>
+    <string name="fa_scope_request_failed">Yêu cầu scope bị từ chối hoặc không khả dụng</string>
+    <string name="fa_settings_disable_auto_update_summary">Bỏ qua tự động kiểm tra cập nhật khi mở app và trong app đã hook</string>
+    <string name="fa_backup_section_title">Sao lưu &amp; Chẩn đoán</string>
+    <string name="fa_backup_export">Xuất bản sao lưu cấu hình</string>
+    <string name="fa_backup_export_summary">Lưu trạng thái patch của 28 ứng dụng và giao diện ra tệp JSON</string>
+    <string name="fa_backup_import">Khôi phục từ bản sao lưu</string>
+    <string name="fa_backup_import_summary">Nhập tệp sao lưu cấu hình JSON của ForkAlloy</string>
+    <string name="fa_backup_exported">Đã xuất sao lưu cho %1$d ứng dụng</string>
+    <string name="fa_backup_export_failed">Không thể xuất bản sao lưu</string>
+    <string name="fa_backup_imported">Đã khôi phục %1$d ứng dụng (%2$d thiết lập)</string>
+    <string name="fa_backup_import_failed">Tệp sao lưu không hợp lệ hoặc không thể đọc</string>
+    <string name="fa_diag_title">Chẩn đoán &amp; Báo cáo Hook</string>
+    <string name="fa_diag_summary">Xem phạm vi LSPosed, tiến trình đang hook và nhật ký patch</string>
+    <string name="fa_diag_connected_summary">%1$s · %2$d trong scope · %3$d đang chạy</string>
+    <string name="fa_diag_framework">Framework</string>
+    <string name="fa_diag_running_targets">Tiến trình đang hook (%1$d)</string>
+    <string name="fa_diag_no_running">Chưa ghi nhận tiến trình mục tiêu nào đang chạy</string>
+    <string name="fa_diag_version_mismatch">Lệch bản · đã nạp %1$d, cài đặt %2$d</string>
+    <string name="fa_diag_root_report">Đọc báo cáo hook qua Root</string>
+    <string name="fa_diag_root_loading">Đang đọc /data/user/0/%1$s/files/…</string>
+    <string name="fa_diag_root_empty">Không tìm thấy báo cáo hook cho %1$s (hoặc chưa cấp Root)</string>
+    <string name="fa_diag_root_summary">Trạng thái: %1$s · Cache %2$d/%3$d · Lỗi hook %4$d</string>
+    <string name="fa_detail_preview_readonly">Chế độ Xem trước chỉ đọc — hãy bật ForkAlloy trong LSPosed Manager để lưu thay đổi.</string>
+    <string name="fa_update_check_failed">Không thể kiểm tra cập nhật.</string>
+    <string name="fa_update_up_to_date">ForkAlloy đang ở phiên bản mới nhất.</string>
+    <string name="fa_update_found_title">Đã có phiên bản ForkAlloy %1$s</string>
+
+    <!-- Additional Xposed string translations -->
+    <string name="app_description">ForkAlloy — Mô-đun LSPosed của HiwaYoshihiro, xây dựng trên Morphe, ReVanced và NexAlloy.</string>
+    <string name="check_for_update_title">Kiểm tra cập nhật</string>
+    <string name="about_title">Giới thiệu</string>
+    <string name="open_source_license">Giấy phép mã nguồn mở</string>
+    <string name="faq_title">Câu hỏi thường gặp</string>
+    <string name="disable_auto_check_update_title">Tắt tự động kiểm tra cập nhật</string>
+    <string name="slogan_summary">ForkAlloy — mô-đun LSPosed xây dựng trên nền Morphe, ReVanced và NexAlloy.\n\nĐây không phải dự án chính thức của Morphe hay ReVanced, vui lòng không hỏi nhà phát triển gốc.</string>
 </resources>

@@ -37,6 +37,20 @@ object FingerprintTestReport {
         path.name.startsWith("com.google.android.apps.youtube.music") -> "music"
         path.name.startsWith("com.reddit.frontpage") -> "reddit"
         path.name.startsWith("com.zing.zalo") -> "zalo"
+        path.name.startsWith("com.google.android.googlequicksearchbox") -> "google"
+        path.name.startsWith("com.ss.android.ugc.trill") || path.name.startsWith("com.zhiliaoapp.musically") -> "tiktok"
+        path.name.startsWith("com.twitter.android") -> "twitter"
+        path.name.startsWith("com.instagram.android") -> "instagram"
+        path.name.startsWith("com.instagram.barcelona") -> "threads"
+        path.name.startsWith("com.facebook.orca") -> "messenger"
+        path.name.startsWith("com.facebook.katana") -> "facebook"
+        path.name.startsWith("com.google.android.apps.photos") -> "googlephotos"
+        path.name.startsWith("com.microblink.photomath") -> "photomath"
+        path.name.startsWith("com.strava") -> "strava"
+        path.name.startsWith("com.alltrails.alltrails") -> "alltrails"
+        path.name.startsWith("ch.protonvpn.android") -> "protonvpn"
+        path.name.startsWith("com.google.android.gm") -> "gmail"
+        path.name.startsWith("com.soundcloud.android") -> "soundcloud"
         else -> null
     }
 
@@ -71,7 +85,7 @@ object FingerprintTestReport {
         val file = Path.of(System.getProperty(
             "fingerprints.report", "build/reports/fingerprints/results.json"
         )).toFile()
-        file.parentFile.mkdirs()
+        file.parentFile?.mkdirs()
         file.writer().use {
             GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(report, it)
         }

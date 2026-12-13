@@ -49,7 +49,7 @@ val FollowsYou = patch(
     )
     check(relationFollowedBy != null || userFollowedBy.isAvailable) { "no followed_by getter found" }
     dependsOn(ProfileHeaderHook)
-    runCatching { ScreenAnswer.load(appContext, classLoader) }
+    runCatching { ScreenAnswer.load(this) }
     val reads = Reads(friendship, relationFollowedBy, relationFollowing, userFollowedBy)
     ProfileHeader.onBound { bound -> label(bound, reads) }
 }

@@ -13,7 +13,6 @@ import android.webkit.WebView
 import android.widget.TextView
 import app.morphe.extension.shared.Logger
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.hookMethod
@@ -108,23 +107,12 @@ val GAME_AD_ACTIVITY_CLASS_NAMES = setOf(
 
 val HARD_BLOCKED_GAME_AD_ACTIVITY_CLASS_NAMES = setOf(NEKO_PLAYABLE_ACTIVITY_CLASS)
 
-fun facebookClassNameOverrides(key: String): Set<String> = runCatching {
-    XSharedPreferences(
-        BuildConfig.APPLICATION_ID, "facebook_overrides"
-    ).takeIf { it.file.canRead() }
-        ?.getString(key, null)
-        ?.split(',')
-        ?.map { it.trim() }
-        ?.filter { it.isNotEmpty() }
-        ?.toSet()
-}.getOrNull().orEmpty()
-
 val AUDIENCE_NETWORK_REWARD_COMPLETION_METHOD_NAMES = setOf(
     "onRewardedVideoCompleted", "onRewardedAdCompleted", "onRewardedInterstitialCompleted",
     "onAdComplete", "onAdCompleted"
 )
 
-val AUDIENCE_NETWORK_CLOSE_LISTENER_CLASS_NAMES: Set<String> = facebookClassNameOverrides("audience_network_close_listener")
+val AUDIENCE_NETWORK_CLOSE_LISTENER_CLASS_NAMES: Set<String> = emptySet()
 
 val FEED_AD_CATEGORY_VALUES          = setOf("SPONSORED", "PROMOTION", "AD", "ADVERTISEMENT", "BANNER", "ENGAGEMENT_QP")
 val FEED_COLLECTION_AD_CATEGORY_VALUES = setOf("SPONSORED", "PROMOTION", "AD", "ADVERTISEMENT", "BANNER")

@@ -1,44 +1,41 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard / R8 rules for ForkAlloy Xposed module.
 
-# Keep rules for Protobuf Lite, DexKit fingerprints, Morphe XML views/drawables, and libxposed entry.
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep serialized fields on reachable protobuf lite messages so RawMessageInfo reflection stays valid,
+# without pinning unused generated protobuf classes, builders, or getters.
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
+    <fields>;
+}
 
--keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
+# Preserve Fingerprint names used by Fingerprint.cacheKey and test reporting.
 -keepnames class * extends io.github.nexalloy.morphe.Fingerprint
--keepclassmembers class **.* {
+
+# Extension views, preferences, drawables, fragments, and static inclusion checks loaded reflectively.
+-keep class app.morphe.extension.** extends android.view.View {
     public <init>(android.content.Context, android.util.AttributeSet);
 }
--keep public class * extends android.graphics.drawable.Drawable { public <init>(...); }
-
-# Xposed sets this before ShortsFilter caches whether to hide action button labels.
--keepclassmembers class app.morphe.extension.youtube.patches.components.ShortsFilter {
-    public static boolean isPatchIncluded();
+-keep class app.morphe.extension.** extends android.preference.Preference {
+    public <init>(android.content.Context, android.util.AttributeSet);
 }
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
-
--assumenosideeffects class app.morphe.extension.shared.settings.* {
+-keep class app.morphe.extension.** extends android.graphics.drawable.Drawable {
     public <init>(...);
 }
+-keep class app.morphe.extension.** extends android.app.Fragment {
+    public <init>();
+}
+-keep class app.morphe.extension.youtube.patches.SettingsMenuFilterPatch {
+    <clinit>();
+}
+-keep class app.morphe.extension.music.patches.SettingsMenuFilterPatch {
+    <clinit>();
+}
+-keepclassmembers class app.morphe.extension.** {
+    public static boolean isPatchIncluded();
+}
+-keepclassmembers class app.morphe.extension.shared.Utils {
+    public static java.lang.String getPatchesReleaseVersion();
+}
 
-#
--dontwarn io.github.libxposed.annotation.**
+# Preserve libxposed module entry points and service bindings.
 -adaptresourcefilecontents META-INF/xposed/java_init.list
 -keep,allowoptimization,allowobfuscation public class * extends io.github.libxposed.api.XposedModule {
     public <init>();

@@ -18,7 +18,7 @@ val SaveAnyStory = patch(
     val labelOf = ::storySaveLabelOfFingerprint.method.apply { isAccessible = true }
     val icon = ::storySaveIconFingerprint.field.apply { isAccessible = true }
     val addItem = ::storyMenuAddItemFingerprint.method.apply { isAccessible = true }
-    StorySaveNumbers.load(appContext, classLoader)
+    StorySaveNumbers.load(this)
 
     val menus = ThreadLocal<Any?>()
     ::storyMenuBuilderFingerprint.hookMethod {

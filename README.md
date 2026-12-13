@@ -5,9 +5,7 @@ privacy-hostile behaviour. Nothing is re-signed or repackaged: the module attach
 app's process and rewrites behaviour in memory, so the host app keeps working, keeps updating and
 keeps its own signature.
 
-238 patches across 19 apps. The deepest sets are Instagram (42), YouTube (31), Zalo (29), TikTok
-(28), Facebook (24) and Messenger (14) — including things most modules do not ship: Zalo call recording, bubble chat and ghost mode, Instagram ghost mode, TikTok ghost mode, and download buttons that know
-about DASH, JXL and carousels.
+246 registered patch entries across 27 app families (28 target packages; TikTok and TikTok Asia share 28 patches). The deepest sets are Instagram (42), YouTube (35), Zalo (29), TikTok (28), Facebook (24), Messenger (14), YT Music (9), Twitter/X (9), Spotify (9) and Gmail (7) — including features rarely shipped together in a single runtime module: Zalo call recording, bubble chat and ghost mode, Instagram ghost mode, download buttons supporting DASH, JXL and carousels, and unified `FLAG_SECURE` / URL-sanitizer hooks.
 
 - **Package** `io.github.hiwayoshihiro.forkalloy`
 - **Min Android** 12 (API 31) — the settings app needs it
@@ -20,12 +18,12 @@ about DASH, JXL and carousels.
 
 | Area | Applied to |
 |---|---|
-| Ad blocking | Zalo, YouTube, YT Music, Reddit, Google Photos, Discover, Instagram, Threads, Facebook, Messenger, X, TikTok, SoundCloud, Proton VPN, AllTrails, Photomath, Strava, Gmail |
-| Telemetry and analytics blocking | Zalo, YouTube, Instagram, Facebook, TikTok, Discover |
-| Ghost mode (no seen, typing, view-once, screenshot notice) | Zalo, Instagram, Facebook, TikTok |
-| Downloads (video, audio, photo, stories, reels, voice notes) | Zalo, Instagram, Threads, Facebook, YouTube, TikTok, X, SoundCloud |
+| Ad blocking | Zalo, YouTube, YT Music, Reddit, Google Photos, Discover, Instagram, Threads, Facebook, Messenger, X, TikTok, SoundCloud, Spotify, ChatGPT, Amazon Shopping, Pinterest, Speedtest, Proton VPN, AllTrails, Photomath, Strava, Gmail |
+| Telemetry and analytics blocking | Zalo, YouTube, Instagram, Facebook, TikTok, Discover, Spotify, Pinterest, Speedtest, Shazam, Gmail |
+| Ghost mode (no seen, typing, view-once, screenshot notice) | Zalo, Instagram, Facebook, Messenger, TikTok, Gboard |
+| Downloads (video, audio, photo, stories, reels, voice notes) | Zalo, Instagram, Threads, Facebook, Messenger, YouTube, TikTok, X, SoundCloud, Canva |
 | Time stamps on posts and stories | Instagram |
-| Premium / upsell removal | X, TikTok, Proton VPN, SoundCloud |
+| Premium / upsell / player UX | X, TikTok, Proton VPN, SoundCloud, Spotify, ChatGPT, Netflix, Amazon Shopping, AllTrails, Photomath, Strava, Gmail |
 
 ## Install
 
@@ -53,21 +51,23 @@ ForkAlloy ships a HyperOS-style settings manager built on
 home layouts switchable at runtime in **Settings → Home Layout**:
 
 - **Aster Panorama** (default) — left vertical clock, battery and dock rail alongside a full-bleed
-  hero card with parallax wallpaper and smooth bottom dissolve.
+  hero card with parallax wallpaper (supporting custom local gallery images) and smooth bottom dissolve.
 - **KernelSU Classic** — clean status dashboard card with device info and bottom navigation bar.
 
 What it includes:
 
 - **Apps** — All / Installed / Available filters, list or 2-column grid, real launcher icons,
-  installed version, patch count per app, sort sheet and inline search matching app names, package
-  names, patch names and descriptions.
+  installed version, patch count per app, persisted sort mode, direct app launch, and inline search
+  matching app names, package names, patch names and descriptions.
 - **App page** — collapsing header, progress summary card, All / On / Off patch filter, inline
   patch search, bulk actions (Enable All / Disable All / Restore Defaults) with confirmation
-  dialogs, App Details sheet and direct link to system App Info. Also reachable as a standalone
-  activity for deep links.
-- **Settings** — Home Layout, Typography (HarmonyOS Sans or System), Theme, Accent Color,
-  Rendering Mode (Auto / Lite / Full Quality), catalog layout, Installed First toggle, hide
-  launcher icon and update check.
+  dialogs, App Details sheet, Preview Mode for uninstalled targets, inline root hook reports,
+  and direct link to system App Info. Also reachable as a standalone activity for deep links.
+- **Settings** — Home Layout, local hero image picker, Typography (HarmonyOS Sans or System), Theme,
+  Accent Color, Rendering Mode (Auto / Lite / Full Quality), catalog layout, Installed First toggle,
+  hide launcher icon, localized update checker (with toggle), and **Backup & Diagnostics** (lossless
+  JSON config backup/restore, live `libxposed` scope & running target inspection, and root log viewer).
+- **Localizations** — full manager parity for English, Vietnamese (`vi`), and Simplified Chinese (`zh-rCN`).
 
 `Auto` picks Lite mode automatically on low-RAM devices and under Battery Saver, disabling the
 hero wallpaper and blur for minimal memory use and smooth 60–120 Hz scrolling. UI preferences live
@@ -90,14 +90,15 @@ KEYSTORE_ALIAS_PASSWORD=yourpassword
 KEYSTORE_FILE=../key.jks
 EOF
 
-./gradlew assembleDebug     # app/build/outputs/apk/debug/
+./gradlew assembleDev       # app/build/outputs/apk/dev/ (release flags without R8)
 ./gradlew assembleRelease   # app/build/outputs/apk/release/
 ```
 
 Without `signing.properties` the release task still produces an APK, just unsigned — it will not
 install.
 
-`morphe-patches` and `morphe-patches-library` are submodules supplying shared extension code. A
+`morphe-patches` and `morphe-patches-library` are submodules supplying shared extension code, and
+`:morphe-protos` pre-compiles generated protobuf sources as a separate Gradle library module. A
 plain `git clone` without `--recurse-submodules` will not configure.
 
 ## Versioning
@@ -105,7 +106,7 @@ plain `git clone` without `--recurse-submodules` will not configure.
 `gradle.properties` holds the single source of truth:
 
 ```properties
-forkalloy.versionCode=221
+forkalloy.versionCode=230
 ```
 
 `versionName` is derived as `2.0.<versionCode>`. The in-app update checker compares `versionCode`
@@ -116,7 +117,8 @@ verifies with `apksigner`, commits the bump, tags `2.0.<new>` and publishes the 
 repository secrets `KEYSTORE_BASE64` (`base64 -w0 key.jks`), `KEYSTORE_PASSWORD` and
 `KEYSTORE_ALIAS`.
 
-Every push to `main` also runs **Android CI**, which builds debug and release and uploads both.
+Every push to `main` also runs **Android CI** (`testReleaseUnitTest assembleRelease`) and updates
+the `ci-apk` branch with the release APK.
 
 ## Keeping fingerprints alive
 
@@ -128,8 +130,8 @@ The module reports this itself. After a target app starts, it writes
 `/data/data/<target>/files/forkalloy-report.txt`:
 
 ```
-ForkAlloy 2.0.221 (…)
-target : com.instagram.android 457.0.0.55.73 (386314341)
+ForkAlloy 2.0.230 (…)
+target : com.instagram.android 458.0.0.58.163 (…)
 
 applied: 39 / 39 enabled / 42 total
   ok       Hide ads
@@ -168,8 +170,8 @@ Locally:
 ```bash
 mkdir -p app/binaries
 cp /path/to/Zalo-<version>.apk app/binaries/com.zing.zalo-<version>.apk
-./gradlew testDebugUnitTest --tests 'io.github.nexalloy.FingerprintsKtTest'
-cat app/build/reports/fingerprints/testDebugUnitTest.json
+./gradlew testReleaseUnitTest -Pfingerprints=true --tests 'io.github.nexalloy.FingerprintsKtTest'
+cat app/build/reports/fingerprints/testReleaseUnitTest.json
 ```
 
 Filenames must start with the target package name — that is how the runner picks the set.
@@ -202,26 +204,34 @@ and lists the switched-off ones by name.
 
 ```
 app/src/main/java/io/github/nexalloy/
-├── MainHook.kt              # libxposed entry point
-├── PatchExecutor.kt         # runs patches, owns DexKit lifecycle, layer() and hook failures
-├── AppPatchInfo.kt          # package -> patch array registry
+├── MainHook.kt              # libxposed entry point & lazy per-app patch dispatch
+├── Helper.kt                # ScopedMemberDispatcher, scoped hooks, reflection helpers
+├── PatchExecutor.kt         # runs patches, owns DexKit cache/lifecycle, layer() & hook telemetry
+├── AppPatchInfo.kt          # lazy package -> patch array & allowedProcesses registry
+├── common/UpdateChecker.kt  # GitHub release update check & semver tag parsing
 ├── morphe/                  # DexKit fingerprint DSL, YouTube, YT Music, Reddit, X, TikTok, Discover
-├── revanced/                # Instagram, Threads, Facebook, Messenger, Zalo, Photos, Strava, Photomath
+├── revanced/                # Meta, Zalo, Photos, Strava, Photomath + shared WindowFlagSecureHook/UrlSanitizer
+├── community/               # Spotify, ChatGPT, Netflix, Amazon, Pinterest, Canva, Speedtest, Shazam, Gboard
 ├── hoodles/morphe/          # AllTrails, Proton VPN
 ├── mrxsin/                  # Gmail
 ├── v4n1x/                   # SoundCloud
-└── activity/                # settings app
+└── activity/                # Miuix settings manager & libxposed service tools
+    ├── SettingApplication.kt        # libxposed service listener, scope & API 102 target snapshot
     ├── SettingsActivity.kt          # main activity hosting Miuix theme & lifecycle
     ├── MiuixUiScreen.kt             # Miuix shell: Aster Panorama, KernelSU Classic, Apps, Patch Detail & Settings
+    ├── BackupAndDiagnostics.kt      # lossless JSON config backup/restore & root report collector
+    ├── MiuixDiagnosticsSheet.kt     # Diagnostics sheet UI & inline root hook report card
     ├── ForkAlloyUiComponents.kt     # shared catalog sorting, icon/version caches & badges
     ├── AppPatchSettingsActivity.kt  # single-app entry for deep links
     ├── ForkAlloyGlassTheme.kt       # Miuix Monet theme & HarmonyOS Sans typography
-    ├── GlassBackdrop.kt             # Aster Panorama silk wallpaper cache
+    ├── GlassBackdrop.kt             # Aster Panorama silk & local image wallpaper cache
     └── GlassPrefs.kt                # UI preferences, kept apart from patch toggles
 
 app/src/test/java/io/github/nexalloy/
-└── FingerprintsKtTest.kt    # fingerprint gate
+└── FingerprintsKtTest.kt    # multi-APK fingerprint gate (skips Meta compressed-DEX base APKs)
 
+morphe-protos/               # compiled shared YouTube/Morphe protobuf messages (isolates Java compile from :app)
+stub/                        # Android / framework compileOnly stubs
 morphe-patches/              # submodule: ReVanced/Morphe extension sources
 morphe-patches-library/      # submodule: shared extension library
 docs/                        # attribution dossier, fingerprint audits, runtime reports

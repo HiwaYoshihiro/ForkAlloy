@@ -5,7 +5,10 @@ import app.morphe.extension.shared.ResourceUtils.getIdIdentifier
 import app.morphe.extension.youtube.patches.ShortsActionButtonsPatch
 import app.morphe.extension.youtube.patches.components.ShortsFilter
 import de.robv.android.xposed.XC_MethodReplacement
+import io.github.nexalloy.HookDsl
+import io.github.nexalloy.IScopedHookCallback
 import io.github.nexalloy.callMethod
+import io.github.nexalloy.findClassOrNull
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.resourceMappings
 import io.github.nexalloy.morphe.setExtensionIsPatchIncluded
@@ -26,6 +29,7 @@ import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.shared.filterPushNotification
 import io.github.nexalloy.morphe.youtube.shared.pushNotificationHookPatch
 import io.github.nexalloy.patch
+import io.github.nexalloy.scopedHook
 import org.luckypray.dexkit.wrap.DexMethod
 
 val HideShortsComponents = patch(
@@ -109,6 +113,7 @@ val HideShortsComponents = patch(
                 if (is_20_51_or_greater) {
                     add(SwitchPreference("morphe_disable_shorts_horizontal_swiping"))
                 }
+                add(SwitchPreference("morphe_disable_shorts_vertical_swiping"))
                 add(SwitchPreference("morphe_hide_shorts_live_streams", titleKey = "morphe_hide_live_streams_title"))
                 if (is_20_51_or_greater) {
                     add(SwitchPreference("morphe_hide_shorts_posts"))
@@ -196,6 +201,38 @@ val HideShortsComponents = patch(
                 original.callMethod("toByteArray") as ByteArray
             } ?: return@before
             it.args[0] = parseResponse.invoke(null, defaultInstance, updated, registry)
+        }
+    }
+
+    // endregion
+
+    // region Disable vertical swiping.
+
+    val reelRecyclerViewClass = "com.google.android.libraries.youtube.reel.internal.pager.ReelRecyclerView"
+        .findClassOrNull(classLoader)
+    if (reelRecyclerViewClass != null) {
+        val canScrollBlock: HookDsl<IScopedHookCallback>.() -> Unit = {
+            after { param ->
+                if (reelRecyclerViewClass.isInstance(outerParam.thisObject)) {
+                    param.result = ShortsFilter.allowVerticalSwiping(param.result as Boolean)
+                }
+            }
+        }
+        val canScrollHooks = ::layoutManagerCanScrollVerticallyMethods.dexMethodList
+            .map { it.toMethod() to canScrollBlock }
+            .toTypedArray()
+        RecyclerViewOnInterceptTouchEventFingerprint.hookMethod(scopedHook(*canScrollHooks))
+        RecyclerViewOnTouchEventFingerprint.hookMethod(scopedHook(*canScrollHooks))
+
+        val refreshChildField = ::swipeRefreshChildField.field
+        SwipeRefreshLayoutCanChildScrollUpFingerprint.hookMethod {
+            before {
+                if (ShortsFilter.disablePullToRefresh() &&
+                    reelRecyclerViewClass.isInstance(refreshChildField.get(it.thisObject))
+                ) {
+                    it.result = true
+                }
+            }
         }
     }
 

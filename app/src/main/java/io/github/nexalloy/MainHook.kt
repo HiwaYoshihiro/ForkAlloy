@@ -29,10 +29,20 @@ class MainHook : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         if (!param.isFirstPackage) return
         if (!shouldHook(param.packageName)) return
+        val appInfo = appPatchByPackage[param.packageName] ?: return
+        val processName = runCatching { Application.getProcessName() }.getOrNull()
+        if (!appInfo.allowsProcess(processName)) return
+
         this.param = param
 
-        Utils::class.java.getDeclaredMethod("getPatchesReleaseVersion").hookMethod {
-            before { it.result = BuildConfig.PATCH_VERSION }
+        runCatching {
+            org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("L")
+        }
+
+        runCatching {
+            Utils::class.java.getDeclaredMethod("getPatchesReleaseVersion").hookMethod {
+                before { it.result = BuildConfig.PATCH_VERSION }
+            }
         }
 
         inContext(param) { app ->

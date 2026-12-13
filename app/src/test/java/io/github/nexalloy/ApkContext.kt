@@ -77,6 +77,9 @@ class ApkContext(apkPath: String) : Closeable {
             EnumSet.of(AppAttribute.VERSION_NAME),
             JadxSecurity(JadxSecurityFlag.none())
         )
-        return AppVersion(manifest.parse().versionName!!.substringBefore('-'))
+        val rawVersion = manifest.parse().versionName!!
+        val numericVersion = Regex("^\\d+(?:\\.\\d+)*").find(rawVersion)?.value
+            ?: rawVersion.substringBefore('-')
+        return AppVersion(numericVersion)
     }
 }

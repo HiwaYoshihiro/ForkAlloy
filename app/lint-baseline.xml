@@ -2,23 +2,12 @@
 <issues format="6" by="lint 9.4.1" type="baseline" client="gradle" dependencies="false" name="AGP (9.4.1)" variant="all" version="9.4.1">
 
     <issue
-        id="DuplicateCreateDexKit"
-        message="Don&apos;t create the same DexKitBridge object repeatedly! Creating DexKitBridge is a time-consuming operation, and you should maintain a global object instead of calling `create()` every time you search."
-        errorLine1="                    val value = DexKitBridge.create(context.applicationInfo.sourceDir).use { it.storySaveNumbersValue() }"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/nexalloy/revanced/messenger/media/StorySaveNumbers.kt"
-            line="26"
-            column="33"/>
-    </issue>
-
-    <issue
         id="MissingPermission"
         message="Missing permissions required by WindowManager.removeScreenRecordingCallback: android.permission.DETECT_SCREEN_RECORDING"
         errorLine1="                previous.removeScreenRecordingCallback(recordingCallback);"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/car/CarDisplay.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/car/CarDisplay.java"
             line="190"
             column="17"/>
     </issue>
@@ -29,7 +18,7 @@
         errorLine1="            final int state = windowManager.addScreenRecordingCallback(activity.getMainExecutor(), callback);"
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/car/CarDisplay.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/car/CarDisplay.java"
             line="205"
             column="31"/>
     </issue>
@@ -46,47 +35,14 @@
     </issue>
 
     <issue
-        id="ResourceType"
-        message="Expected resource of type id"
-        errorLine1="                choices.check(1);"
-        errorLine2="                              ~">
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="        editor.commit()"
+        errorLine2="               ~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PlaylistCleanupPatch.java"
-            line="225"
-            column="31"/>
-    </issue>
-
-    <issue
-        id="ResourceType"
-        message="Expected resource of type id"
-        errorLine1="                            final int index = choices.getCheckedRadioButtonId() - 1;"
-        errorLine2="                                                                                  ~">
-        <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PlaylistCleanupPatch.java"
-            line="233"
-            column="83"/>
-    </issue>
-
-    <issue
-        id="ResourceType"
-        message="Expected resource of type id"
-        errorLine1="        modes.check(1);"
-        errorLine2="                    ~">
-        <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PlaylistCleanupPatch.java"
-            line="418"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="ResourceType"
-        message="Expected resource of type id"
-        errorLine1="        final int index = modes.getCheckedRadioButtonId() - 1;"
-        errorLine2="                                                            ~">
-        <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PlaylistCleanupPatch.java"
-            line="490"
-            column="61"/>
+            file="src/main/java/io/github/nexalloy/activity/BackupAndDiagnostics.kt"
+            line="57"
+            column="16"/>
     </issue>
 
     <issue
@@ -157,24 +113,24 @@
 
     <issue
         id="NewApi"
-        message="Call requires API level 34, or core library desugaring (current min is 31): `java.time.LocalDate#ofInstant`"
-        errorLine1="                    .append(LocalDate.ofInstant(first, ZoneOffset.UTC).minusDays(1));"
-        errorLine2="                                      ~~~~~~~~~">
+        message="Call requires API level 33 (current min is 31): `android.content.pm.PackageManager#getPackageInfo`"
+        errorLine1="        appContext.packageManager.getPackageInfo("
+        errorLine2="                                  ~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/MorpheCreditsDialog.java"
-            line="544"
-            column="39"/>
+            file="src/main/java/io/github/nexalloy/PatchExecutor.kt"
+            line="390"
+            column="35"/>
     </issue>
 
     <issue
         id="NewApi"
-        message="Call requires API level 33, or core library desugaring (current min is 31): `java.net.URLEncoder#encode`"
-        errorLine1="        return &quot;https://github.com/search?q=&quot; + URLEncoder.encode(query.toString(), StandardCharsets.UTF_8)"
-        errorLine2="                                                           ~~~~~~">
+        message="Call requires API level 33 (current min is 31): `android.content.pm.PackageManager.PackageInfoFlags#of`"
+        errorLine1="            PackageManager.PackageInfoFlags.of(0),"
+        errorLine2="                                            ~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/MorpheCreditsDialog.java"
-            line="553"
-            column="60"/>
+            file="src/main/java/io/github/nexalloy/PatchExecutor.kt"
+            line="392"
+            column="45"/>
     </issue>
 
     <issue
@@ -183,20 +139,20 @@
         errorLine1="            manager.notify(id, builder.build());"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
-            line="1347"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
+            line="1398"
             column="13"/>
     </issue>
 
     <issue
         id="PrivateApi"
         message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val impl = Class.forName(&quot;android.view.WindowManagerImpl&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="            Class&lt;?> props = Class.forName(&quot;android.os.SystemProperties&quot;);"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/io/github/nexalloy/morphe/tiktok/screencapture/AllowScreenshotsPatch.kt"
-            line="51"
-            column="20"/>
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/session/ColorOsLockScreenLyrics.java"
+            line="106"
+            column="30"/>
     </issue>
 
     <issue
@@ -222,14 +178,80 @@
     </issue>
 
     <issue
-        id="Range"
-        message="Value must be ≤ 1.0 (was 1.28)"
-        errorLine1="                    .fillMaxHeight(1.28f)"
-        errorLine2="                                   ~~~~~">
+        id="PrivateApi"
+        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
+        errorLine1="                val impl = Class.forName(&quot;android.view.WindowManagerImpl&quot;)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/io/github/nexalloy/activity/MiuixUiScreen.kt"
-            line="1300"
-            column="36"/>
+            file="src/main/java/io/github/nexalloy/revanced/shared/screencapture/WindowFlagSecureHook.kt"
+            line="69"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="SdCardPath"
+        message="Do not hardcode &quot;`/data/`&quot;; use `Context.getFilesDir().getPath()` instead"
+        errorLine1="                &quot;/data/user/0/$packageName/files/forkalloy-diagnostics.json&quot;,"
+        errorLine2="                 ~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/BackupAndDiagnostics.kt"
+            line="383"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="SdCardPath"
+        message="Do not hardcode &quot;`/data/`&quot;; use `Context.getFilesDir().getPath()` instead"
+        errorLine1="                &quot;/data/data/$packageName/files/forkalloy-diagnostics.json&quot;,"
+        errorLine2="                 ~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/BackupAndDiagnostics.kt"
+            line="384"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="SdCardPath"
+        message="Do not hardcode &quot;`/data/`&quot;; use `Context.getFilesDir().getPath()` instead"
+        errorLine1="                &quot;/data/user/0/$packageName/files/forkalloy-report.txt&quot;,"
+        errorLine2="                 ~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/BackupAndDiagnostics.kt"
+            line="387"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="SdCardPath"
+        message="Do not hardcode &quot;`/data/`&quot;; use `Context.getFilesDir().getPath()` instead"
+        errorLine1="                &quot;/data/data/$packageName/files/forkalloy-report.txt&quot;,"
+        errorLine2="                 ~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/BackupAndDiagnostics.kt"
+            line="388"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="SdCardPath"
+        message="Do not hardcode &quot;`/data/`&quot;; use `Context.getFilesDir().getPath()` instead"
+        errorLine1="                else -> &quot;/data/user/0/$packageName/files/&quot;"
+        errorLine2="                         ~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/MiuixDiagnosticsSheet.kt"
+            line="320"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="SoonBlockedPrivateApi"
+        message="Reflective access to releaseInstance will throw an exception when targeting API 37 and above"
+        errorLine1="                    Choreographer::class.java.getDeclaredMethod(&quot;releaseInstance&quot;).apply {"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/InitializationProgress.kt"
+            line="209"
+            column="21"/>
     </issue>
 
     <issue
@@ -241,6 +263,61 @@
             file="src/main/java/io/github/nexalloy/revanced/instagram/profile/SavedOnProfilePatch.kt"
             line="244"
             column="23"/>
+    </issue>
+
+    <issue
+        id="UnusedAttribute"
+        message="Attribute `enableOnBackInvokedCallback` is only used in API level 33 and higher (current min is 31)"
+        errorLine1="        android:enableOnBackInvokedCallback=&quot;true&quot;"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="42"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_AUTHOR, MediaMetadata.METADATA_KEY_WRITER, MediaMetadata.METADATA_KEY_COMPOSER, MediaMetadata.METADATA_KEY_COMPILATION, MediaMetadata.METADATA_KEY_DATE, MediaMetadata.METADATA_KEY_GENRE, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI"
+        errorLine1="            builder.putString(EXTRA_LYRIC_INFO, info);"
+        errorLine2="                              ~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/session/ColorOsLockScreenLyrics.java"
+            line="149"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_AUTHOR, MediaMetadata.METADATA_KEY_WRITER, MediaMetadata.METADATA_KEY_COMPOSER, MediaMetadata.METADATA_KEY_COMPILATION, MediaMetadata.METADATA_KEY_DATE, MediaMetadata.METADATA_KEY_GENRE, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI"
+        errorLine1="            builder.putString(EXTRA_OPLUS_MEDIA_CONFIG, &quot;1&quot;);"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/session/ColorOsLockScreenLyrics.java"
+            line="150"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_AUTHOR, MediaMetadata.METADATA_KEY_WRITER, MediaMetadata.METADATA_KEY_COMPOSER, MediaMetadata.METADATA_KEY_COMPILATION, MediaMetadata.METADATA_KEY_DATE, MediaMetadata.METADATA_KEY_GENRE, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI"
+        errorLine1="            builder.putString(EXTRA_UCAR_LYRICS_WHOLE, whole);"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/session/ColorOsLockScreenLyrics.java"
+            line="151"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: MediaMetadata.METADATA_KEY_DURATION, MediaMetadata.METADATA_KEY_YEAR, MediaMetadata.METADATA_KEY_TRACK_NUMBER, MediaMetadata.METADATA_KEY_NUM_TRACKS, MediaMetadata.METADATA_KEY_DISC_NUMBER, MediaMetadata.METADATA_KEY_BT_FOLDER_TYPE"
+        errorLine1="            builder.putLong(EXTRA_UCAR_LYRICS_STATUS, status);"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/session/ColorOsLockScreenLyrics.java"
+            line="152"
+            column="29"/>
     </issue>
 
     <issue
@@ -591,7 +668,7 @@
         errorLine2="                                                         ~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/morphe/twitter/premium/downloads/Fingerprints.kt"
-            line="168"
+            line="171"
             column="58"/>
     </issue>
 
@@ -1031,7 +1108,18 @@
         errorLine2="    ~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/MiuixUiScreen.kt"
-            line="675"
+            line="725"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="    modifier: Modifier = Modifier,"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/MiuixUiScreen.kt"
+            line="2303"
             column="5"/>
     </issue>
 
@@ -1053,7 +1141,7 @@
         errorLine2="                              ~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/MainHook.kt"
-            line="47"
+            line="57"
             column="31"/>
     </issue>
 
@@ -2335,17 +2423,6 @@
 
     <issue
         id="MissingTranslation"
-        message="&quot;app_description&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;app_description&quot;>ForkAlloy — HiwaYoshihiro\&apos;s LSPosed module, built on Morphe, ReVanced, and NexAlloy.&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="5"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
         message="&quot;app_launcher_name&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
         errorLine1="    &lt;string name=&quot;app_launcher_name&quot;>PLACEHOLDER&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -2357,78 +2434,12 @@
 
     <issue
         id="MissingTranslation"
-        message="&quot;check_for_update_title&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;check_for_update_title&quot;>Check for update&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="7"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
         message="&quot;patch_selection&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
         errorLine1="    &lt;string name=&quot;patch_selection&quot;>Patch Selection&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/values/xp_strings.xml"
             line="8"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
-        message="&quot;about_title&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;about_title&quot;>About&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="10"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
-        message="&quot;open_source_license&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;open_source_license&quot;>Open-source licenses&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="11"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
-        message="&quot;faq_title&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;faq_title&quot;>Frequently Asked Questions&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="14"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
-        message="&quot;disable_auto_check_update_title&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;disable_auto_check_update_title&quot;>Disable auto update check&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="15"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="MissingTranslation"
-        message="&quot;slogan_summary&quot; is not translated in &quot;vi&quot; (Vietnamese) or &quot;zh&quot; (Chinese)"
-        errorLine1="    &lt;string name=&quot;slogan_summary&quot;>ForkAlloy — a LSPosed module built on Morphe, ReVanced, and NexAlloy.\n\nThis is not an official Morphe or ReVanced project, do not ask their developers for help.&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="17"
             column="13"/>
     </issue>
 
@@ -2764,6 +2775,39 @@
 
     <issue
         id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;apps&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;fa_backup_exported&quot;>Exported backup for %1$d apps&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/manager_strings.xml"
+            line="237"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;apps&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;fa_backup_imported&quot;>Restored %1$d apps (%2$d settings)&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/manager_strings.xml"
+            line="239"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
+        message="Formatting %d followed by words (&quot;scoped&quot;): This should probably be a plural rather than a string"
+        errorLine1="    &lt;string name=&quot;fa_diag_connected_summary&quot;>%1$s · %2$d scoped · %3$d active&lt;/string>"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/manager_strings.xml"
+            line="243"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="PluralsCandidate"
         message="Formatting %d followed by words (&quot;videos&quot;): This should probably be a plural rather than a string"
         errorLine1="    &lt;string name=&quot;th_saving_videos&quot;>Downloading %1$d videos…&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -2857,7 +2901,7 @@
         errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="build.gradle.kts"
-            line="72"
+            line="80"
             column="27"/>
     </issue>
 
@@ -2867,8 +2911,8 @@
         errorLine1="        return hasListHeader() &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;"
         errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/AboutWebViewDialog.java"
-            line="108"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/AboutWebViewDialog.java"
+            line="107"
             column="35"/>
     </issue>
 
@@ -2878,8 +2922,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/AboutWebViewDialog.java"
-            line="127"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/AboutWebViewDialog.java"
+            line="126"
             column="17"/>
     </issue>
 
@@ -2889,8 +2933,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R) return;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/AboutWebViewDialog.java"
-            line="262"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/about/AboutWebViewDialog.java"
+            line="261"
             column="13"/>
     </issue>
 
@@ -2900,7 +2944,7 @@
         errorLine1="    private static final boolean ENABLED = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; Settings.ENHANCED_AMBIENT_MODE.get();"
         errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/ambientlight/AmbientLightController.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/ambientlight/AmbientLightController.java"
             line="89"
             column="44"/>
     </issue>
@@ -2912,8 +2956,19 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/AndroidManifest.xml"
-            line="47"
+            line="48"
             column="9"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/animatedartwork/AnimatedArtworkView.java"
+            line="799"
+            column="13"/>
     </issue>
 
     <issue
@@ -2922,7 +2977,7 @@
         errorLine1="@RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/AppBackdropDrawable.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/AppBackdropDrawable.java"
             line="42"
             column="1"/>
     </issue>
@@ -2933,7 +2988,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/ask/AskFlyoutMenuPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/ask/AskFlyoutMenuPatch.java"
             line="729"
             column="13"/>
     </issue>
@@ -2944,7 +2999,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/ask/AskFlyoutMenuPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/ask/AskFlyoutMenuPatch.java"
             line="750"
             column="5"/>
     </issue>
@@ -2955,7 +3010,7 @@
         errorLine1="            minimumVolumeIndex = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P"
         errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/swipecontrols/controller/AudioVolumeController.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/swipecontrols/controller/AudioVolumeController.java"
             line="62"
             column="34"/>
     </issue>
@@ -2966,8 +3021,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/BackgroundPlaybackPatch.java"
-            line="144"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/BackgroundPlaybackPatch.java"
+            line="177"
             column="17"/>
     </issue>
 
@@ -2977,7 +3032,7 @@
         errorLine1="                Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R"
         errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/BaseAppRefreshRatePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/BaseAppRefreshRatePatch.java"
             line="106"
             column="35"/>
     </issue>
@@ -2988,7 +3043,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/BaseAppRefreshRatePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/BaseAppRefreshRatePatch.java"
             line="214"
             column="13"/>
     </issue>
@@ -2999,8 +3054,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/search/BaseSearchViewController.java"
-            line="201"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/search/BaseSearchViewController.java"
+            line="301"
             column="13"/>
     </issue>
 
@@ -3010,8 +3065,8 @@
         errorLine1="    @RequiresApi(api = Build.VERSION_CODES.Q)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/search/BaseSearchViewController.java"
-            line="214"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/search/BaseSearchViewController.java"
+            line="314"
             column="5"/>
     </issue>
 
@@ -3021,8 +3076,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/search/BaseSearchViewController.java"
-            line="741"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/search/BaseSearchViewController.java"
+            line="896"
             column="13"/>
     </issue>
 
@@ -3032,7 +3087,7 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; CaptionAppearanceStyle.isPatchIncluded()"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/BilingualCaptionAppearance.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/BilingualCaptionAppearance.java"
             line="21"
             column="16"/>
     </issue>
@@ -3043,7 +3098,7 @@
         errorLine1="@RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/BlurRegion.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/BlurRegion.java"
             line="40"
             column="1"/>
     </issue>
@@ -3076,7 +3131,7 @@
         errorLine1="        full = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; CaptionAppearancePreference.isPatchIncluded();"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/preference/captions/CaptionAppearanceEditor.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/preference/captions/CaptionAppearanceEditor.java"
             line="114"
             column="16"/>
     </issue>
@@ -3087,8 +3142,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) label.setAccessibilityHeading(true);"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/preference/captions/CaptionAppearanceEditor.java"
-            line="543"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/preference/captions/CaptionAppearanceEditor.java"
+            line="539"
             column="13"/>
     </issue>
 
@@ -3098,8 +3153,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) slider.setMinHeight(Dim.dp48);"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/preference/captions/CaptionAppearanceEditor.java"
-            line="878"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/preference/captions/CaptionAppearanceEditor.java"
+            line="863"
             column="13"/>
     </issue>
 
@@ -3109,8 +3164,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q || !isPatchIncluded() || (Settings.CAPTION_STYLE.get().isEmpty()"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionAppearanceStyle.java"
-            line="160"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionAppearanceStyle.java"
+            line="156"
             column="13"/>
     </issue>
 
@@ -3120,8 +3175,8 @@
         errorLine1="                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionAppearanceStyle.java"
-            line="396"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionAppearanceStyle.java"
+            line="338"
             column="32"/>
     </issue>
 
@@ -3131,7 +3186,7 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionCustomFont.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionCustomFont.java"
             line="72"
             column="16"/>
     </issue>
@@ -3142,7 +3197,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.Q)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionCustomFont.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionCustomFont.java"
             line="143"
             column="5"/>
     </issue>
@@ -3153,7 +3208,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) return widthSpec;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="84"
             column="13"/>
     </issue>
@@ -3164,7 +3219,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="118"
             column="17"/>
     </issue>
@@ -3175,7 +3230,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) return;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="238"
             column="13"/>
     </issue>
@@ -3186,7 +3241,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q || !isRegularCaptionViewport()) return;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="269"
             column="13"/>
     </issue>
@@ -3197,7 +3252,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) return unavailable(&quot;android-9-or-older&quot;);"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="328"
             column="13"/>
     </issue>
@@ -3208,7 +3263,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) return null;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="426"
             column="13"/>
     </issue>
@@ -3219,7 +3274,7 @@
         errorLine1="        if (insets != null &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionViewportPatch.java"
             line="438"
             column="31"/>
     </issue>
@@ -3230,7 +3285,7 @@
         errorLine1="    private static final boolean ENABLED = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; Logger.isDebugEnabled();"
         errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionWidthTrace.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/CaptionWidthTrace.java"
             line="24"
             column="44"/>
     </issue>
@@ -3241,7 +3296,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/car/CarDisplay.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/car/CarDisplay.java"
             line="224"
             column="13"/>
     </issue>
@@ -3252,8 +3307,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/cast/CastAdFreeService.java"
-            line="210"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/cast/CastAdFreeService.java"
+            line="212"
             column="13"/>
     </issue>
 
@@ -3263,7 +3318,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/CastFixesPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/CastFixesPatch.java"
             line="39"
             column="5"/>
     </issue>
@@ -3274,8 +3329,8 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/utils/CharactersConverter.java"
-            line="57"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/utils/CharactersConverter.java"
+            line="56"
             column="21"/>
     </issue>
 
@@ -3285,8 +3340,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/utils/CharactersConverter.java"
-            line="87"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/utils/CharactersConverter.java"
+            line="83"
             column="17"/>
     </issue>
 
@@ -3307,7 +3362,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*6}/app/morphe/extension/shared/patches/CrashLogPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*6}/app/morphe/extension/shared/patches/CrashLogPatch.java"
             line="149"
             column="13"/>
     </issue>
@@ -3318,7 +3373,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.Q)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*6}/app/morphe/extension/shared/patches/CrashLogPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*6}/app/morphe/extension/shared/patches/CrashLogPatch.java"
             line="224"
             column="5"/>
     </issue>
@@ -3329,8 +3384,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; 28) return false;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/CrossfadePatch.java"
-            line="3333"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/CrossfadePatch.java"
+            line="3373"
             column="13"/>
     </issue>
 
@@ -3340,9 +3395,20 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/CrossfadePatch.java"
-            line="3430"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/CrossfadePatch.java"
+            line="3472"
             column="21"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/ui/CustomDialog.java"
+            line="819"
+            column="13"/>
     </issue>
 
     <issue
@@ -3351,7 +3417,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/CustomFontPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/CustomFontPatch.java"
             line="307"
             column="17"/>
     </issue>
@@ -3362,7 +3428,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/CustomSeekbarThumbPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/CustomSeekbarThumbPatch.java"
             line="360"
             column="13"/>
     </issue>
@@ -3384,8 +3450,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R &amp;&amp; (hadHiddenPages || !hiddenPages.isEmpty())) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/DisableAutoFeedRefreshPatch.java"
-            line="540"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/DisableAutoFeedRefreshPatch.java"
+            line="555"
             column="13"/>
     </issue>
 
@@ -3395,7 +3461,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/DisableVideoCodecsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/DisableVideoCodecsPatch.java"
             line="61"
             column="13"/>
     </issue>
@@ -3406,7 +3472,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/DisableVideoCodecsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/DisableVideoCodecsPatch.java"
             line="156"
             column="13"/>
     </issue>
@@ -3428,7 +3494,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; isEnabled()) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/DownloadLocationPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/DownloadLocationPatch.java"
             line="350"
             column="13"/>
     </issue>
@@ -3439,8 +3505,8 @@
         errorLine1="            boolean metricsChanged = Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.P"
         errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/DualCaptionOverlay.java"
-            line="370"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/DualCaptionOverlay.java"
+            line="363"
             column="38"/>
     </issue>
 
@@ -3450,7 +3516,7 @@
         errorLine1="        if (LOG_FEATURE_FLAGS &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/EnableDebuggingPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/EnableDebuggingPatch.java"
             line="97"
             column="34"/>
     </issue>
@@ -3461,7 +3527,7 @@
         errorLine1="    @RequiresApi(api = Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/EnableDebuggingPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/EnableDebuggingPatch.java"
             line="106"
             column="5"/>
     </issue>
@@ -3472,20 +3538,9 @@
         errorLine1="    @RequiresApi(api = Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/EnableDebuggingPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/EnableDebuggingPatch.java"
             line="131"
             column="5"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 31"
-        errorLine1="    val hasViewContext = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q"
-        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/nexalloy/ExtensionClassLoading.kt"
-            line="26"
-            column="26"/>
     </issue>
 
     <issue
@@ -3494,7 +3549,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/FeedAutoScrollButton.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/FeedAutoScrollButton.java"
             line="166"
             column="17"/>
     </issue>
@@ -3505,8 +3560,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FeedVideoActionsPatch.java"
-            line="1343"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FeedVideoActionsPatch.java"
+            line="1515"
             column="17"/>
     </issue>
 
@@ -3527,7 +3582,7 @@
         errorLine1="                    &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FixPagePaddingPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FixPagePaddingPatch.java"
             line="81"
             column="24"/>
     </issue>
@@ -3538,9 +3593,20 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FixPagePaddingPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FixPagePaddingPatch.java"
             line="144"
             column="13"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 31"
+        errorLine1="                    if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.P) throw ex;"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/ForceAnimationsPatch.java"
+            line="197"
+            column="25"/>
     </issue>
 
     <issue
@@ -3550,8 +3616,19 @@
         errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/ForkAlloyUiComponents.kt"
-            line="250"
+            line="263"
             column="34"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="            navigationBarHeight = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/animatedartwork/FullscreenPlayerOverlay.java"
+            line="295"
+            column="35"/>
     </issue>
 
     <issue
@@ -3560,7 +3637,7 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FullscreenVideoScalePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/FullscreenVideoScalePatch.java"
             line="444"
             column="21"/>
     </issue>
@@ -3571,7 +3648,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/settings/preference/categories/GeneralPreferenceCategory.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/settings/preference/categories/GeneralPreferenceCategory.java"
             line="85"
             column="17"/>
     </issue>
@@ -3582,7 +3659,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/settings/preference/categories/GeneralPreferenceCategory.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/settings/preference/categories/GeneralPreferenceCategory.java"
             line="106"
             column="17"/>
     </issue>
@@ -3593,7 +3670,7 @@
         errorLine1="@RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/ui/glass/GlassBackdrop.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/ui/glass/GlassBackdrop.java"
             line="38"
             column="1"/>
     </issue>
@@ -3604,8 +3681,8 @@
         errorLine1="            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
-            line="177"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
+            line="179"
             column="20"/>
     </issue>
 
@@ -3615,8 +3692,8 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; SharedYouTubeSettings.GLASS_MENUS.get();"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
-            line="184"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
+            line="186"
             column="16"/>
     </issue>
 
@@ -3626,8 +3703,8 @@
         errorLine1="    @RequiresApi(api = Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
-            line="289"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
+            line="291"
             column="5"/>
     </issue>
 
@@ -3637,8 +3714,8 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
-            line="360"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
+            line="362"
             column="5"/>
     </issue>
 
@@ -3648,8 +3725,8 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
-            line="476"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/GlassMenusPatch.java"
+            line="478"
             column="5"/>
     </issue>
 
@@ -3659,7 +3736,7 @@
         errorLine1="@RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/GlassNavigationBarBlur.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/GlassNavigationBarBlur.java"
             line="40"
             column="1"/>
     </issue>
@@ -3670,7 +3747,7 @@
         errorLine1="    static final boolean FROSTED_ENABLED = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/GlassNavigationBarPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/GlassNavigationBarPatch.java"
             line="448"
             column="44"/>
     </issue>
@@ -3681,9 +3758,64 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/GlassNavigationBarSearchButton.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/GlassNavigationBarSearchButton.java"
             line="527"
             column="13"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="    public static final boolean ENABLED = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
+        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/GlassThumbnailBadgesPatch.java"
+            line="83"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/GlassThumbnailBadgesPatch.java"
+            line="307"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        @RequiresApi(Build.VERSION_CODES.S)"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/GlassThumbnailBadgesPatch.java"
+            line="481"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        @RequiresApi(Build.VERSION_CODES.S)"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/GlassThumbnailBadgesPatch.java"
+            line="514"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        @RequiresApi(Build.VERSION_CODES.S)"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/GlassThumbnailBadgesPatch.java"
+            line="538"
+            column="9"/>
     </issue>
 
     <issue
@@ -3692,8 +3824,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/GmsCoreSupportPatch.java"
-            line="559"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/GmsCoreSupportPatch.java"
+            line="624"
             column="13"/>
     </issue>
 
@@ -3703,8 +3835,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/GmsCoreSupportPatch.java"
-            line="572"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/GmsCoreSupportPatch.java"
+            line="637"
             column="17"/>
     </issue>
 
@@ -3714,7 +3846,7 @@
         errorLine1="                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/HideFullscreenAdsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/HideFullscreenAdsPatch.java"
             line="91"
             column="25"/>
     </issue>
@@ -3725,7 +3857,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
             line="110"
             column="5"/>
     </issue>
@@ -3736,7 +3868,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
             line="152"
             column="5"/>
     </issue>
@@ -3747,7 +3879,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
             line="165"
             column="5"/>
     </issue>
@@ -3758,7 +3890,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/HideMediaViewerComponentsPatch.java"
             line="190"
             column="5"/>
     </issue>
@@ -3769,7 +3901,7 @@
         errorLine1="                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
             line="126"
             column="25"/>
     </issue>
@@ -3780,8 +3912,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || HIDE_STATUS_BAR_TABLETOP) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="290"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="297"
             column="13"/>
     </issue>
 
@@ -3791,8 +3923,8 @@
         errorLine1="    @RequiresApi(api = Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="362"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="371"
             column="5"/>
     </issue>
 
@@ -3802,8 +3934,8 @@
         errorLine1="                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="535"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="568"
             column="29"/>
     </issue>
 
@@ -3813,8 +3945,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="574"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="607"
             column="17"/>
     </issue>
 
@@ -3824,8 +3956,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="750"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="822"
             column="13"/>
     </issue>
 
@@ -3835,8 +3967,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="753"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="825"
             column="13"/>
     </issue>
 
@@ -3846,8 +3978,8 @@
         errorLine1="        if (content == null || Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.P) {"
         errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="770"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="842"
             column="32"/>
     </issue>
 
@@ -3857,8 +3989,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="775"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="847"
             column="17"/>
     </issue>
 
@@ -3868,8 +4000,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="802"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="874"
             column="13"/>
     </issue>
 
@@ -3879,8 +4011,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
-            line="809"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/HideStatusBarPatch.java"
+            line="881"
             column="13"/>
     </issue>
 
@@ -3890,7 +4022,7 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/holdgesture/HoldGestureController.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/holdgesture/HoldGestureController.java"
             line="914"
             column="16"/>
     </issue>
@@ -3901,7 +4033,7 @@
         errorLine1="        if (insets != null &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/holdgesture/HoldGestureOverlayView.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/holdgesture/HoldGestureOverlayView.java"
             line="468"
             column="31"/>
     </issue>
@@ -3912,7 +4044,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/holdgesture/HoldLauncherView.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/holdgesture/HoldLauncherView.java"
             line="138"
             column="13"/>
     </issue>
@@ -3923,7 +4055,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/romanizers/IcuRomanizer.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/romanizers/IcuRomanizer.java"
             line="37"
             column="13"/>
     </issue>
@@ -3934,7 +4066,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/romanizers/IcuRomanizer.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/romanizers/IcuRomanizer.java"
             line="57"
             column="13"/>
     </issue>
@@ -3945,20 +4077,9 @@
         errorLine1="            Runnable cancel = Build.VERSION.SDK_INT &lt;= Build.VERSION_CODES.P"
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/InitializationPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/InitializationPatch.java"
             line="52"
             column="31"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 31"
-        errorLine1="        val windowContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/nexalloy/InitializationProgress.kt"
-            line="113"
-            column="33"/>
     </issue>
 
     <issue
@@ -3978,7 +4099,7 @@
         errorLine1="            Intent intent = new Intent(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/LinkHandlingPreference.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/LinkHandlingPreference.java"
             line="97"
             column="40"/>
     </issue>
@@ -3989,7 +4110,7 @@
         errorLine1="        Locale locale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/originaltitles/LocalizedTitleRequest.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/originaltitles/LocalizedTitleRequest.java"
             line="162"
             column="25"/>
     </issue>
@@ -4000,7 +4121,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.Q)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/originaltitles/LocalizedTitleRequest.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/originaltitles/LocalizedTitleRequest.java"
             line="324"
             column="5"/>
     </issue>
@@ -4011,8 +4132,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsBackgroundStyle.java"
-            line="698"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsBackgroundStyle.java"
+            line="709"
             column="17"/>
     </issue>
 
@@ -4022,8 +4143,8 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.P)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsBackgroundStyle.java"
-            line="708"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsBackgroundStyle.java"
+            line="719"
             column="5"/>
     </issue>
 
@@ -4033,7 +4154,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/storage/LyricsFileSaver.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/storage/LyricsFileSaver.java"
             line="142"
             column="13"/>
     </issue>
@@ -4044,9 +4165,31 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsFontManager.java"
-            line="441"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsFontManager.java"
+            line="446"
             column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 29"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.Q)"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsFontManager.java"
+            line="461"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 29"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.Q)"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsFontManager.java"
+            line="476"
+            column="5"/>
     </issue>
 
     <issue
@@ -4055,8 +4198,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsFullscreenController.java"
-            line="790"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsFullscreenController.java"
+            line="809"
             column="13"/>
     </issue>
 
@@ -4066,8 +4209,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="2890"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="2974"
             column="13"/>
     </issue>
 
@@ -4077,8 +4220,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="3007"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="3091"
             column="17"/>
     </issue>
 
@@ -4088,8 +4231,8 @@
         errorLine1="                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="3232"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="3316"
             column="25"/>
     </issue>
 
@@ -4099,8 +4242,8 @@
         errorLine1="                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="3242"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="3326"
             column="29"/>
     </issue>
 
@@ -4110,8 +4253,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6128"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6222"
             column="13"/>
     </issue>
 
@@ -4121,8 +4264,8 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6201"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6295"
             column="21"/>
     </issue>
 
@@ -4132,8 +4275,8 @@
         errorLine1="                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6216"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6310"
             column="25"/>
     </issue>
 
@@ -4143,8 +4286,8 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6235"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6329"
             column="21"/>
     </issue>
 
@@ -4154,8 +4297,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6265"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6359"
             column="13"/>
     </issue>
 
@@ -4165,8 +4308,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6301"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6395"
             column="13"/>
     </issue>
 
@@ -4176,8 +4319,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6439"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6533"
             column="17"/>
     </issue>
 
@@ -4187,8 +4330,8 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6449"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6543"
             column="21"/>
     </issue>
 
@@ -4198,8 +4341,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6461"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6555"
             column="13"/>
     </issue>
 
@@ -4209,8 +4352,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6479"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6573"
             column="17"/>
     </issue>
 
@@ -4220,8 +4363,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6757"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6851"
             column="13"/>
     </issue>
 
@@ -4231,8 +4374,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
-            line="6771"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsPanelView.java"
+            line="6865"
             column="17"/>
     </issue>
 
@@ -4242,8 +4385,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S || radius &lt; 0.5f) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
-            line="720"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
+            line="701"
             column="13"/>
     </issue>
 
@@ -4253,8 +4396,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
-            line="750"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
+            line="731"
             column="17"/>
     </issue>
 
@@ -4264,8 +4407,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
-            line="784"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
+            line="765"
             column="17"/>
     </issue>
 
@@ -4275,8 +4418,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; currentEffect != null) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
-            line="798"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/LyricsViewSupport.java"
+            line="779"
             column="17"/>
     </issue>
 
@@ -4341,8 +4484,8 @@
         errorLine1="                final int navigationInset = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R"
         errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="919"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="936"
             column="45"/>
     </issue>
 
@@ -4352,8 +4495,8 @@
         errorLine1="        final boolean keyboardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R"
         errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="931"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="948"
             column="39"/>
     </issue>
 
@@ -4363,8 +4506,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="973"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="990"
             column="17"/>
     </issue>
 
@@ -4374,8 +4517,8 @@
         errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="983"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="1000"
             column="21"/>
     </issue>
 
@@ -4385,8 +4528,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="1026"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="1043"
             column="13"/>
     </issue>
 
@@ -4396,8 +4539,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="1035"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="1052"
             column="13"/>
     </issue>
 
@@ -4407,8 +4550,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S || backdropFailed"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
-            line="1917"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/MinimalMiniplayerPatch.java"
+            line="1947"
             column="17"/>
     </issue>
 
@@ -4418,8 +4561,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) view.setAccessibilityHeading(line.title());"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/MultiChoiceDialog.java"
-            line="404"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*1}/app/morphe/extension/shared/settings/preference/MultiChoiceDialog.java"
+            line="403"
             column="17"/>
     </issue>
 
@@ -4429,8 +4572,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/settings/MusicActivityHook.java"
-            line="151"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/settings/MusicActivityHook.java"
+            line="160"
             column="13"/>
     </issue>
 
@@ -4440,8 +4583,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R) return false;"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/MusicGlassNavigationBar.java"
-            line="500"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/MusicGlassNavigationBar.java"
+            line="496"
             column="13"/>
     </issue>
 
@@ -4451,8 +4594,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/MusicGlassNavigationBar.java"
-            line="815"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/MusicGlassNavigationBar.java"
+            line="811"
             column="13"/>
     </issue>
 
@@ -4462,8 +4605,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/MusicGlassNavigationBar.java"
-            line="1450"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/MusicGlassNavigationBar.java"
+            line="1402"
             column="13"/>
     </issue>
 
@@ -4473,7 +4616,7 @@
         errorLine1="            boolean cache = Build.VERSION.SDK_INT >= 28;"
         errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionDirection.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionDirection.java"
             line="87"
             column="29"/>
     </issue>
@@ -4484,7 +4627,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= 28) builder.setUseLineSpacingFromFallbacks(true);"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionDirection.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionDirection.java"
             line="591"
             column="13"/>
     </issue>
@@ -4495,8 +4638,8 @@
         errorLine1="                    || (Build.VERSION.SDK_INT >= 29 &amp;&amp; paint.getShadowLayerRadius() > 0)) return;"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionFormatting.java"
-            line="859"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionFormatting.java"
+            line="851"
             column="25"/>
     </issue>
 
@@ -4506,7 +4649,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= 28) builder.setUseLineSpacingFromFallbacks(true);"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionRuby.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NativeCaptionRuby.java"
             line="325"
             column="17"/>
     </issue>
@@ -4517,8 +4660,8 @@
         errorLine1="            &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="216"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="228"
             column="16"/>
     </issue>
 
@@ -4528,8 +4671,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S || HideStatusBarPatch.isWindowAboveNavigationBar()) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="715"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="727"
             column="17"/>
     </issue>
 
@@ -4539,8 +4682,8 @@
         errorLine1="        if (NAVIGATION_BAR_STYLE != NavigationBarStyle.OPAQUE &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="                                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="903"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="915"
             column="66"/>
     </issue>
 
@@ -4550,8 +4693,8 @@
         errorLine1="        if (!original &amp;&amp; PAGES_BEHIND_GLASS_NAVIGATION_BAR &amp;&amp; Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="936"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="948"
             column="63"/>
     </issue>
 
@@ -4561,8 +4704,8 @@
         errorLine1="    private static final boolean BLUR_WITHOUT_SURFACES = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="1041"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="1053"
             column="58"/>
     </issue>
 
@@ -4572,8 +4715,8 @@
         errorLine1="        return hardwareAccelerated &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="1065"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="1077"
             column="39"/>
     </issue>
 
@@ -4583,8 +4726,8 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="1110"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="1122"
             column="5"/>
     </issue>
 
@@ -4594,8 +4737,8 @@
         errorLine1="                    &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
-            line="1170"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/NavigationBarPatch.java"
+            line="1182"
             column="24"/>
     </issue>
 
@@ -4606,7 +4749,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/morphe/youtube/layout/buttons/navigation/NavigationBarPatch.kt"
-            line="218"
+            line="219"
             column="9"/>
     </issue>
 
@@ -4616,8 +4759,8 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; isPatchIncluded();"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NekoCapPlayback.java"
-            line="50"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/NekoCapPlayback.java"
+            line="48"
             column="16"/>
     </issue>
 
@@ -4627,8 +4770,8 @@
         errorLine1="            return Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q"
         errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
-            line="500"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
+            line="501"
             column="20"/>
     </issue>
 
@@ -4638,8 +4781,8 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
-            line="566"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
+            line="567"
             column="16"/>
     </issue>
 
@@ -4649,8 +4792,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
-            line="1068"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
+            line="1094"
             column="17"/>
     </issue>
 
@@ -4660,8 +4803,8 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.Q)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
-            line="1144"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/OfflineVideoExporter.java"
+            line="1170"
             column="9"/>
     </issue>
 
@@ -4671,7 +4814,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/onthego/OnTheGoSheet.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/onthego/OnTheGoSheet.java"
             line="642"
             column="13"/>
     </issue>
@@ -4682,31 +4825,9 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/onthego/OnTheGoSheet.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/onthego/OnTheGoSheet.java"
             line="650"
             column="13"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 31"
-        errorLine1="            val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
-        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/nexalloy/PatchExecutor.kt"
-            line="431"
-            column="35"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 31"
-        errorLine1="        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
-        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/nexalloy/PatchExecutor.kt"
-            line="575"
-            column="31"/>
     </issue>
 
     <issue
@@ -4715,7 +4836,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/utils/PickedFolderVideos.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/utils/PickedFolderVideos.java"
             line="188"
             column="13"/>
     </issue>
@@ -4726,7 +4847,7 @@
         errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PostImageDownloadPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PostImageDownloadPatch.java"
             line="1625"
             column="16"/>
     </issue>
@@ -4737,7 +4858,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PostImageDownloadPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/PostImageDownloadPatch.java"
             line="1641"
             column="13"/>
     </issue>
@@ -4748,8 +4869,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
-            line="529"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
+            line="554"
             column="13"/>
     </issue>
 
@@ -4759,8 +4880,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
-            line="658"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
+            line="683"
             column="17"/>
     </issue>
 
@@ -4770,8 +4891,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
-            line="680"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
+            line="705"
             column="13"/>
     </issue>
 
@@ -4781,8 +4902,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
-            line="692"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/PostSidePanelPatch.java"
+            line="717"
             column="13"/>
     </issue>
 
@@ -4792,8 +4913,8 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/settings/preference/RedditPreferenceFragment.java"
-            line="141"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/settings/preference/RedditPreferenceFragment.java"
+            line="146"
             column="17"/>
     </issue>
 
@@ -4803,8 +4924,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/originaltitles/RestoreOriginalTitlesPatch.java"
-            line="1407"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/originaltitles/RestoreOriginalTitlesPatch.java"
+            line="1465"
             column="13"/>
     </issue>
 
@@ -4814,7 +4935,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/returnyoutubedislike/ReturnYouTubeDislike.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/returnyoutubedislike/ReturnYouTubeDislike.java"
             line="328"
             column="13"/>
     </issue>
@@ -4825,7 +4946,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/returnyoutubedislike/ReturnYouTubeDislike.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/returnyoutubedislike/ReturnYouTubeDislike.java"
             line="353"
             column="13"/>
     </issue>
@@ -4836,9 +4957,20 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.R)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/returnyoutubedislike/ReturnYouTubeDislike.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/returnyoutubedislike/ReturnYouTubeDislike.java"
             line="363"
             column="5"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;"
+        errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/RoundedPostCardsPatch.java"
+            line="252"
+            column="16"/>
     </issue>
 
     <issue
@@ -4847,8 +4979,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/sponsorblock/SegmentPlaybackController.java"
-            line="1099"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/sponsorblock/SegmentPlaybackController.java"
+            line="1098"
             column="13"/>
     </issue>
 
@@ -4858,8 +4990,8 @@
         errorLine1="    public static final BooleanSetting LYRICS_BLUR_INACTIVE = new BooleanSetting(&quot;morphe_music_lyrics_blur_inactive&quot;, FALSE, false, parentsAll(parent(LYRICS_ENABLED), () -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S));"
         errorLine2="                                                                                                                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/settings/Settings.java"
-            line="300"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/settings/Settings.java"
+            line="303"
             column="174"/>
     </issue>
 
@@ -4869,8 +5001,8 @@
         errorLine1="            () -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q);"
         errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
-            line="617"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
+            line="627"
             column="19"/>
     </issue>
 
@@ -4880,8 +5012,8 @@
         errorLine1="            &quot;morphe_community_captions&quot;, FALSE, () -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q);"
         errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
-            line="666"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
+            line="676"
             column="55"/>
     </issue>
 
@@ -4891,8 +5023,8 @@
         errorLine1="            () -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q);"
         errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
-            line="669"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
+            line="679"
             column="19"/>
     </issue>
 
@@ -4902,8 +5034,8 @@
         errorLine1="            () -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q);"
         errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
-            line="672"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/settings/Settings.java"
+            line="682"
             column="19"/>
     </issue>
 
@@ -4913,7 +5045,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/ambientlight/ShortsAmbientColors.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/ambientlight/ShortsAmbientColors.java"
             line="779"
             column="17"/>
     </issue>
@@ -4924,7 +5056,7 @@
         errorLine1="            offloaded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; track.isOffloadedPlayback();"
         errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="484"
             column="25"/>
     </issue>
@@ -4935,7 +5067,7 @@
         errorLine1="            songBoostGainMb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P"
         errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="511"
             column="31"/>
     </issue>
@@ -4946,7 +5078,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="531"
             column="17"/>
     </issue>
@@ -4957,7 +5089,7 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.P)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="545"
             column="9"/>
     </issue>
@@ -4968,7 +5100,7 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.P)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="564"
             column="9"/>
     </issue>
@@ -4979,7 +5111,7 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.P)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="624"
             column="9"/>
     </issue>
@@ -4990,7 +5122,7 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.P)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/SmartLoudnessPatch.java"
             line="657"
             column="9"/>
     </issue>
@@ -5001,19 +5133,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &amp;&amp; drawable instanceof ColorStateListDrawable list) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/SolidColors.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/patches/glassmenus/SolidColors.java"
             line="72"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 31"
-        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/sonos/SonosCastManager.java"
-            line="563"
             column="13"/>
     </issue>
 
@@ -5034,7 +5155,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/spoof/SpoofDeviceDimensionsPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/spoof/SpoofDeviceDimensionsPatch.java"
             line="92"
             column="13"/>
     </issue>
@@ -5045,9 +5166,20 @@
         errorLine1="            &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/StableCaptionBlocks.java"
-            line="92"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/captions/StableCaptionBlocks.java"
+            line="97"
             column="16"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/cast/StreamingLocks.java"
+            line="34"
+            column="13"/>
     </issue>
 
     <issue
@@ -5056,7 +5188,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*6}/app/morphe/extension/shared/StringRef.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*6}/app/morphe/extension/shared/StringRef.java"
             line="86"
             column="13"/>
     </issue>
@@ -5067,7 +5199,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
             line="492"
             column="17"/>
     </issue>
@@ -5078,7 +5210,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S &amp;&amp; color.isMaterialYou()) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
             line="816"
             column="13"/>
     </issue>
@@ -5089,7 +5221,7 @@
         errorLine1="            final int textColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
             line="1106"
             column="35"/>
     </issue>
@@ -5100,7 +5232,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/theme/ThemeColorPatch.java"
             line="1125"
             column="17"/>
     </issue>
@@ -5111,7 +5243,7 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="175"
             column="9"/>
     </issue>
@@ -5122,7 +5254,7 @@
         errorLine1="        @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="181"
             column="9"/>
     </issue>
@@ -5133,7 +5265,7 @@
         errorLine1="                    &amp;&amp; (systemPalette == null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);"
         errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="265"
             column="50"/>
     </issue>
@@ -5144,7 +5276,7 @@
         errorLine1="                if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="277"
             column="21"/>
     </issue>
@@ -5155,7 +5287,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="298"
             column="13"/>
     </issue>
@@ -5166,7 +5298,7 @@
         errorLine1="            return systemPalette == null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;"
         errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="374"
             column="45"/>
     </issue>
@@ -5177,7 +5309,7 @@
         errorLine1="                return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="383"
             column="24"/>
     </issue>
@@ -5188,7 +5320,7 @@
         errorLine1="    @RequiresApi(api = Build.VERSION_CODES.Q)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="513"
             column="5"/>
     </issue>
@@ -5199,7 +5331,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="558"
             column="13"/>
     </issue>
@@ -5210,7 +5342,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.Q"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="581"
             column="17"/>
     </issue>
@@ -5221,7 +5353,7 @@
         errorLine1="            if (!Settings.THEME_LOGO.get() || Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.S) {"
         errorLine2="                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/ThemePatch.java"
             line="825"
             column="47"/>
     </issue>
@@ -5232,7 +5364,7 @@
         errorLine1="        final int[] attributes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="1022"
             column="34"/>
     </issue>
@@ -5243,7 +5375,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; context instanceof Activity activity) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="1098"
             column="17"/>
     </issue>
@@ -5254,7 +5386,7 @@
         errorLine1="    @RequiresApi(Build.VERSION_CODES.S)"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="1119"
             column="5"/>
     </issue>
@@ -5265,7 +5397,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/theme/ThemePatch.java"
             line="1264"
             column="13"/>
     </issue>
@@ -5320,8 +5452,8 @@
         errorLine1="                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
         errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/settings/preference/ToolbarPreferenceFragment.java"
-            line="106"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/settings/preference/ToolbarPreferenceFragment.java"
+            line="108"
             column="33"/>
     </issue>
 
@@ -5331,8 +5463,8 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/settings/preference/ToolbarPreferenceFragment.java"
-            line="197"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/settings/preference/ToolbarPreferenceFragment.java"
+            line="206"
             column="13"/>
     </issue>
 
@@ -5342,7 +5474,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/series/TrackerService.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/series/TrackerService.java"
             line="269"
             column="13"/>
     </issue>
@@ -5353,7 +5485,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/VideoBackgroundService.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*5}/app/morphe/extension/reddit/patches/VideoBackgroundService.java"
             line="81"
             column="17"/>
     </issue>
@@ -5364,7 +5496,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/VideoDelayPatch.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*3}/app/morphe/extension/youtube/patches/VideoDelayPatch.java"
             line="110"
             column="17"/>
     </issue>
@@ -5375,7 +5507,7 @@
         errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/spoof/WebViewProfiles.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/spoof/WebViewProfiles.java"
             line="108"
             column="17"/>
     </issue>
@@ -5386,7 +5518,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/spoof/WebsiteSession.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*2}/app/morphe/extension/shared/spoof/WebsiteSession.java"
             line="776"
             column="13"/>
     </issue>
@@ -5397,7 +5529,7 @@
         errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="${:app*debug*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/WordAnimationUtils.java"
+            file="${:app*release*MAIN*sourceProvider*0*javaDir*4}/app/morphe/extension/music/patches/lyrics/ui/WordAnimationUtils.java"
             line="876"
             column="13"/>
     </issue>
@@ -5895,6 +6027,17 @@
 
     <issue
         id="UnusedResources"
+        message="The resource `R.string.fa_backup_section_title` appears to be unused"
+        errorLine1="    &lt;string name=&quot;fa_backup_section_title&quot;>Backup &amp;amp; Diagnostics&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/res/values/manager_strings.xml"
+            line="232"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
         message="The resource `R.layout.morphe_sb_skip_sponsor_button` appears to be unused"
         errorLine1="&lt;LinearLayout xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
         errorLine2="^">
@@ -6023,17 +6166,6 @@
 
     <issue
         id="UnusedResources"
-        message="The resource `R.string.disable_auto_check_update_title` appears to be unused"
-        errorLine1="    &lt;string name=&quot;disable_auto_check_update_title&quot;>Disable auto update check&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/values/xp_strings.xml"
-            line="15"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="UnusedResources"
         message="The resource `R.string.slogan_summary` appears to be unused"
         errorLine1="    &lt;string name=&quot;slogan_summary&quot;>ForkAlloy — a LSPosed module built on Morphe, ReVanced, and NexAlloy.\n\nThis is not an official Morphe or ReVanced project, do not ask their developers for help.&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
@@ -6050,7 +6182,7 @@
         errorLine2="                                ~~~~~">
         <location
             file="build.gradle.kts"
-            line="121"
+            line="128"
             column="33"/>
     </issue>
 
@@ -6059,6 +6191,17 @@
         message="Found bitmap drawable `res/drawable/quantum_ic_skip_next_white.png` in densityless folder">
         <location
             file="src/main/res/drawable/quantum_ic_skip_next_white.png"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor = prefs.edit()"
+        errorLine2="                     ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/activity/BackupAndDiagnostics.kt"
+            line="54"
+            column="22"/>
     </issue>
 
     <issue
@@ -6233,7 +6376,7 @@
         errorLine2="                                              ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/morphe/youtube/interaction/downloads/DownloadsPatch.kt"
-            line="246"
+            line="249"
             column="47"/>
     </issue>
 
@@ -6266,7 +6409,7 @@
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/ForkAlloyUiComponents.kt"
-            line="151"
+            line="157"
             column="21"/>
     </issue>
 
@@ -6277,7 +6420,7 @@
         errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/ForkAlloyUiComponents.kt"
-            line="234"
+            line="240"
             column="26"/>
     </issue>
 
@@ -6354,7 +6497,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/GlassBackdrop.kt"
-            line="308"
+            line="316"
             column="17"/>
     </issue>
 
@@ -6365,7 +6508,7 @@
         errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/GlassBackdrop.kt"
-            line="397"
+            line="405"
             column="19"/>
     </issue>
 
@@ -6376,7 +6519,7 @@
         errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/GlassBackdrop.kt"
-            line="458"
+            line="466"
             column="22"/>
     </issue>
 
@@ -6387,7 +6530,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/GlassPrefs.kt"
-            line="292"
+            line="331"
             column="9"/>
     </issue>
 
@@ -6504,33 +6647,33 @@
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="            currentRemotePrefs?.edit()?.putBoolean(name, enabled)?.apply()"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="                prefs.edit().putBoolean(name, enabled).apply()"
+        errorLine2="                ~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/MiuixUiScreen.kt"
-            line="2337"
-            column="13"/>
+            line="2427"
+            column="17"/>
     </issue>
 
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        val editor = currentRemotePrefs?.edit()"
-        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="        val editor = prefs.edit()"
+        errorLine2="                     ~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/MiuixUiScreen.kt"
-            line="2343"
+            line="2439"
             column="22"/>
     </issue>
 
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        val editor = currentRemotePrefs?.edit()"
-        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="        val editor = prefs.edit()"
+        errorLine2="                     ~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/MiuixUiScreen.kt"
-            line="2353"
+            line="2454"
             column="22"/>
     </issue>
 
@@ -6585,8 +6728,19 @@
         errorLine2="                   ~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/PatchExecutor.kt"
-            line="256"
+            line="309"
             column="20"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="                    asyncPrefs.edit().apply {"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/io/github/nexalloy/PatchExecutor.kt"
+            line="734"
+            column="21"/>
     </issue>
 
     <issue
@@ -6658,12 +6812,12 @@
     <issue
         id="UseKtx"
         message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="                    prefs.edit().apply { prefs.all.keys.filter { it.startsWith(&quot;screen_answer:&quot;) }.forEach { remove(it) } }"
-        errorLine2="                    ~~~~~~~~~~~~">
+        errorLine1="                                activeService.getRemotePreferences(ForkAlloyConfigBackup.MANAGER_PREFS_STORE)"
+        errorLine2="                                ^">
         <location
-            file="src/main/java/io/github/nexalloy/revanced/instagram/profile/ScreenAnswer.kt"
-            line="53"
-            column="21"/>
+            file="src/main/java/io/github/nexalloy/activity/SettingsActivity.kt"
+            line="141"
+            column="33"/>
     </issue>
 
     <issue
@@ -6673,7 +6827,7 @@
         errorLine2="                                                                           ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/activity/SettingsActivity.kt"
-            line="172"
+            line="201"
             column="76"/>
     </issue>
 
@@ -6723,23 +6877,12 @@
 
     <issue
         id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="                    prefs.edit().clear().putString(key, value).apply()"
-        errorLine2="                    ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/io/github/nexalloy/revanced/messenger/media/StorySaveNumbers.kt"
-            line="27"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
         message="Use the KTX extension function `String.toUri` instead?"
         errorLine1="            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(latestRelease.releaseUrl))"
         errorLine2="                                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/io/github/nexalloy/common/UpdateChecker.kt"
-            line="232"
+            line="249"
             column="53"/>
     </issue>
 
@@ -6774,28 +6917,6 @@
             file="src/main/java/io/github/nexalloy/revanced/zalo/download/ZaloSaver.kt"
             line="148"
             column="55"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="    implementation(&quot;com.google.flatbuffers:flatbuffers-java:23.5.26&quot;) // dexkit dependency"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="229"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="    implementation(&quot;io.github.fastfilter.fastfilter_java:fastfilter:1.0.5&quot;)"
-        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="252"
-            column="20"/>
     </issue>
 
     <issue

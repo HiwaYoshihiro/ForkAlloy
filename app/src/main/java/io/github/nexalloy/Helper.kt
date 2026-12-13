@@ -136,6 +136,10 @@ inline fun scopedHook(
     return hook
 }
 
+internal interface ScopedFrameSource {
+    fun currentFrame(): ScopedFrame?
+}
+
 internal class ScopedFrame(
     val outerParam: MethodHookParam,
     val parent: ScopedFrame?,
@@ -144,7 +148,7 @@ internal class ScopedFrame(
 }
 
 internal class ScopedInnerBinding(
-    val hook: ScopedHook,
+    val frameSource: ScopedFrameSource,
     val before: IScopedHookCallback?,
     val after: IScopedHookCallback?,
 )
@@ -155,7 +159,8 @@ internal class ScopedInnerBinding(
  * outer scope is active on any thread (`activeScopes == 0`).
  */
 internal class ScopedMemberDispatcher(
-    private val installHook: (XC_MethodHook) -> Unit,
+    private val registerWithXposed: (ScopedMemberDispatcher) -> Unit,
+    private val onError: (Throwable) -> Unit = { XposedBridge.log(it) },
 ) {
     val activeScopes = AtomicInteger(0)
 
@@ -178,48 +183,59 @@ internal class ScopedMemberDispatcher(
             }
         }
         if (shouldInstall) {
-            installHook(hookCallback)
+            registerWithXposed(this)
         }
     }
 
-    internal val hookCallback: XC_MethodHook = object : XC_MethodHook() {
-        override fun beforeHookedMethod(param: MethodHookParam) {
-            if (activeScopes.get() == 0) return
-            val snapshot = bindings
-            for (i in snapshot.indices) {
-                val binding = snapshot[i]
-                val frame = binding.hook.currentFrame() ?: continue
-                val depth = frame.innerDepth
-                frame.innerDepth = depth + 1
-                binding.before?.invoke(ScopedHookParam(frame.outerParam, depth), param)
-            }
+    internal fun dispatchBefore(param: MethodHookParam) {
+        if (activeScopes.get() == 0) return
+        val snapshot = bindings
+        for (i in snapshot.indices) {
+            val binding = snapshot[i]
+            val frame = binding.frameSource.currentFrame() ?: continue
+            val depth = frame.innerDepth
+            frame.innerDepth = depth + 1
+            val before = binding.before ?: continue
+            runCatching {
+                before.invoke(ScopedHookParam(frame.outerParam, depth), param)
+            }.onFailure(onError)
         }
+    }
 
-        override fun afterHookedMethod(param: MethodHookParam) {
-            if (activeScopes.get() == 0) return
-            val snapshot = bindings
-            for (i in snapshot.indices) {
-                val binding = snapshot[i]
-                val frame = binding.hook.currentFrame() ?: continue
-                val depth = (frame.innerDepth - 1).coerceAtLeast(0)
-                frame.innerDepth = depth
-                binding.after?.invoke(ScopedHookParam(frame.outerParam, depth), param)
-            }
+    internal fun dispatchAfter(param: MethodHookParam) {
+        if (activeScopes.get() == 0) return
+        val snapshot = bindings
+        for (i in snapshot.indices.reversed()) {
+            val binding = snapshot[i]
+            val frame = binding.frameSource.currentFrame() ?: continue
+            val depth = (frame.innerDepth - 1).coerceAtLeast(0)
+            frame.innerDepth = depth
+            val after = binding.after ?: continue
+            runCatching {
+                after.invoke(ScopedHookParam(frame.outerParam, depth), param)
+            }.onFailure(onError)
+        }
+    }
+
+    internal val hookCallback: XC_MethodHook by lazy(LazyThreadSafetyMode.NONE) {
+        object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) = dispatchBefore(param)
+            override fun afterHookedMethod(param: MethodHookParam) = dispatchAfter(param)
         }
     }
 }
 
 private val scopedMemberDispatchers = ConcurrentHashMap<Member, ScopedMemberDispatcher>()
 
-class ScopedHook : XC_MethodHook() {
+internal class ScopedScopeTracker : ScopedFrameSource {
     private val threadFrame = ThreadLocal<ScopedFrame>()
 
     @Volatile
     private var dispatchers: Array<ScopedMemberDispatcher> = emptyArray()
 
-    internal fun currentFrame(): ScopedFrame? = threadFrame.get()
+    override fun currentFrame(): ScopedFrame? = threadFrame.get()
 
-    internal fun registerInnerBinding(
+    fun registerInnerBinding(
         dispatcher: ScopedMemberDispatcher,
         before: IScopedHookCallback?,
         after: IScopedHookCallback?,
@@ -235,27 +251,7 @@ class ScopedHook : XC_MethodHook() {
         dispatcher.addBinding(ScopedInnerBinding(this, before, after))
     }
 
-    @PublishedApi
-    internal fun hookInnerMethodInternal(
-        hookMethod: Member,
-        before: IScopedHookCallback?,
-        after: IScopedHookCallback?,
-    ) {
-        val dispatcher = scopedMemberDispatchers.computeIfAbsent(hookMethod) { member ->
-            ScopedMemberDispatcher { cb -> XposedBridge.hookMethod(member, cb) }
-        }
-        registerInnerBinding(dispatcher, before, after)
-    }
-
-    inline fun hookInnerMethod(
-        hookMethod: Member,
-        crossinline before: IScopedHookCallback,
-        crossinline after: IScopedHookCallback
-    ) {
-        hookInnerMethodInternal(hookMethod, { param -> before(this, param) }, { param -> after(this, param) })
-    }
-
-    override fun beforeHookedMethod(param: MethodHookParam) {
+    fun enterOuter(param: MethodHookParam) {
         val prev = threadFrame.get()
         threadFrame.set(ScopedFrame(param, prev))
         val activeDispatchers = dispatchers
@@ -264,7 +260,7 @@ class ScopedHook : XC_MethodHook() {
         }
     }
 
-    override fun afterHookedMethod(param: MethodHookParam) {
+    fun exitOuter() {
         val current = threadFrame.get() ?: return
         val parent = current.parent
         if (parent != null) {
@@ -277,6 +273,34 @@ class ScopedHook : XC_MethodHook() {
             activeDispatchers[i].activeScopes.decrementAndGet()
         }
     }
+}
+
+class ScopedHook : XC_MethodHook() {
+    private val tracker = ScopedScopeTracker()
+
+    @PublishedApi
+    internal fun hookInnerMethodInternal(
+        hookMethod: Member,
+        before: IScopedHookCallback?,
+        after: IScopedHookCallback?,
+    ) {
+        val dispatcher = scopedMemberDispatchers.computeIfAbsent(hookMethod) { member ->
+            ScopedMemberDispatcher({ d -> XposedBridge.hookMethod(member, d.hookCallback) })
+        }
+        tracker.registerInnerBinding(dispatcher, before, after)
+    }
+
+    inline fun hookInnerMethod(
+        hookMethod: Member,
+        crossinline before: IScopedHookCallback,
+        crossinline after: IScopedHookCallback
+    ) {
+        hookInnerMethodInternal(hookMethod, { param -> before(this, param) }, { param -> after(this, param) })
+    }
+
+    override fun beforeHookedMethod(param: MethodHookParam) = tracker.enterOuter(param)
+
+    override fun afterHookedMethod(param: MethodHookParam) = tracker.exitOuter()
 }
 
 lateinit var modulePath: String

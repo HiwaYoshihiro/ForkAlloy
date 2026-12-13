@@ -5,6 +5,7 @@ package io.github.nexalloy.morphe.youtube.layout.hide.general
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.TextView
 import app.morphe.extension.shared.ResourceUtils.getDimenIdentifier
 import app.morphe.extension.shared.ResourceUtils.getIdIdentifier
@@ -23,6 +24,7 @@ import app.morphe.extension.youtube.settings.preference.HTMLPreference
 import app.morphe.extension.youtube.settings.preference.KeywordContentStatsPreferenceCategory
 import com.google.protobuf.CodedInputStream
 import io.github.nexalloy.hookMethod
+import io.github.nexalloy.scopedHook
 import io.github.nexalloy.morphe.setExtensionIsPatchIncluded
 import io.github.nexalloy.morphe.shared.misc.litho.context.ConversionContext
 import io.github.nexalloy.morphe.shared.misc.litho.filter.addLithoFilter
@@ -847,4 +849,15 @@ val HideLayoutComponents = patch(
             }
         }
     }
+
+    // Search results can also render the filter bar as a chip cloud list item (server A/B test).
+    ChipCloudPresenterBindFingerprint.hookMethod(
+        scopedHook(ViewGroup::class.java.getDeclaredMethod("addView", View::class.java)) {
+            before { param ->
+                if (param.thisObject is FrameLayout && LayoutComponentsFilter.hideSearchChipCloud()) {
+                    param.result = null
+                }
+            }
+        },
+    )
 }

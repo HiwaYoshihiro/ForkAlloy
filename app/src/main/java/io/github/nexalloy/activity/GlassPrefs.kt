@@ -165,6 +165,8 @@ internal data class ForkAlloyUiPreferences(
     val performanceMode: ForkAlloyPerformanceMode = ForkAlloyPerformanceMode.Auto,
     val gridLayout: Boolean = false,
     val installedFirst: Boolean = true,
+    val catalogSort: ForkAlloyCatalogSort = ForkAlloyCatalogSort.InstalledFirst,
+    val disableAutoCheckUpdate: Boolean = false,
     val accentArgb: Long = 0L,
     val customLightWallpaperRev: Long = 0L,
     val customDarkWallpaperRev: Long = 0L,
@@ -172,6 +174,29 @@ internal data class ForkAlloyUiPreferences(
     val lightWallpaperCrop: ForkAlloyWallpaperCrop = ForkAlloyWallpaperCrop.Default,
     val darkWallpaperCrop: ForkAlloyWallpaperCrop = ForkAlloyWallpaperCrop.Default,
 ) {
+    fun effectiveCatalogSort(): ForkAlloyCatalogSort =
+        if (!installedFirst && catalogSort == ForkAlloyCatalogSort.InstalledFirst) {
+            ForkAlloyCatalogSort.Alphabetical
+        } else {
+            catalogSort
+        }
+
+    fun withCatalogSort(sort: ForkAlloyCatalogSort): ForkAlloyUiPreferences = copy(
+        catalogSort = sort,
+        installedFirst = sort == ForkAlloyCatalogSort.InstalledFirst,
+    )
+
+    fun withInstalledFirst(enabled: Boolean): ForkAlloyUiPreferences =
+        if (enabled) {
+            copy(installedFirst = true, catalogSort = ForkAlloyCatalogSort.InstalledFirst)
+        } else {
+            val fallbackSort = if (catalogSort == ForkAlloyCatalogSort.InstalledFirst) {
+                ForkAlloyCatalogSort.Alphabetical
+            } else {
+                catalogSort
+            }
+            copy(installedFirst = false, catalogSort = fallbackSort)
+        }
     val hasCustomWallpaper: Boolean
         get() = customLightWallpaperRev > 0L || customDarkWallpaperRev > 0L
 
@@ -249,6 +274,8 @@ internal object GlassPrefs {
     private const val KEY_PERFORMANCE_MODE = "performance_mode"
     private const val KEY_GRID_LAYOUT = "grid_layout"
     private const val KEY_INSTALLED_FIRST = "installed_first"
+    private const val KEY_CATALOG_SORT = "catalog_sort"
+    private const val KEY_DISABLE_AUTO_CHECK_UPDATE = "disable_auto_check_update"
     private const val KEY_ACCENT_ARGB = "accent_argb"
     private const val KEY_WALLPAPER_LIGHT_REV = "wallpaper_light_rev"
     private const val KEY_WALLPAPER_DARK_REV = "wallpaper_dark_rev"
@@ -262,13 +289,24 @@ internal object GlassPrefs {
 
     fun load(context: Context): ForkAlloyUiPreferences {
         val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+        val installedFirst = prefs.getBoolean(KEY_INSTALLED_FIRST, true)
+        val savedSort = prefs.getString(KEY_CATALOG_SORT, null)?.let { key ->
+            runCatching { ForkAlloyCatalogSort.valueOf(key) }.getOrNull()
+        }
+        val catalogSort = savedSort ?: if (installedFirst) {
+            ForkAlloyCatalogSort.InstalledFirst
+        } else {
+            ForkAlloyCatalogSort.Alphabetical
+        }
         return ForkAlloyUiPreferences(
             homeLayout = ForkAlloyHomeLayout.fromKey(prefs.getString(KEY_HOME_LAYOUT, null)),
             fontStyle = ForkAlloyFontStyle.fromKey(prefs.getString(KEY_FONT_STYLE, null)),
             themeMode = ForkAlloyThemeMode.fromKey(prefs.getString(KEY_THEME, null)),
             performanceMode = ForkAlloyPerformanceMode.fromKey(prefs.getString(KEY_PERFORMANCE_MODE, null)),
             gridLayout = prefs.getBoolean(KEY_GRID_LAYOUT, false),
-            installedFirst = prefs.getBoolean(KEY_INSTALLED_FIRST, true),
+            installedFirst = catalogSort == ForkAlloyCatalogSort.InstalledFirst,
+            catalogSort = catalogSort,
+            disableAutoCheckUpdate = prefs.getBoolean(KEY_DISABLE_AUTO_CHECK_UPDATE, false),
             accentArgb = prefs.getLong(KEY_ACCENT_ARGB, 0L),
             customLightWallpaperRev = prefs.getLong(KEY_WALLPAPER_LIGHT_REV, 0L).coerceAtLeast(0L),
             customDarkWallpaperRev = prefs.getLong(KEY_WALLPAPER_DARK_REV, 0L).coerceAtLeast(0L),
@@ -289,13 +327,16 @@ internal object GlassPrefs {
     fun save(context: Context, value: ForkAlloyUiPreferences) {
         val lightCrop = value.lightWallpaperCrop.normalized()
         val darkCrop = value.darkWallpaperCrop.normalized()
+        val effectiveSort = value.effectiveCatalogSort()
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
             .putString(KEY_HOME_LAYOUT, value.homeLayout.key)
             .putString(KEY_FONT_STYLE, value.fontStyle.key)
             .putString(KEY_THEME, value.themeMode.key)
             .putString(KEY_PERFORMANCE_MODE, value.performanceMode.key)
             .putBoolean(KEY_GRID_LAYOUT, value.gridLayout)
-            .putBoolean(KEY_INSTALLED_FIRST, value.installedFirst)
+            .putBoolean(KEY_INSTALLED_FIRST, effectiveSort == ForkAlloyCatalogSort.InstalledFirst)
+            .putString(KEY_CATALOG_SORT, effectiveSort.name)
+            .putBoolean(KEY_DISABLE_AUTO_CHECK_UPDATE, value.disableAutoCheckUpdate)
             .putLong(KEY_ACCENT_ARGB, value.accentArgb)
             .putLong(KEY_WALLPAPER_LIGHT_REV, value.customLightWallpaperRev)
             .putLong(KEY_WALLPAPER_DARK_REV, value.customDarkWallpaperRev)

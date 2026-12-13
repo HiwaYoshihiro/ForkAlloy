@@ -69,7 +69,17 @@ const val OWNER = "HiwaYoshihiro"
 const val REPO = "ForkAlloy"
 const val currentVersionCode = BuildConfig.VERSION_CODE
 
-class UpdateChecker : CoroutineScope {
+data class UpdateUiStrings(
+    val checkFailed: String = "Could not check for updates.",
+    val upToDate: String = "ForkAlloy is up to date.",
+    val updateTitleFormat: String = "Found new version of ForkAlloy %1\$s",
+)
+
+class UpdateChecker(
+    private val uiStrings: UpdateUiStrings = UpdateUiStrings(),
+    private val darkThemeOverride: (() -> Boolean)? = null,
+    private val fromManagerApp: Boolean = false,
+) : CoroutineScope {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 10_000
@@ -135,7 +145,8 @@ class UpdateChecker : CoroutineScope {
         }
     }
 
-    fun autoCheckUpdate() {
+    fun autoCheckUpdate(disableAutoCheck: Boolean = false) {
+        if (disableAutoCheck) return
         if (Random.nextInt(0, 10) != 0) return
         Logger.printInfo { "start auto check update." }
         runCatching { checkUpdate() }
@@ -170,7 +181,7 @@ class UpdateChecker : CoroutineScope {
                     "https://api.github.com/repos/$OWNER/$REPO/releases/latest",
                 )
                 if (content == null) {
-                    if (!silent) Utils.showToastLong("Could not check for updates.")
+                    if (!silent) Utils.showToastLong(uiStrings.checkFailed)
                     return@launch
                 }
 
@@ -180,21 +191,21 @@ class UpdateChecker : CoroutineScope {
                 Logger.printDebug { "$latestVersionInfo" }
                 if (latestVersionInfo.versionCode > currentVersionCode) {
                     Logger.printInfo { "Found new version of ForkAlloy ${latestRelease.tagName}" }
-                    showUpdateDialog()
+                    showUpdateDialog(bypassBackgroundCheck = !silent || fromManagerApp)
                 } else {
                     Logger.printInfo { "no update found for ForkAlloy" }
-                    if (!silent) Utils.showToastLong("ForkAlloy is up to date.")
+                    if (!silent) Utils.showToastLong(uiStrings.upToDate)
                 }
             } catch (e: Throwable) {
                 Logger.printException({ "checkUpdate error" }, e)
-                if (!silent) Utils.showToastLong("Could not check for updates.")
+                if (!silent) Utils.showToastLong(uiStrings.checkFailed)
             } finally {
                 checking.set(false)
             }
         }
     }
 
-    private fun showUpdateDialog() {
+    private fun showUpdateDialog(bypassBackgroundCheck: Boolean = false) {
         launch(Dispatchers.Main) {
             try {
                 val activity = currentActivity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
@@ -202,15 +213,21 @@ class UpdateChecker : CoroutineScope {
                 // The auto check runs from a random cold start, which is often a background one.
                 // A dialog belongs to the app the user is looking at, not to the launcher of a
                 // push notification.
-                if (!UserNotice.isHostVisible()) {
+                if (!bypassBackgroundCheck && !UserNotice.isHostVisible()) {
                     Logger.printInfo { "Update dialog withheld, host app is in the background." }
                     return@launch
                 }
+                val dark = darkThemeOverride?.invoke() ?: Utils.isDarkModeEnabled()
                 val theme =
-                    if (Utils.isDarkModeEnabled()) R.style.Theme_DeviceDefault_Dialog_Alert
+                    if (dark) R.style.Theme_DeviceDefault_Dialog_Alert
                     else R.style.Theme_DeviceDefault_Light_Dialog_Alert
+                val title = runCatching {
+                    String.format(uiStrings.updateTitleFormat, latestVersionInfo.versionName)
+                }.getOrElse {
+                    "Found new version of ForkAlloy ${latestVersionInfo.versionName}"
+                }
                 val dialog = AlertDialog.Builder(activity, theme)
-                    .setTitle("Found new version of ForkAlloy ${latestVersionInfo.versionName}")
+                    .setTitle(title)
                     .setMessage(
                         Html.fromHtml(latestRelease.releaseNoteHtml, Html.FROM_HTML_MODE_LEGACY),
                     ).setPositiveButton(R.string.ok) { _, _ ->

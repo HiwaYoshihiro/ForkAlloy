@@ -47,15 +47,19 @@ enum class DexSource { APK_PATH, APK_WITH_SPLITS, CLASS_LOADER }
 
 /**
  * Target app descriptor whose [patches] array is resolved lazily so hooking one target app
- * never class-loads or initializes the patch registries of the other 18 apps.
+ * never class-loads or initializes the patch registries of other apps.
  */
 class AppPatchInfo(
     val appName: String,
     val packageName: String,
     private val patchesProvider: () -> Array<Patch>,
     val dexSource: DexSource = DexSource.APK_PATH,
+    val allowedProcesses: Set<String> = emptySet(),
 ) {
     val patches: Array<Patch> by lazy(LazyThreadSafetyMode.PUBLICATION) { patchesProvider() }
+
+    fun allowsProcess(processName: String?): Boolean =
+        processName.isNullOrEmpty() || processName == packageName || processName in allowedProcesses
 }
 
 // Explicit types: PatchExecutor reads dexSourceByPackage, and patch bodies (e.g. `fieldList`)

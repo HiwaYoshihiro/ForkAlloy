@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import io.github.nexalloy.activity.ForkAlloyAccentPresets
 import io.github.nexalloy.activity.ForkAlloyCatalogFilter
 import io.github.nexalloy.activity.ForkAlloyCatalogSort
+import io.github.nexalloy.activity.ForkAlloyConfigBackup
 import io.github.nexalloy.activity.ForkAlloyDeviceTier
 import io.github.nexalloy.activity.ForkAlloyFontStyle
 import io.github.nexalloy.activity.ForkAlloyHomeLayout
@@ -12,7 +13,9 @@ import io.github.nexalloy.activity.ForkAlloyThemeMode
 import io.github.nexalloy.activity.ForkAlloyUiPreferences
 import io.github.nexalloy.activity.ForkAlloyWallpaperCrop
 import io.github.nexalloy.activity.ForkAlloyWallpaperSlot
+import io.github.nexalloy.activity.PreferenceStoreAdapter
 import io.github.nexalloy.activity.computeWallpaperCropTranslation
+import io.github.nexalloy.activity.displayLabelRes
 import io.github.nexalloy.activity.sortAndFilterCatalog
 import io.github.nexalloy.activity.timeGreetingForHour
 import io.github.nexalloy.activity.timeGreetingResForHour
@@ -213,6 +216,7 @@ class UiNavigationAndCatalogTest {
         assertTrue(ForkAlloyPerformanceMode.entries.all { it.labelRes != 0 })
         assertTrue(ForkAlloyCatalogSort.entries.all { it.labelRes != 0 })
         assertTrue(ForkAlloyAccentPresets.all { it.labelRes != 0 })
+        assertTrue(io.github.nexalloy.DexSource.entries.all { it.displayLabelRes() != 0 })
     }
 
     @Test
@@ -336,6 +340,21 @@ class UiNavigationAndCatalogTest {
             SpotifyLinkSanitizer.sanitizeText("Listen https://open.spotify.com/album/xyz?si=deadbeef"),
         )
         assertEquals(
+            "https://www.instagram.com/p/XYZ/?img_index=2&theme=dark",
+            io.github.nexalloy.revanced.instagram.tracking.sanitizeInstagramText(
+                "https://www.instagram.com/p/XYZ/?utm_source=ig_web_copy_link&img_index=2&igsh=abc&theme=dark",
+            ),
+        )
+        assertEquals(
+            "https://www.instagram.com/reel/ABC/#frag",
+            io.github.nexalloy.revanced.instagram.tracking.sanitizeInstagramText(
+                "https://www.instagram.com/reel/ABC/?igsh=onlytracking#frag",
+            ),
+        )
+        assertTrue(io.github.nexalloy.morphe.compareAppVersions("2026.9.0", "2026.18.0") < 0)
+        assertTrue(io.github.nexalloy.morphe.compareAppVersions("10.0.0", "9.37.00") > 0)
+        assertTrue(io.github.nexalloy.morphe.compareAppVersions("21.49.127", "21.49.000") > 0)
+        assertEquals(
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE,
             NetflixRotationLock.userOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE),
         )
@@ -343,6 +362,95 @@ class UiNavigationAndCatalogTest {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
             NetflixRotationLock.userOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
         )
+    }
+
+    @Test
+    fun `backup export and import preserves typed patch preferences and ui settings losslessly`() {
+        val ytPkg = "com.google.android.youtube"
+        val igPkg = "com.instagram.android"
+        val sourceStore = FakePreferenceStore(
+            mutableMapOf(
+                ForkAlloyConfigBackup.MANAGER_PREFS_STORE to mutableMapOf(
+                    "disable_auto_check_update" to true,
+                ),
+                ytPkg to mutableMapOf(
+                    "Hide_ads" to true,
+                    "custom_int" to 42,
+                    "custom_long" to 9_000_000_000L,
+                    "custom_float" to 1.5f,
+                    "custom_str" to "hello",
+                    "custom_set" to setOf("b", "a"),
+                ),
+                igPkg to mutableMapOf("Hide_stories_ads" to false),
+            ),
+        )
+        val sourceUi = ForkAlloyUiPreferences(
+            homeLayout = ForkAlloyHomeLayout.Classic,
+            fontStyle = ForkAlloyFontStyle.System,
+            themeMode = ForkAlloyThemeMode.Dark,
+            performanceMode = ForkAlloyPerformanceMode.Quality,
+            gridLayout = true,
+            installedFirst = false,
+            catalogSort = ForkAlloyCatalogSort.MostPatches,
+            disableAutoCheckUpdate = true,
+            accentArgb = 0xFF7C4DFFL,
+        )
+
+        val exported = ForkAlloyConfigBackup.exportWithSummary(
+            store = sourceStore,
+            uiPrefs = sourceUi,
+            packageNames = listOf(ytPkg, igPkg),
+            exportedAtMs = 1_700_000_000_000L,
+        )
+        assertEquals(2, exported.appCount)
+
+        // Inject an unknown package entry into exported JSON to confirm unknown entries are skipped.
+        val modifiedJson = exported.json.replace(
+            "\"appPatches\": {",
+            "\"appPatches\": {\n    \"com.unknown.removed\": { \"flag\": { \"t\": \"b\", \"v\": true } },",
+        )
+
+        val targetStore = FakePreferenceStore()
+        val restored = ForkAlloyConfigBackup.importJson(
+            json = modifiedJson,
+            store = targetStore,
+            knownPackages = setOf(ytPkg, igPkg),
+            baseUiPrefs = ForkAlloyUiPreferences(),
+        )
+
+        assertEquals(listOf(ytPkg, igPkg), restored.restoredPackages.sorted())
+        assertEquals(7, restored.restoredEntryCount)
+        assertEquals(1, restored.skippedPackages)
+        assertEquals(sourceUi, restored.restoredUiPrefs)
+        assertEquals(true, targetStore.readAll(ytPkg)["Hide_ads"])
+        assertEquals(42, targetStore.readAll(ytPkg)["custom_int"])
+        assertEquals(9_000_000_000L, targetStore.readAll(ytPkg)["custom_long"])
+        assertEquals(1.5f, targetStore.readAll(ytPkg)["custom_float"])
+        assertEquals("hello", targetStore.readAll(ytPkg)["custom_str"])
+        assertEquals(setOf("a", "b"), targetStore.readAll(ytPkg)["custom_set"])
+        assertEquals(true, targetStore.readAll(ForkAlloyConfigBackup.MANAGER_PREFS_STORE)["disable_auto_check_update"])
+    }
+
+    @Test
+    fun `backup import rejects unsupported schema and catalogSort persists MostPatches`() {
+        val prefs = ForkAlloyUiPreferences().withCatalogSort(ForkAlloyCatalogSort.MostPatches)
+        assertEquals(ForkAlloyCatalogSort.MostPatches, prefs.effectiveCatalogSort())
+        assertFalse(prefs.installedFirst)
+
+        val fallbackPrefs = ForkAlloyUiPreferences().withInstalledFirst(false)
+        assertEquals(ForkAlloyCatalogSort.Alphabetical, fallbackPrefs.effectiveCatalogSort())
+
+        var threw = false
+        try {
+            ForkAlloyConfigBackup.importJson(
+                json = """{"schema":99}""",
+                store = FakePreferenceStore(),
+                baseUiPrefs = ForkAlloyUiPreferences(),
+            )
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw, "Backup schema != 1 must throw IllegalArgumentException")
     }
 
     private fun parseXmlStrings(file: File): Map<String, String> {
@@ -357,5 +465,16 @@ class UiNavigationAndCatalogTest {
                 put(name, el.textContent)
             }
         }
+    }
+}
+
+private class FakePreferenceStore(
+    private val stores: MutableMap<String, MutableMap<String, Any?>> = mutableMapOf(),
+) : PreferenceStoreAdapter {
+    override fun readAll(storeName: String): Map<String, Any?> =
+        stores[storeName]?.toMap() ?: emptyMap()
+
+    override fun replaceAll(storeName: String, values: Map<String, Any?>) {
+        stores[storeName] = values.toMutableMap()
     }
 }

@@ -1,6 +1,9 @@
+@file:OptIn(DexKitExperimentalApi::class)
+
 package io.github.nexalloy
 
 import android.content.SharedPreferences
+import de.robv.android.xposed.XC_MethodHook
 import io.github.nexalloy.morphe.CachingResourceFinder
 import io.github.nexalloy.morphe.google.discover.DiscoverAdFilter
 import io.github.nexalloy.morphe.twitter.ads.timelineEntryHook.TimelineEntryMatcher
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.luckypray.dexkit.annotations.DexKitExperimentalApi
 
 class PerformanceOptimizationTest {
 
@@ -269,6 +273,107 @@ class PerformanceOptimizationTest {
         assertEquals(0, first.size)
         assertTrue(first === second)
     }
+
+    @Test
+    fun `SharedPrefCache preserves untouched keys on incremental saveCache`() {
+        val prefs = InMemorySharedPreferences(mutableMapOf("keep" to "original", "drop" to "old"))
+        val cache = SharedPrefCache(prefs)
+        cache.putString("add", "new")
+        cache.remove("drop")
+        assertTrue(cache.saveCache())
+        assertEquals("original", prefs.getString("keep", null))
+        assertEquals("new", prefs.getString("add", null))
+        assertFalse(prefs.contains("drop"))
+    }
+
+    @Test
+    fun `AppPatchInfo allowsProcess restricts secondary processes unless opted in`() {
+        val mainOnly = AppPatchInfo("Demo", "com.example.demo", { emptyArray() })
+        assertTrue(mainOnly.allowsProcess("com.example.demo"))
+        assertTrue(mainOnly.allowsProcess(null))
+        assertFalse(mainOnly.allowsProcess("com.example.demo:push"))
+
+        val withPush = AppPatchInfo(
+            "Demo",
+            "com.example.demo",
+            { emptyArray() },
+            allowedProcesses = setOf("com.example.demo:browser"),
+        )
+        assertTrue(withPush.allowsProcess("com.example.demo:browser"))
+        assertFalse(withPush.allowsProcess("com.example.demo:push"))
+    }
+
+    @Test
+    fun `DelegatingDexKitCache swaps active caches safely across instances`() {
+        val p1 = InMemorySharedPreferences(mutableMapOf("k" to "v1"))
+        val p2 = InMemorySharedPreferences(mutableMapOf("k" to "v2"))
+        DelegatingDexKitCache.bind(SharedPrefCache(p1))
+        assertEquals("v1", DelegatingDexKitCache.getString("k", null))
+        DelegatingDexKitCache.bind(SharedPrefCache(p2))
+        assertEquals("v2", DelegatingDexKitCache.getString("k", null))
+    }
+
+    @Test
+    fun `KProperty0 cacheKey preserves owner package identity to avoid collisions`() {
+        val ref1 = CollisionFixtureA::sampleCollisionTarget
+        val ref2 = CollisionFixtureB::sampleCollisionTarget
+        assertTrue(ref1.cacheKey() != ref2.cacheKey())
+    }
+
+    @Test
+    fun `ScopedMemberDispatcher isolates errors per binding and runs after in reverse order`() {
+        var registrationCount = 0
+        val errors = mutableListOf<String>()
+        val dispatcher = ScopedMemberDispatcher(
+            registerWithXposed = { registrationCount++ },
+            onError = { errors.add(it.message ?: it.javaClass.simpleName) },
+        )
+        val log = mutableListOf<String>()
+        val tracker = ScopedScopeTracker()
+        tracker.registerInnerBinding(
+            dispatcher,
+            before = { _ -> log.add("before-1"); error("boom") },
+            after = { _ -> log.add("after-1") },
+        )
+        tracker.registerInnerBinding(
+            dispatcher,
+            before = { _ -> log.add("before-2") },
+            after = { _ -> log.add("after-2"); error("boom-after") },
+        )
+
+        val outerParam = XposedBridgeCompat.newDummyParam()
+        val innerParam = XposedBridgeCompat.newDummyParam()
+        tracker.enterOuter(outerParam)
+        assertEquals(1, dispatcher.activeScopes.get())
+        dispatcher.dispatchBefore(innerParam)
+        dispatcher.dispatchAfter(innerParam)
+        tracker.exitOuter()
+
+        assertEquals(1, registrationCount)
+        assertEquals(0, dispatcher.activeScopes.get())
+        assertEquals(listOf("before-1", "before-2", "after-2", "after-1"), log)
+        assertEquals(listOf("boom", "boom-after"), errors)
+    }
+}
+
+private object CollisionFixtureA {
+    val sampleCollisionTarget = "a"
+}
+
+private object CollisionFixtureB {
+    val sampleCollisionTarget = "b"
+}
+
+private object XposedBridgeCompat {
+    private val unsafe: sun.misc.Unsafe by lazy {
+        val field = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply {
+            isAccessible = true
+        }
+        field.get(null) as sun.misc.Unsafe
+    }
+
+    fun newDummyParam(): XC_MethodHook.MethodHookParam =
+        unsafe.allocateInstance(XC_MethodHook.MethodHookParam::class.java) as XC_MethodHook.MethodHookParam
 }
 
 private class InMemorySharedPreferences(

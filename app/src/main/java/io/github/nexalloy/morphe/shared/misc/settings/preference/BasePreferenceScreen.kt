@@ -54,15 +54,18 @@ abstract class BasePreferenceScreen(
      */
     protected fun rootScreen(
         key: String,
-        icon: String,
         group: Group,
+        icon: String? = null,
         titleKey: String = "${key}_title",
         sorting: Sorting = Sorting.BY_TITLE,
         appIcon: String? = null,
         appIconBold: String? = null,
     ): Screen {
-        val normalIcon = "@drawable/morphe_settings_screen_$icon"
-        val boldIcon = "@drawable/morphe_settings_screen_${icon}_bold"
+        require(icon != null || (appIcon != null && appIconBold != null)) {
+            "Screen $key has no icon"
+        }
+        val normalIcon = icon?.let { "@drawable/morphe_settings_screen_$it" } ?: appIcon!!
+        val boldIcon = icon?.let { "@drawable/morphe_settings_screen_${it}_bold" } ?: appIconBold!!
         return object : Screen(
             key = key,
             titleKey = titleKey,
@@ -75,7 +78,7 @@ abstract class BasePreferenceScreen(
                 get() = iconFromApp(appIcon, normalIcon)
 
             override val iconBold: String
-                get() = if (hasAppBoldIcons()) iconFromApp(appIconBold, boldIcon) else icon
+                get() = if (hasAppBoldIcons()) iconFromApp(appIconBold, boldIcon) else this.icon
         }
     }
 

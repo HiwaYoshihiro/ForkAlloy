@@ -107,6 +107,12 @@ internal fun <T> sortAndFilterCatalog(
     }
 }
 
+internal fun DexSource.displayLabelRes(): Int = when (this) {
+    DexSource.APK_PATH -> R.string.fa_dex_source_apk
+    DexSource.APK_WITH_SPLITS -> R.string.fa_dex_source_splits
+    DexSource.CLASS_LOADER -> R.string.fa_dex_source_classloader
+}
+
 internal fun DexSource.displayLabel(): String = when (this) {
     DexSource.APK_PATH -> "APK DexKit"
     DexSource.APK_WITH_SPLITS -> "Split APKs"
@@ -236,6 +242,13 @@ internal fun openAndroidAppInfo(context: Context, packageName: String) {
         )
     }
 }
+
+internal fun openLaunchableApp(context: Context, packageName: String): Boolean = runCatching {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
+    true
+}.getOrDefault(false)
 
 @Volatile
 private var cachedVibrator: Vibrator? = null

@@ -3,16 +3,20 @@ package io.github.nexalloy.morphe.youtube.layout.hide.shorts
 import io.github.nexalloy.RequireAppVersion
 import io.github.nexalloy.morphe.AccessFlags
 import io.github.nexalloy.morphe.Fingerprint
+import io.github.nexalloy.morphe.InstructionLocation.MatchAfterImmediately
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.ResourceType
+import io.github.nexalloy.morphe.StrictQuery
 import io.github.nexalloy.morphe.fieldAccess
 import io.github.nexalloy.morphe.findFieldDirect
+import io.github.nexalloy.morphe.findMethodListDirect
 import io.github.nexalloy.morphe.literal
 import io.github.nexalloy.morphe.methodCall
 import io.github.nexalloy.morphe.opcode
 import io.github.nexalloy.morphe.resourceLiteral
 import io.github.nexalloy.morphe.string
+import java.lang.reflect.Modifier
 
 /**
  * Sets up the Shorts player when its layout is created. The first parameter is the layout.
@@ -120,3 +124,94 @@ internal object ReelSequenceResponseLegacyFingerprint : Fingerprint(
         )
     )
 )
+
+internal const val REEL_RECYCLER_VIEW_CLASS =
+    "Lcom/google/android/libraries/youtube/reel/internal/pager/ReelRecyclerView;"
+
+private const val RECYCLER_VIEW_CLASS = "Landroid/support/v7/widget/RecyclerView;"
+
+private fun layoutManagerCanScrollFilters() = listOf(
+    methodCall(opcode = Opcode.INVOKE_VIRTUAL, returnType = "Z", parameters = listOf()),
+    opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately()),
+    fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this", location = MatchAfterWithin(5)),
+    methodCall(
+        opcode = Opcode.INVOKE_VIRTUAL,
+        returnType = "Z",
+        parameters = listOf(),
+        location = MatchAfterImmediately(),
+    ),
+    opcode(Opcode.MOVE_RESULT, location = MatchAfterImmediately()),
+    fieldAccess(
+        opcode = Opcode.IGET_OBJECT,
+        definingClass = "this",
+        type = "Landroid/view/VelocityTracker;",
+        location = MatchAfterWithin(5),
+    ),
+)
+
+@StrictQuery
+internal object RecyclerViewOnInterceptTouchEventFingerprint : Fingerprint(
+    definingClass = RECYCLER_VIEW_CLASS,
+    name = "onInterceptTouchEvent",
+    returnType = "Z",
+    parameters = listOf("Landroid/view/MotionEvent;"),
+    filters = layoutManagerCanScrollFilters(),
+)
+
+@StrictQuery
+internal object RecyclerViewOnTouchEventFingerprint : Fingerprint(
+    definingClass = RECYCLER_VIEW_CLASS,
+    name = "onTouchEvent",
+    returnType = "Z",
+    parameters = listOf("Landroid/view/MotionEvent;"),
+    filters = layoutManagerCanScrollFilters(),
+)
+
+internal val layoutManagerCanScrollVerticallyMethods = findMethodListDirect {
+    val base = RecyclerViewOnInterceptTouchEventFingerprint.instructionMatches[3].instruction.methodRef!!
+    val rootClass = base.declaredClass!!
+    val methodName = base.name
+    val collectedClasses = linkedMapOf(rootClass.name to rootClass)
+    val queue = ArrayDeque<String>().apply { add(rootClass.name) }
+    while (queue.isNotEmpty()) {
+        val current = queue.removeFirst()
+        findClass {
+            matcher { superClass(current) }
+        }.forEach { sub ->
+            if (collectedClasses.putIfAbsent(sub.name, sub) == null) {
+                queue.add(sub.name)
+            }
+        }
+    }
+    collectedClasses.values
+        .flatMap { it.methods }
+        .filter {
+            it.name == methodName &&
+                it.paramCount == 0 &&
+                it.returnType?.descriptor == "Z" &&
+                !Modifier.isAbstract(it.modifiers)
+        }
+        .distinctBy { it.descriptor }
+        .also { check(it.isNotEmpty()) }
+}
+
+@StrictQuery
+internal object SwipeRefreshLayoutCanChildScrollUpFingerprint : Fingerprint(
+    definingClass = "Landroidx/swiperefreshlayout/widget/SwipeRefreshLayout;",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "Z",
+    parameters = listOf(),
+    filters = listOf(
+        fieldAccess(
+            opcode = Opcode.IGET_OBJECT,
+            definingClass = "this",
+            type = "Landroid/view/View;",
+        ),
+        methodCall(smali = "Landroid/widget/ListView;->canScrollList(I)Z"),
+        methodCall(smali = "Landroid/view/View;->canScrollVertically(I)Z"),
+    ),
+)
+
+internal val swipeRefreshChildField = findFieldDirect {
+    SwipeRefreshLayoutCanChildScrollUpFingerprint.instructionMatches.first().instruction.fieldRef!!
+}

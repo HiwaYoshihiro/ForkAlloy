@@ -1,5 +1,6 @@
 package io.github.nexalloy.morphe.music.misc.playservice
 
+import io.github.nexalloy.morphe.compareAppVersions
 import io.github.nexalloy.patch
 import kotlin.properties.Delegates
 
@@ -28,9 +29,8 @@ val versionCheckPatch = patch {
     val versionName = appContext.packageManager
         .getPackageInfo(appContext.packageName, 0).versionName!!
 
-    fun isEqualsOrGreaterThan(version: String): Boolean {
-        return versionName >= version
-    }
+    fun isEqualsOrGreaterThan(version: String): Boolean =
+        compareAppVersions(versionName, version) >= 0
 
     is_9_19_or_greater = isEqualsOrGreaterThan("9.19.00")
     is_9_20_or_greater = isEqualsOrGreaterThan("9.20.00")
