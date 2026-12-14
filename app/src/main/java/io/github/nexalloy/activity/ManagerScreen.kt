@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -178,6 +179,9 @@ internal fun ManagerRoot(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val serviceApiVersion = remember(service) { runCatching { service?.apiVersion }.getOrNull() }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) { catalogSearchIndex.values.forEach { it.patches } }
+    }
     val totalPatches by produceState(initialValue = 0) {
         value = withContext(Dispatchers.Default) {
             appPatchConfigurations.sumOf { visiblePatches(it).size }
@@ -282,7 +286,6 @@ internal fun ManagerRoot(
     }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
-    val selectedTab = pagerState.currentPage
     var searchRequest by rememberSaveable { mutableIntStateOf(0) }
     val navigateToTab: (Int) -> Unit = { target ->
         subRoute = ManagerSubRoute.Main
@@ -301,7 +304,7 @@ internal fun ManagerRoot(
     BackHandler(enabled = true) {
         when {
             subRoute != ManagerSubRoute.Main -> subRoute = ManagerSubRoute.Main
-            selectedTab != 0 || pagerState.isScrollInProgress -> navigateToTab(0)
+            pagerState.currentPage != 0 || pagerState.isScrollInProgress -> navigateToTab(0)
             else -> onExitRoot()
         }
     }
@@ -437,7 +440,7 @@ internal fun ManagerRoot(
                         },
                         overlayContent = {
                             NavigationDock(
-                                selectedTab, navigateToTab,
+                                pagerState.currentPage, navigateToTab,
                                 search = {
                                     appsFilterIndex = 0
                                     searchRequest++
@@ -528,12 +531,6 @@ private fun ManagerAppsTab(
 
     val selectedFilter = ForkAlloyCatalogFilter.entries[filterIndex.coerceIn(0, ForkAlloyCatalogFilter.entries.lastIndex)]
     val index = catalogSearchIndex
-    LaunchedEffect(index) {
-        withContext(Dispatchers.Default) {
-            // Warm the lazy entries before the first search, off the UI thread.
-            index.values.forEach { it.patches }
-        }
-    }
     val catalog = remember(nonNullInstalled, sortMode, selectedFilter, index) {
         sortAndFilterApps(
             apps = appPatchConfigurations,
@@ -547,7 +544,7 @@ private fun ManagerAppsTab(
         catalog.mapNotNull { if (it.matches(terms)) it.app else null }
     }
     val patchMatches = remember(catalog, terms) { matchingPatches(catalog, terms) }
-    val gridRows = remember(displayedApps) { displayedApps.chunked(2) }
+    val gridRows = remember(displayedApps, gridLayout) { if (gridLayout) displayedApps.chunked(2) else emptyList() }
     val availCount = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
     val filterCounts = listOf(
         stringResource(R.string.fa_filter_all_count, appPatchConfigurations.size),
@@ -584,8 +581,7 @@ private fun ManagerAppsTab(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
-                .imePadding(),
+                .padding(top = innerPadding.calculateTopPadding()),
         ) {
             Column(
                 modifier = Modifier
@@ -601,6 +597,7 @@ private fun ManagerAppsTab(
 
             LazyColumn(
                 modifier = Modifier
+                    .graphicsLayer()
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
@@ -713,6 +710,11 @@ private fun ManagerAppsTab(
                             )
                         }
                     }
+                }
+                // Only the tail needs extra scroll range. Keep the viewport stable
+                // while the IME animates instead of measuring every visible row.
+                item(key = "apps-ime", contentType = "inset") {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime.exclude(WindowInsets.navigationBars)))
                 }
             }
         }
@@ -1923,8 +1925,7 @@ internal fun ManagerTagPill(text: String, color: Color, maxWidth: Dp = Dp.Unspec
     Box(
         modifier = Modifier
             .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.14f))
+            .background(color.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(

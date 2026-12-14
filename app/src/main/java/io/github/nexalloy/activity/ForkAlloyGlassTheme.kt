@@ -2,6 +2,7 @@ package io.github.nexalloy.activity
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
@@ -35,12 +36,14 @@ internal fun ManagerTheme(
     fontStyle: ForkAlloyFontStyle,
     content: @Composable () -> Unit,
 ) {
-    val scheme = if (customAccent == null) glasmioColorScheme(dark) else glasmioColorScheme(dark, customAccent)
+    val scheme = remember(dark, customAccent) {
+        if (customAccent == null) glasmioColorScheme(dark) else glasmioColorScheme(dark, customAccent)
+    }
     GlasmioTheme(
         isDark = dark,
         appearance = GlassAppearance(reduceTransparency = reduced, glassDiffusion = 0.32f),
         colorScheme = scheme,
-        typography = glasmioTypography(resolveForkAlloyFontFamily(fontStyle)),
+        typography = remember(fontStyle) { glasmioTypography(resolveForkAlloyFontFamily(fontStyle)) },
     ) {
         GlasmioBackdropHost(
             sampledColor = GlasmioTheme.colors.groupedBackground,

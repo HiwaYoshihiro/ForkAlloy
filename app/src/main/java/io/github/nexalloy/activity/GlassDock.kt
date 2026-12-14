@@ -35,7 +35,12 @@ internal fun NavigationDock(
         onSelected = { dispatchNavigation(it, select, search) },
         onExpand = {},
         compactProgress = remember { mutableFloatStateOf(0f) },
-        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+        // Keep the dock behind the keyboard. Following animated IME insets would
+        // resample the moving glass every frame and cover the search results.
+        modifier = modifier.windowInsetsPadding(
+            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+        )
             .widthIn(max = 500.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
