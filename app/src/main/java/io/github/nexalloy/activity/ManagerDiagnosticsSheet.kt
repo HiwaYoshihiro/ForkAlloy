@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,30 +37,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.core.*
+import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.ui.*
 import io.github.nexalloy.R
 import io.github.nexalloy.appPatchConfigurations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun MiuixDiagnosticsSheet(
+internal fun ManagerDiagnosticsSheet(
     show: Boolean,
     serviceInfo: ForkAlloyServiceInfo?,
     installedPackages: Set<String>,
@@ -91,7 +82,7 @@ internal fun MiuixDiagnosticsSheet(
         if (!show) "" else DiagnosticsHelper.formatDiagnosticsReport(serviceInfo, detailedVersions)
     }
 
-    OverlayBottomSheet(
+    ManagerSheet(
         show = show,
         title = stringResource(R.string.fa_diag_title),
         onDismissRequest = onDismissRequest,
@@ -105,27 +96,27 @@ internal fun MiuixDiagnosticsSheet(
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(Modifier.fillMaxWidth()) {
-                BasicComponent(
+            Panel(Modifier.fillMaxWidth()) {
+                ValueRow(
                     title = stringResource(R.string.fa_diag_framework),
                     summary = if (serviceInfo != null) {
                         "${serviceInfo.frameworkName} ${serviceInfo.frameworkVersion} · API v${serviceInfo.apiVersion}"
                     } else {
                         stringResource(R.string.fa_status_preview)
                     },
-                    startAction = { MiuixPrefIcon(if (serviceInfo != null) MiuixIcons.Ok else MiuixIcons.Lock) },
+                    startAction = { ManagerPrefIcon(if (serviceInfo != null) "checkmark" else "lock") },
                     endActions = {
-                        IconButton(onClick = onRefreshServiceInfo) {
-                            Icon(
-                                MiuixIcons.Refresh,
+                        GlasmioIconButton(onClick = onRefreshServiceInfo) {
+                            SfIcon(
+                                "arrow.clockwise",
                                 contentDescription = stringResource(R.string.fa_cd_refresh),
-                                tint = MiuixTheme.colorScheme.onSurface,
+                                tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     },
                 )
                 if (serviceInfo != null) {
-                    BasicComponent(
+                    ValueRow(
                         title = stringResource(R.string.fa_scope_title),
                         summary = "${serviceInfo.scope.size} / ${appPatchConfigurations.size}",
                     )
@@ -134,8 +125,8 @@ internal fun MiuixDiagnosticsSheet(
 
             if (serviceInfo != null) {
                 val running = serviceInfo.runningTargets
-                Card(Modifier.fillMaxWidth()) {
-                    BasicComponent(
+                Panel(Modifier.fillMaxWidth()) {
+                    ValueRow(
                         title = stringResource(R.string.fa_diag_running_targets, running.size),
                         summary = if (running.isEmpty()) stringResource(R.string.fa_diag_no_running) else null,
                     )
@@ -145,7 +136,7 @@ internal fun MiuixDiagnosticsSheet(
                             target.isStale ||
                                 (target.loadedVersionCode > 0L && target.loadedVersionCode != installed.versionCode)
                             )
-                        BasicComponent(
+                        ValueRow(
                             title = target.processName,
                             summary = if (mismatch) {
                                 stringResource(
@@ -158,9 +149,9 @@ internal fun MiuixDiagnosticsSheet(
                             },
                             endActions = {
                                 if (mismatch) {
-                                    MiuixTagPill("STALE", Color(0xFFD97706))
+                                    ManagerTagPill("STALE", Color(0xFFD97706))
                                 } else {
-                                    MiuixTagPill(target.stateName, MiuixTheme.colorScheme.primary)
+                                    ManagerTagPill(target.stateName, MaterialTheme.colorScheme.primary)
                                 }
                             },
                         )
@@ -175,14 +166,14 @@ internal fun MiuixDiagnosticsSheet(
                 }
             }
             if (inspectableApps.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth()) {
-                    BasicComponent(
+                Panel(Modifier.fillMaxWidth()) {
+                    ValueRow(
                         title = stringResource(R.string.fa_diag_root_report),
                         summary = loadingRootPkg?.let { stringResource(R.string.fa_diag_root_loading, it) }
                             ?: emptyRootPkg?.let { stringResource(R.string.fa_diag_root_empty, it) },
                     )
                     inspectableApps.take(8).forEach { app ->
-                        ArrowPreference(
+                        DisclosureRow(
                             title = app.appName,
                             summary = app.packageName,
                             onClick = {
@@ -206,7 +197,7 @@ internal fun MiuixDiagnosticsSheet(
 
             val rootReport = loadedRootReport
             if (rootReport != null) {
-                Card(Modifier.fillMaxWidth()) {
+                Panel(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -218,14 +209,14 @@ internal fun MiuixDiagnosticsSheet(
                         ) {
                             Text(
                                 text = rootReport.packageName,
-                                style = MiuixTheme.textStyles.headline1,
+                                style = GlasmioTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(
+                            ActionButton(
                                 text = stringResource(R.string.fa_action_copy),
                                 onClick = {
                                     copyToClipboard(
@@ -245,8 +236,8 @@ internal fun MiuixDiagnosticsSheet(
                                     rootReport.cacheHits + rootReport.cacheMisses,
                                     rootReport.hookMissCount,
                                 ),
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = if (rootReport.hookMissCount > 0) Color(0xFFD97706) else MiuixTheme.colorScheme.primary,
+                                style = GlasmioTheme.typography.bodySmall,
+                                color = if (rootReport.hookMissCount > 0) Color(0xFFD97706) else MaterialTheme.colorScheme.primary,
                             )
                         }
                         Text(
@@ -254,7 +245,7 @@ internal fun MiuixDiagnosticsSheet(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 220.dp)
@@ -268,14 +259,14 @@ internal fun MiuixDiagnosticsSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Button(
+                GlasmioButton(
                     onClick = { copyToClipboard(context, "ForkAlloy Diagnostics", fullTextReport) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    emphasis = GlassEmphasis.Prominent,
                 ) {
-                    Text(stringResource(R.string.fa_action_copy), color = MiuixTheme.colorScheme.onPrimary)
+                    Text(stringResource(R.string.fa_action_copy), color = MaterialTheme.colorScheme.onPrimary)
                 }
-                TextButton(
+                ActionButton(
                     text = stringResource(R.string.fa_action_share),
                     onClick = {
                         runCatching {
@@ -304,8 +295,8 @@ internal fun RootAppReportInlineCard(
     var report by remember(packageName) { mutableStateOf<AppDiagnosticFiles?>(null) }
     var checkedEmpty by remember(packageName) { mutableStateOf(false) }
 
-    Card(Modifier.fillMaxWidth()) {
-        ArrowPreference(
+    Panel(Modifier.fillMaxWidth()) {
+        DisclosureRow(
             title = stringResource(R.string.fa_diag_root_report),
             summary = when {
                 loading -> stringResource(R.string.fa_diag_root_loading, packageName)
@@ -319,9 +310,9 @@ internal fun RootAppReportInlineCard(
                 checkedEmpty -> stringResource(R.string.fa_diag_root_empty, packageName)
                 else -> "/data/user/0/$packageName/files/"
             },
-            startAction = { MiuixPrefIcon(MiuixIcons.Info) },
+            startAction = { ManagerPrefIcon("info.circle") },
             onClick = {
-                if (loading) return@ArrowPreference
+                if (loading) return@DisclosureRow
                 loading = true
                 checkedEmpty = false
                 scope.launch {
@@ -343,14 +334,14 @@ internal fun RootAppReportInlineCard(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 180.dp)
                         .verticalScroll(rememberScrollState()),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(
+                    ActionButton(
                         text = stringResource(R.string.fa_action_copy),
                         onClick = { copyToClipboard(context, "ForkAlloy Hook Report", body) },
                     )

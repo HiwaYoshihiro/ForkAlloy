@@ -1,7 +1,7 @@
 [versions]
 agp = "9.4.1"
 kotlinCompose = "2.4.21"
-miuix = "0.9.4"
+glasmio = "0.1.6"
 androidxCore = "1.18.0"
 composeActivity = "1.13.0"
 composeBom = "2026.09.00"
@@ -42,10 +42,9 @@ androidx-javascriptengine = { module = "androidx.javascriptengine:javascriptengi
 collections4 = { module = "org.apache.commons:commons-collections4", version.ref = "collections4" }
 hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 
-# Miuix (github.com/compose-miuix-ui/miuix) — HyperOS UI for Compose.
-miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
-miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
-miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
+glasmio-scaffold = { module = "io.github.neoruaa.glasmio:glasmio-scaffold", version.ref = "glasmio" }
+glasmio-preference = { module = "io.github.neoruaa.glasmio:glasmio-preference", version.ref = "glasmio" }
+glasmio-icons = { module = "io.github.neoruaa.glasmio:glasmio-icons", version.ref = "glasmio" }
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }

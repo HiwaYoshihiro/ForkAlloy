@@ -15,9 +15,11 @@ import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,19 +40,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import io.github.neoruaa.glasmio.core.*
+import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.ui.*
 import io.github.nexalloy.AppPatchInfo
 import io.github.nexalloy.DexSource
 import io.github.nexalloy.Patch
 import io.github.nexalloy.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal enum class ForkAlloyCatalogSort(val label: String, @StringRes val labelRes: Int) {
     InstalledFirst("Installed First", R.string.fa_sort_installed_first),
@@ -129,98 +132,77 @@ internal fun visiblePatches(info: AppPatchInfo): List<Patch> =
             .sortedBy { it.name.lowercase(Locale.ROOT) }
     }
 
-/** Cache loaded launcher icons (and missing-package misses) to avoid Binder IPC and bitmap uploads on scroll. */
-private object AppIconCache {
-    private val missing = Any()
-    private val cache = ConcurrentHashMap<String, Any>()
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+/** Only the winning lazy performs the Binder lookup. Null is a cached miss. */
+internal class PackageCache<T : Any> {
+    private val entries = ConcurrentHashMap<String, Lazy<T?>>()
 
-    fun getCached(pkg: String): ImageBitmap? = cache[pkg] as? ImageBitmap
+    fun peek(pkg: String): T? = entries[pkg]?.takeIf { it.isInitialized() }?.value
 
-    fun hasEntry(pkg: String): Boolean = cache.containsKey(pkg)
+    fun load(pkg: String, loader: () -> T?): T? =
+        entries.getOrPut(pkg) { lazy(loader) }.value
+}
 
-    fun get(context: Context, pkg: String): ImageBitmap? {
-        cache[pkg]?.let { cached -> return cached as? ImageBitmap }
-        val loaded = runCatching {
-            val targetSize = if (ForkAlloyDeviceTier.isLowEndDevice(context)) 96 else 128
-            val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
-            val bitmap = when (drawable) {
-                is BitmapDrawable -> {
-                    val src = drawable.bitmap
-                    if (src.width > targetSize || src.height > targetSize) {
-                        Bitmap.createScaledBitmap(src, targetSize, targetSize, true)
-                    } else {
-                        src
-                    }
-                }
-                else -> {
-                    Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
-                        drawable.setBounds(0, 0, targetSize, targetSize)
-                        drawable.draw(android.graphics.Canvas(bmp))
-                    }
+// Swap generations so work started before refresh cannot repopulate the new cache.
+private var icons by mutableStateOf(PackageCache<ImageBitmap>())
+@Volatile private var versions = PackageCache<String>()
+
+internal fun clearAppIconCache() { icons = PackageCache() }
+internal fun clearInstalledVersionCache() { versions = PackageCache() }
+
+private fun loadIcon(context: Context, pkg: String): ImageBitmap? =
+    runCatching {
+        val targetSize = if (ForkAlloyDeviceTier.isLowEndDevice(context)) 96 else 128
+        val drawable: Drawable = context.packageManager.getApplicationIcon(pkg)
+        val bitmap = when (drawable) {
+            is BitmapDrawable -> {
+                val src = drawable.bitmap
+                if (src.width > targetSize || src.height > targetSize) {
+                    Bitmap.createScaledBitmap(src, targetSize, targetSize, true)
+                } else {
+                    src
                 }
             }
-            bitmap.prepareToDraw()
-            bitmap.asImageBitmap()
-        }.getOrNull()
-        cache[pkg] = loaded ?: missing
-        return loaded
-    }
-
-    fun prefetchAsync(context: Context, packages: List<String>) {
-        val appContext = context.applicationContext ?: context
-        ioScope.launch {
-            packages.forEach { pkg ->
-                if (!cache.containsKey(pkg)) {
-                    get(appContext, pkg)
+            else -> {
+                Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
+                    drawable.setBounds(0, 0, targetSize, targetSize)
+                    drawable.draw(android.graphics.Canvas(bmp))
                 }
             }
         }
+        bitmap.prepareToDraw()
+        bitmap.asImageBitmap()
+    }.getOrNull()
+
+internal suspend fun prefetchAppIcons(context: Context, packages: List<String>) {
+    val generation = icons
+    withContext(Dispatchers.IO) {
+        for (pkg in packages) {
+            currentCoroutineContext().ensureActive()
+            if (generation !== icons) break
+            generation.load(pkg) { loadIcon(context, pkg) }
+        }
     }
-
-    fun clear() = cache.clear()
 }
-
-internal fun clearAppIconCache() = AppIconCache.clear()
-
-internal fun prefetchAppIcons(context: Context, packages: List<String>) =
-    AppIconCache.prefetchAsync(context, packages)
 
 @Composable
 internal fun rememberAppIcon(context: Context, pkg: String): ImageBitmap? {
-    val cached = remember(pkg) { AppIconCache.getCached(pkg) }
-    val loaded by produceState(initialValue = cached, pkg) {
-        if (!AppIconCache.hasEntry(pkg)) {
-            value = withContext(Dispatchers.IO) {
-                AppIconCache.get(context.applicationContext ?: context, pkg)
+    val generation = icons
+    val app = context.applicationContext ?: context
+    return androidx.compose.runtime.key(generation, pkg) {
+        val cached = generation.peek(pkg)
+        val loaded by produceState(initialValue = cached, app) {
+            if (cached == null) {
+                value = withContext(Dispatchers.IO) {
+                    generation.load(pkg) { loadIcon(app, pkg) }
+                }
             }
         }
+        loaded
     }
-    return loaded
 }
 
-private object InstalledVersionCache {
-    private val missing = Any()
-    private val cache = ConcurrentHashMap<String, Any>()
-
-    fun getCached(pkg: String): String? = cache[pkg] as? String
-
-    fun hasEntry(pkg: String): Boolean = cache.containsKey(pkg)
-
-    fun put(pkg: String, version: String?) {
-        cache[pkg] = version ?: missing
-    }
-
-    fun clear() = cache.clear()
-}
-
-internal fun clearInstalledVersionCache() = InstalledVersionCache.clear()
-
-internal fun installedVersionName(context: Context, packageName: String): String? {
-    if (InstalledVersionCache.hasEntry(packageName)) {
-        return InstalledVersionCache.getCached(packageName)
-    }
-    val resolved = runCatching {
+internal fun installedVersionName(context: Context, packageName: String): String? = versions.load(packageName) {
+    runCatching {
         val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
         } else {
@@ -229,8 +211,6 @@ internal fun installedVersionName(context: Context, packageName: String): String
         }
         info.versionName ?: info.longVersionCode.toString()
     }.getOrNull()
-    InstalledVersionCache.put(packageName, resolved)
-    return resolved
 }
 
 internal fun openAndroidAppInfo(context: Context, packageName: String) {

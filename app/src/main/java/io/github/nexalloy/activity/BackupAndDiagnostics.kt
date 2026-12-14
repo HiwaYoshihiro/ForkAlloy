@@ -46,15 +46,14 @@ internal class XposedPreferenceStoreAdapter(
     private val service: XposedService?,
 ) : PreferenceStoreAdapter {
     override fun readAll(storeName: String): Map<String, Any?> =
-        runCatching { service?.getRemotePreferences(storeName)?.all?.toMap() ?: emptyMap() }
-            .getOrDefault(emptyMap())
+        checkNotNull(service).getRemotePreferences(storeName).all.toMap()
 
     override fun replaceAll(storeName: String, values: Map<String, Any?>) {
-        val prefs = runCatching { service?.getRemotePreferences(storeName) }.getOrNull() ?: return
+        val prefs = checkNotNull(service).getRemotePreferences(storeName)
         val editor = prefs.edit()
         editor.clear()
         values.forEach { (key, value) -> putTypedPreference(editor, key, value) }
-        editor.commit()
+        check(editor.commit()) { "Failed to persist $storeName" }
     }
 
     private fun putTypedPreference(editor: SharedPreferences.Editor, key: String, value: Any?) {
@@ -155,13 +154,29 @@ internal object ForkAlloyConfigBackup {
         return BackupExportResult(json = prettyGson.toJson(root), appCount = appCount)
     }
 
+    // Bound input even for document providers that report no file length.
+    internal const val MAX_BACKUP_CHARS = 4 * 1024 * 1024
+
+    fun readBackup(reader: java.io.Reader): String = buildString {
+        val buffer = CharArray(8192)
+        while (true) {
+            val count = reader.read(buffer)
+            if (count < 0) break
+            require(length + count <= MAX_BACKUP_CHARS) { "Backup too large" }
+            append(buffer, 0, count)
+        }
+    }
+
     fun importJson(
         json: String,
         store: PreferenceStoreAdapter,
         knownPackages: Set<String> = appPatchConfigurations.map { it.packageName }.toSet(),
         baseUiPrefs: ForkAlloyUiPreferences,
     ): BackupRestoreResult {
+        require(json.length <= MAX_BACKUP_CHARS)
         val root = JsonParser.parseString(json).asJsonObject
+        val sections = listOf("managerPrefs", "appPatches", "uiPrefs")
+        require(sections.any(root::has) && sections.all { !root.has(it) || root.get(it).isJsonObject })
         val schema = root.get("schema")?.takeIf { it.isJsonPrimitive }?.asInt ?: -1
         require(schema == SCHEMA_VERSION) { "Unsupported backup schema: $schema" }
 
@@ -194,6 +209,8 @@ internal object ForkAlloyConfigBackup {
             )
         } else null
 
+        // Decode every known section before the first destructive replace.
+        val staged = linkedMapOf<String, Map<String, Any?>>()
         var restoredManagerKeys = 0
         val mgrObj = root.get("managerPrefs")?.takeIf { it.isJsonObject }?.asJsonObject
         if (mgrObj != null) {
@@ -201,13 +218,13 @@ internal object ForkAlloyConfigBackup {
             val merged = map.toMutableMap()
             nextUiPrefs?.let { merged["disable_auto_check_update"] = it.disableAutoCheckUpdate }
             if (merged.isNotEmpty()) {
-                store.replaceAll(MANAGER_PREFS_STORE, merged)
+                staged[MANAGER_PREFS_STORE] = merged
                 restoredManagerKeys = merged.size
             }
         } else if (nextUiPrefs != null) {
             val current = store.readAll(MANAGER_PREFS_STORE).toMutableMap()
             current["disable_auto_check_update"] = nextUiPrefs.disableAutoCheckUpdate
-            store.replaceAll(MANAGER_PREFS_STORE, current)
+            staged[MANAGER_PREFS_STORE] = current
             restoredManagerKeys = 1
         }
 
@@ -221,12 +238,33 @@ internal object ForkAlloyConfigBackup {
                     skippedPackages++
                     continue
                 }
-                val appObj = appsObj.get(pkg)?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val appObj = appsObj.get(pkg).asJsonObject
                 val map = decodePreferenceMap(appObj)
-                store.replaceAll(pkg, map)
+                staged[pkg] = map
                 restoredPackages.add(pkg)
                 restoredEntryCount += map.size
             }
+        }
+
+        val original = staged.keys.associateWith { store.readAll(it).toMap() }
+        val attempted = mutableListOf<String>()
+        try {
+            for ((name, values) in staged) {
+                if (values == original.getValue(name)) continue
+                attempted.add(name)
+                store.replaceAll(name, values)
+            }
+        } catch (failure: Exception) {
+            // Remote stores have no shared transaction. A failed commit may already
+            // have changed the in-memory map, so include that store in rollback.
+            for (name in attempted.asReversed()) {
+                try {
+                    store.replaceAll(name, original.getValue(name))
+                } catch (rollback: Exception) {
+                    if (rollback !== failure) failure.addSuppressed(rollback)
+                }
+            }
+            throw failure
         }
 
         return BackupRestoreResult(
@@ -266,7 +304,7 @@ internal object ForkAlloyConfigBackup {
     private fun decodePreferenceMap(obj: JsonObject): Map<String, Any?> {
         val out = linkedMapOf<String, Any?>()
         for (key in obj.keySet()) {
-            decodeTypedValue(obj.get(key))?.let { out[key] = it }
+            out[key] = requireNotNull(decodeTypedValue(obj.get(key))) { "Invalid preference: $key" }
         }
         return out
     }
@@ -278,19 +316,12 @@ internal object ForkAlloyConfigBackup {
             if (obj.has("t") && obj.has("v")) {
                 val valueEl = obj.get("v")
                 return when (obj.optString("t")) {
-                    "b" -> valueEl?.takeIf { it.isJsonPrimitive }?.asBoolean
-                    "i" -> valueEl?.takeIf { it.isJsonPrimitive }?.asInt
-                    "l" -> valueEl?.takeIf { it.isJsonPrimitive }?.asLong
-                    "f" -> valueEl?.takeIf { it.isJsonPrimitive }?.asFloat
-                    "s" -> valueEl?.takeIf { it.isJsonPrimitive }?.asString
-                    "ss" -> {
-                        val arr = valueEl?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptySet<String>()
-                        buildSet {
-                            arr.forEach { el ->
-                                if (el.isJsonPrimitive && el.asJsonPrimitive.isString) add(el.asString)
-                            }
-                        }
-                    }
+                    "b" -> valueEl.asJsonPrimitive.takeIf { it.isBoolean }?.asBoolean
+                    "i" -> valueEl.asJsonPrimitive.takeIf { it.isNumber }?.asString?.toIntOrNull()
+                    "l" -> valueEl.asJsonPrimitive.takeIf { it.isNumber }?.asString?.toLongOrNull()
+                    "f" -> valueEl.asJsonPrimitive.takeIf { it.isNumber }?.asFloat?.takeIf { it.isFinite() }
+                    "s" -> valueEl.asJsonPrimitive.takeIf { it.isString }?.asString
+                    "ss" -> decodeStrings(valueEl.asJsonArray)
                     else -> null
                 }
             }
@@ -313,14 +344,12 @@ internal object ForkAlloyConfigBackup {
                 else -> null
             }
         }
-        if (raw.isJsonArray) {
-            return buildSet {
-                raw.asJsonArray.forEach { el ->
-                    if (el.isJsonPrimitive && el.asJsonPrimitive.isString) add(el.asString)
-                }
-            }
-        }
-        return null
+        return if (raw.isJsonArray) decodeStrings(raw.asJsonArray) else null
+    }
+
+    private fun decodeStrings(array: JsonArray): Set<String> = array.mapTo(linkedSetOf()) {
+        require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
+        it.asString
     }
 }
 

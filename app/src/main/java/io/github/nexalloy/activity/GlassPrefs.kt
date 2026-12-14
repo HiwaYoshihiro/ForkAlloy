@@ -16,6 +16,13 @@ internal enum class ForkAlloyHomeLayout(
     @StringRes val labelRes: Int,
     @StringRes val summaryRes: Int,
 ) {
+    Glass(
+        "glass",
+        "Liquid Glass",
+        "Translucent dashboard and floating navigation",
+        R.string.fa_layout_glass_label,
+        R.string.fa_layout_glass_summary,
+    ),
     Panorama(
         "panorama",
         "Aster Panorama",
@@ -33,7 +40,7 @@ internal enum class ForkAlloyHomeLayout(
 
     companion object {
         fun fromKey(key: String?): ForkAlloyHomeLayout =
-            entries.firstOrNull { it.key == key } ?: Panorama
+            entries.firstOrNull { it.key == key } ?: Glass
     }
 }
 
@@ -74,7 +81,7 @@ internal enum class ForkAlloyPerformanceMode(
 ) {
     Auto("auto", "Auto", "Uses Lite rendering on low-end hardware or Battery Saver", R.string.fa_perf_auto),
     Lite("lite", "Lite", "Disables live blur & wallpaper for smooth 60fps on any device", R.string.fa_perf_lite),
-    Quality("quality", "Full Quality", "Always renders wallpaper & blur effects regardless of hardware tier", R.string.fa_perf_quality);
+    Quality("quality", "Full Quality", "Full effects with static glass on low-end devices", R.string.fa_perf_quality);
 
     companion object {
         fun fromKey(key: String?): ForkAlloyPerformanceMode =
@@ -92,14 +99,20 @@ internal data class ForkAlloyWallpaperCrop(
     val zoom: Float = 1f,
     val biasX: Float = 0f,
     val biasY: Float = 0f,
+    val blurDp: Float = 0f,
+    val dim: Float = 0f,
 ) {
     fun normalized(): ForkAlloyWallpaperCrop = ForkAlloyWallpaperCrop(
         zoom = zoom.takeIf { it.isFinite() }?.coerceIn(MIN_ZOOM, MAX_ZOOM) ?: MIN_ZOOM,
         biasX = biasX.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
+        blurDp = blurDp.takeIf { it.isFinite() }?.coerceIn(0f, MAX_BLUR) ?: 0f,
+        dim = dim.takeIf { it.isFinite() }?.coerceIn(0f, MAX_DIM) ?: 0f,
         biasY = biasY.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
     )
 
     companion object {
+        const val MAX_BLUR = 24f
+        const val MAX_DIM = 0.8f
         const val MIN_ZOOM = 1f
         const val MAX_ZOOM = 2.5f
         val Default = ForkAlloyWallpaperCrop()
@@ -159,7 +172,7 @@ internal object ForkAlloyDeviceTier {
 
 @Immutable
 internal data class ForkAlloyUiPreferences(
-    val homeLayout: ForkAlloyHomeLayout = ForkAlloyHomeLayout.Panorama,
+    val homeLayout: ForkAlloyHomeLayout = ForkAlloyHomeLayout.Glass,
     val fontStyle: ForkAlloyFontStyle = ForkAlloyFontStyle.HarmonyOs,
     val themeMode: ForkAlloyThemeMode = ForkAlloyThemeMode.System,
     val performanceMode: ForkAlloyPerformanceMode = ForkAlloyPerformanceMode.Auto,
@@ -247,6 +260,12 @@ internal data class ForkAlloyUiPreferences(
     fun activeWallpaperCrop(isDark: Boolean): ForkAlloyWallpaperCrop =
         activeCustomSlot(isDark)?.let(::cropFor) ?: ForkAlloyWallpaperCrop.Default
 
+    // Live glass captures an entire pager layer. Keep the static material on
+    // low-end hardware even when other effects have been forced on.
+    fun canUseLiveGlass(deviceLowEnd: Boolean, powerSaveMode: Boolean, sdk: Int): Boolean =
+        homeLayout == ForkAlloyHomeLayout.Glass && sdk >= 33 && !deviceLowEnd &&
+            !isLiteActive(deviceLowEnd, powerSaveMode)
+
     fun isLiteActive(deviceLowEnd: Boolean, powerSaveMode: Boolean = false): Boolean = when (performanceMode) {
         ForkAlloyPerformanceMode.Lite -> true
         ForkAlloyPerformanceMode.Quality -> false
@@ -283,9 +302,13 @@ internal object GlassPrefs {
     private const val KEY_WALLPAPER_LIGHT_ZOOM = "wallpaper_light_zoom"
     private const val KEY_WALLPAPER_LIGHT_BIAS_X = "wallpaper_light_bias_x"
     private const val KEY_WALLPAPER_LIGHT_BIAS_Y = "wallpaper_light_bias_y"
+    private const val KEY_WALLPAPER_LIGHT_DIM = "wallpaper_light_dim"
+    private const val KEY_WALLPAPER_LIGHT_BLUR = "wallpaper_light_blur"
     private const val KEY_WALLPAPER_DARK_ZOOM = "wallpaper_dark_zoom"
     private const val KEY_WALLPAPER_DARK_BIAS_X = "wallpaper_dark_bias_x"
     private const val KEY_WALLPAPER_DARK_BIAS_Y = "wallpaper_dark_bias_y"
+    private const val KEY_WALLPAPER_DARK_DIM = "wallpaper_dark_dim"
+    private const val KEY_WALLPAPER_DARK_BLUR = "wallpaper_dark_blur"
 
     fun load(context: Context): ForkAlloyUiPreferences {
         val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
@@ -315,11 +338,15 @@ internal object GlassPrefs {
                 zoom = prefs.getFloat(KEY_WALLPAPER_LIGHT_ZOOM, ForkAlloyWallpaperCrop.MIN_ZOOM),
                 biasX = prefs.getFloat(KEY_WALLPAPER_LIGHT_BIAS_X, 0f),
                 biasY = prefs.getFloat(KEY_WALLPAPER_LIGHT_BIAS_Y, 0f),
+                dim = prefs.getFloat(KEY_WALLPAPER_LIGHT_DIM, 0f),
+                blurDp = prefs.getFloat(KEY_WALLPAPER_LIGHT_BLUR, 0f),
             ).normalized(),
             darkWallpaperCrop = ForkAlloyWallpaperCrop(
                 zoom = prefs.getFloat(KEY_WALLPAPER_DARK_ZOOM, ForkAlloyWallpaperCrop.MIN_ZOOM),
                 biasX = prefs.getFloat(KEY_WALLPAPER_DARK_BIAS_X, 0f),
                 biasY = prefs.getFloat(KEY_WALLPAPER_DARK_BIAS_Y, 0f),
+                dim = prefs.getFloat(KEY_WALLPAPER_DARK_DIM, 0f),
+                blurDp = prefs.getFloat(KEY_WALLPAPER_DARK_BLUR, 0f),
             ).normalized(),
         )
     }
@@ -344,9 +371,13 @@ internal object GlassPrefs {
             .putFloat(KEY_WALLPAPER_LIGHT_ZOOM, lightCrop.zoom)
             .putFloat(KEY_WALLPAPER_LIGHT_BIAS_X, lightCrop.biasX)
             .putFloat(KEY_WALLPAPER_LIGHT_BIAS_Y, lightCrop.biasY)
+            .putFloat(KEY_WALLPAPER_LIGHT_DIM, lightCrop.dim)
+            .putFloat(KEY_WALLPAPER_LIGHT_BLUR, lightCrop.blurDp)
             .putFloat(KEY_WALLPAPER_DARK_ZOOM, darkCrop.zoom)
             .putFloat(KEY_WALLPAPER_DARK_BIAS_X, darkCrop.biasX)
             .putFloat(KEY_WALLPAPER_DARK_BIAS_Y, darkCrop.biasY)
+            .putFloat(KEY_WALLPAPER_DARK_DIM, darkCrop.dim)
+            .putFloat(KEY_WALLPAPER_DARK_BLUR, darkCrop.blurDp)
             .apply()
     }
 }

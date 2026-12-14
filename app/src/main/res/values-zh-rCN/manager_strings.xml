@@ -88,7 +88,7 @@
     <string name="fa_filter_installed_count">已安装 (%1$d)</string>
     <string name="fa_filter_available_count">未安装 (%1$d)</string>
     <string name="fa_empty_no_apps_title">没有匹配的应用</string>
-    <string name="fa_empty_no_apps_query">请尝试其他关键词或清除搜索。</string>
+    <string name="fa_empty_no_apps_query">试试“Spotify ads”，或点按此处清除搜索并重置筛选条件。</string>
     <string name="fa_empty_no_apps_filter">切换上方筛选条件以查看全部 %1$d 个应用。</string>
     <string name="fa_matching_patches_header">匹配的补丁 (%1$d)</string>
     <string name="fa_sort_apps_title">排序方式</string>
@@ -173,9 +173,9 @@
     <string name="fa_perf_summary_auto_lowend">自动 · 轻量模式已生效（低配设备）</string>
     <string name="fa_perf_summary_auto_std">自动 · 标准画质已生效</string>
     <string name="fa_perf_summary_lite">轻量 · 禁用模糊与壁纸以获得最高流畅度</string>
-    <string name="fa_perf_summary_quality">完整画质 · 始终启用壁纸与视觉效果</string>
+    <string name="fa_perf_summary_quality">液态玻璃效果和自定义壁纸</string>
     <string name="fa_settings_catalog_layout">应用列表布局</string>
-    <string name="fa_settings_catalog_layout_summary">以 KernelSU 卡片或紧凑双列网格展示应用</string>
+    <string name="fa_settings_catalog_layout_summary">使用列表或紧凑的双列网格</string>
     <string name="fa_catalog_list">列表</string>
     <string name="fa_catalog_grid">双列网格</string>
     <string name="fa_settings_installed_first">已安装应用置顶</string>
@@ -190,13 +190,13 @@
     <string name="fa_about_morphe_summary">上游补丁集与扩展代码</string>
     <string name="fa_about_licenses_title">开源许可协议</string>
     <string name="fa_about_licenses_summary">GPL-3.0 与第三方声明</string>
-    <string name="fa_about_miuix_summary">compose-miuix-ui — Compose 澎湃 UI 组件库</string>
+    <string name="fa_about_glasmio_summary">Glasmio · Compose 液态玻璃界面</string>
     <string name="fa_about_aster_summary">全景主页与管理器交互灵感来源</string>
     <string name="fa_about_nexalloy_summary">原始 Xposed 模块与 Zalo 补丁</string>
     <string name="fa_about_lsposed_summary">现代 Android Xposed Hook 框架</string>
 
-    <!-- Aster Panorama Local Wallpaper -->
-    <string name="fa_wallpaper_title">全景壁纸</string>
+    <!-- Local wallpaper -->
+    <string name="fa_wallpaper_title">壁纸</string>
     <string name="fa_wallpaper_summary_default">锻造钛丝绸（内置）</string>
     <string name="fa_wallpaper_summary_custom">自定义本地图片</string>
     <string name="fa_wallpaper_summary_custom_dual">自定义本地图片（浅色与深色）</string>
@@ -204,11 +204,14 @@
     <string name="fa_wallpaper_separate_dark_summary">在深色主题下使用另一张本地图片</string>
     <string name="fa_wallpaper_slot_light">浅色</string>
     <string name="fa_wallpaper_slot_dark">深色</string>
-    <string name="fa_wallpaper_using_default">当前使用内置锻造钛丝绸壁纸，可选择本地图片自定义 Aster 全景背景。</string>
+    <string name="fa_wallpaper_using_default">从设备选择照片以自定义背景。</string>
     <string name="fa_wallpaper_dark_empty">尚未设置深色专属图片，当前沿用浅色图片。</string>
     <string name="fa_wallpaper_choose">选择本地图片</string>
     <string name="fa_wallpaper_change">更换图片</string>
     <string name="fa_wallpaper_reset">恢复默认</string>
+    <string name="fa_wallpaper_blur">模糊</string>
+    <string name="fa_wallpaper_dim">调暗</string>
+    <string name="fa_wallpaper_default_background">默认背景</string>
     <string name="fa_wallpaper_zoom">缩放</string>
     <string name="fa_wallpaper_horizontal">水平位置</string>
     <string name="fa_wallpaper_vertical">垂直位置</string>
@@ -268,4 +271,8 @@
     <string name="faq_title">常见问题</string>
     <string name="disable_auto_check_update_title">禁用自动检查更新</string>
     <string name="slogan_summary">ForkAlloy — 基于 Morphe、ReVanced 与 NexAlloy 构建的 LSPosed 模块。\n\n本模块非 Morphe 或 ReVanced 官方项目，请勿向原作者寻求支持。</string>
+    <string name="fa_save_failed">无法保存更改。请检查 LSPosed 连接。</string>
+    <string name="fa_layout_glass_label">Liquid Glass</string>
+    <string name="fa_layout_glass_summary">半透明面板与悬浮导航栏</string>
+    <string name="fa_glass_system">系统</string>
 </resources>

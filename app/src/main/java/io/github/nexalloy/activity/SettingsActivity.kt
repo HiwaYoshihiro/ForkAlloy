@@ -35,7 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * ForkAlloy Settings — built with HyperOS Miuix (Aster Panorama & KernelSU Classic layouts)
+ * ForkAlloy Settings — built with Glasmio
  * and bundled Huawei HarmonyOS Sans typography.
  */
 class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
@@ -79,7 +79,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
         val initialDark = initialPrefs.resolveDark(systemDarkInitial)
         appDarkAppearance = initialDark
 
-        if (!initialLite && initialPrefs.homeLayout == ForkAlloyHomeLayout.Panorama) {
+        if (!initialLite && initialPrefs.hasCustomWallpaper) {
             val dm = resources.displayMetrics
             ForkAlloyWallpaperCache.warmUpAsync(
                 applicationContext,
@@ -87,7 +87,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 dm.widthPixels,
                 dm.heightPixels,
                 lowMemory = deviceLowEnd,
-                includeBlurred = true,
+                includeBlurred = false,
                 customSlot = initialPrefs.activeCustomSlot(initialDark),
                 customRevision = initialPrefs.activeWallpaperRevision(initialDark),
             )
@@ -148,7 +148,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 }
                 if (nextLite) {
                     ForkAlloyWallpaperCache.clear()
-                } else if (next.homeLayout == ForkAlloyHomeLayout.Panorama) {
+                } else if (next.hasCustomWallpaper) {
                     val dm = resources.displayMetrics
                     val nextDark = next.resolveDark(systemDark)
                     ForkAlloyWallpaperCache.warmUpAsync(
@@ -157,7 +157,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                         dm.widthPixels,
                         dm.heightPixels,
                         lowMemory = deviceLowEnd,
-                        includeBlurred = true,
+                        includeBlurred = false,
                         customSlot = next.activeCustomSlot(nextDark),
                         customRevision = next.activeWallpaperRevision(nextDark),
                     )
@@ -203,12 +203,13 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 }
             }
 
-            ForkAlloyMiuixTheme(
-                themeMode = uiPrefs.themeMode,
+            ManagerTheme(
+                reduced = liteActive,
+                dark = isDark,
                 customAccent = uiPrefs.resolveAccent(),
                 fontStyle = uiPrefs.fontStyle,
             ) {
-                ForkAlloyMiuixRoot(
+                ManagerRoot(
                     service = service,
                     serviceInfo = serviceInfo,
                     uiPrefs = uiPrefs,

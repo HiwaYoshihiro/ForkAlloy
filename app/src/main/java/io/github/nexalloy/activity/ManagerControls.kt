@@ -1,0 +1,143 @@
+package io.github.nexalloy.activity
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.preference.*
+import io.github.neoruaa.glasmio.ui.*
+import io.github.nexalloy.R
+
+@Composable
+internal fun Panel(
+    modifier: Modifier = Modifier,
+    colors: Color = Color.Transparent,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GlasmioCard(modifier, onClick = onClick) {
+        Column(Modifier.background(colors), content = content)
+    }
+}
+
+@Composable
+internal fun ValueRow(
+    title: String,
+    summary: String? = null,
+    startAction: (@Composable () -> Unit)? = null,
+    endActions: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    GlasmioPreferenceEntry(
+        title = { Text(title) }, description = summary, icon = startAction,
+        trailingContent = endActions, onClick = onClick, isEnabled = enabled,
+    )
+}
+
+@Composable
+internal fun DisclosureRow(
+    title: String,
+    summary: String? = null,
+    startAction: (@Composable () -> Unit)? = null,
+    endActions: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    ValueRow(title, summary, startAction, {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            endActions?.invoke()
+            SfIcon("chevron.right", null, tint = GlasmioTheme.colors.tertiaryContent, size = 14.dp, mirrored = true)
+        }
+    }, enabled, onClick)
+}
+
+@Composable
+internal fun ToggleRow(
+    title: String,
+    summary: String? = null,
+    checked: Boolean,
+    startAction: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    GlasmioSwitchPreference(
+        title = { Text(title) }, description = summary, icon = startAction,
+        checked = checked, onCheckedChange = onCheckedChange, isEnabled = enabled,
+    )
+}
+
+@Composable
+internal fun ChoiceRow(
+    title: String,
+    summary: String?,
+    items: List<String>,
+    selectedIndex: Int,
+    startAction: @Composable () -> Unit,
+    onSelectedIndexChange: (Int) -> Unit,
+) {
+    GlasmioListPreference(
+        title = { Text(title) }, description = summary, icon = startAction,
+        values = items.indices.toList(), valueText = { items[it] },
+        selectedValue = selectedIndex.coerceIn(items.indices), onValueSelected = onSelectedIndexChange,
+    )
+}
+
+@Composable
+internal fun ManagerSheet(
+    show: Boolean,
+    title: String,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (show) GlasmioBottomSheet(
+        onDismissRequest = onDismissRequest, title = title, fitContent = true,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
+    }
+}
+
+@Composable
+internal fun ManagerAlert(
+    show: Boolean, title: String, summary: String, onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (show) GlasmioAlertDialog(onDismissRequest, title, summary, content = content)
+}
+
+@Composable
+internal fun ActionButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    emphasis: GlassEmphasis = GlassEmphasis.Regular,
+) {
+    GlasmioButton(onClick, modifier, enabled = enabled, emphasis = emphasis) { Text(text) }
+}
+
+@Composable
+internal fun CatalogSearch(
+    value: TextFieldValue, update: (TextFieldValue) -> Unit, hint: String, request: Int = 0,
+) {
+    var active by rememberSaveable { mutableStateOf(false) }
+    var handled by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(request) {
+        if (request > handled) {
+            active = true
+            handled = request
+        }
+    }
+    GlasmioSearchBar(
+        query = value, onQueryChange = update, active = active, onActiveChange = { active = it },
+        onClose = { active = false; update(TextFieldValue()) },
+        placeholder = hint, closeContentDescription = stringResource(R.string.fa_cd_clear),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

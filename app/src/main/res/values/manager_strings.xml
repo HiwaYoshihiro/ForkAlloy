@@ -82,7 +82,7 @@
     <string name="fa_filter_installed_count">Installed (%1$d)</string>
     <string name="fa_filter_available_count">Not installed (%1$d)</string>
     <string name="fa_empty_no_apps_title">No matching apps</string>
-    <string name="fa_empty_no_apps_query">Try another keyword or clear search.</string>
+    <string name="fa_empty_no_apps_query">Try “Spotify ads” or tap here to clear the search and reset the filter.</string>
     <string name="fa_empty_no_apps_filter">Switch filter above to view all %1$d apps.</string>
     <string name="fa_matching_patches_header">Matching Patches (%1$d)</string>
     <string name="fa_sort_apps_title">Sort Apps</string>
@@ -167,9 +167,9 @@
     <string name="fa_perf_summary_auto_lowend">Auto · Lite active (low-end device)</string>
     <string name="fa_perf_summary_auto_std">Auto · Standard quality active</string>
     <string name="fa_perf_summary_lite">Lite · Disables blur &amp; wallpaper for max speed</string>
-    <string name="fa_perf_summary_quality">Full Quality · Always enables visual effects</string>
+    <string name="fa_perf_summary_quality">Liquid Glass and custom wallpaper</string>
     <string name="fa_settings_catalog_layout">Catalog Layout</string>
-    <string name="fa_settings_catalog_layout_summary">Display apps as KernelSU-style cards or compact 2-column grid</string>
+    <string name="fa_settings_catalog_layout_summary">Use a list or a compact two-column grid</string>
     <string name="fa_catalog_list">List</string>
     <string name="fa_catalog_grid">Grid</string>
     <string name="fa_settings_installed_first">Installed Apps First</string>
@@ -184,13 +184,13 @@
     <string name="fa_about_morphe_summary">Upstream patch suite &amp; extension code</string>
     <string name="fa_about_licenses_title">Open Source Licenses</string>
     <string name="fa_about_licenses_summary">GPL-3.0 and third-party notices</string>
-    <string name="fa_about_miuix_summary">compose-miuix-ui — HyperOS UI toolkit for Compose</string>
+    <string name="fa_about_glasmio_summary">Glasmio · Liquid Glass for Compose</string>
     <string name="fa_about_aster_summary">Panorama Home &amp; manager UX inspiration</string>
     <string name="fa_about_nexalloy_summary">Original Xposed module &amp; Zalo patches</string>
     <string name="fa_about_lsposed_summary">Modern Android Xposed hooking framework</string>
 
-    <!-- Aster Panorama Local Wallpaper -->
-    <string name="fa_wallpaper_title">Panorama Wallpaper</string>
+    <!-- Local wallpaper -->
+    <string name="fa_wallpaper_title">Wallpaper</string>
     <string name="fa_wallpaper_summary_default">Forged Titanium Silk (built-in)</string>
     <string name="fa_wallpaper_summary_custom">Custom local image</string>
     <string name="fa_wallpaper_summary_custom_dual">Custom local images (Light &amp; Dark)</string>
@@ -198,11 +198,14 @@
     <string name="fa_wallpaper_separate_dark_summary">Use a different local image in Dark theme</string>
     <string name="fa_wallpaper_slot_light">Light</string>
     <string name="fa_wallpaper_slot_dark">Dark</string>
-    <string name="fa_wallpaper_using_default">Using built-in Forged Titanium Silk wallpaper. Pick a local photo to customize Aster Panorama.</string>
+    <string name="fa_wallpaper_using_default">Choose a photo from your device to customize the background.</string>
     <string name="fa_wallpaper_dark_empty">No separate Dark image yet — currently reusing your Light image.</string>
     <string name="fa_wallpaper_choose">Choose Local Image</string>
     <string name="fa_wallpaper_change">Change Image</string>
     <string name="fa_wallpaper_reset">Use Default</string>
+    <string name="fa_wallpaper_blur">Blur</string>
+    <string name="fa_wallpaper_dim">Dim</string>
+    <string name="fa_wallpaper_default_background">Default background</string>
     <string name="fa_wallpaper_zoom">Zoom</string>
     <string name="fa_wallpaper_horizontal">Horizontal Position</string>
     <string name="fa_wallpaper_vertical">Vertical Position</string>
@@ -253,4 +256,8 @@
     <string name="fa_update_check_failed">Could not check for updates.</string>
     <string name="fa_update_up_to_date">ForkAlloy is up to date.</string>
     <string name="fa_update_found_title">Found new version of ForkAlloy %1$s</string>
+    <string name="fa_save_failed">Could not save changes. Check the LSPosed connection.</string>
+    <string name="fa_layout_glass_label">Liquid Glass</string>
+    <string name="fa_layout_glass_summary">Translucent dashboard and floating navigation</string>
+    <string name="fa_glass_system">System</string>
 </resources>

@@ -18,9 +18,9 @@
         <item name="android:listDivider">@null</item>
     </style>
 
-    <!-- Compose/Miuix settings surface: opaque canvas prevents flashing during
+    <!-- Compose/Glasmio settings surface: opaque canvas prevents flashing during
          IME resize/window transitions, while edge-to-edge draws behind transparent system bars. -->
-    <style name="MiuixSettingsTheme" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="ManagerSettingsTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:colorAccent">#0088FF</item>

@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -62,7 +63,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:showForAllUsers="true"
-            android:theme="@style/MiuixSettingsTheme">
+            android:theme="@style/ManagerSettingsTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
@@ -73,6 +74,6 @@
             android:name=".activity.AppPatchSettingsActivity"
             android:exported="false"
             android:parentActivityName=".activity.SettingsActivity"
-            android:theme="@style/MiuixSettingsTheme" />
+            android:theme="@style/ManagerSettingsTheme" />
     </application>
 </manifest>

@@ -99,9 +99,9 @@ class UiNavigationAndCatalogTest {
     }
 
     @Test
-    fun `ForkAlloyUiPreferences defaults to Panorama HarmonyOS Sans and preserves copy semantics`() {
+    fun `ForkAlloyUiPreferences defaults to Glass HarmonyOS Sans and preserves copy semantics`() {
         val defaults = ForkAlloyUiPreferences()
-        assertEquals(ForkAlloyHomeLayout.Panorama, defaults.homeLayout)
+        assertEquals(ForkAlloyHomeLayout.Glass, defaults.homeLayout)
         assertEquals(ForkAlloyFontStyle.HarmonyOs, defaults.fontStyle)
         assertEquals(ForkAlloyThemeMode.System, defaults.themeMode)
         assertEquals(ForkAlloyPerformanceMode.Auto, defaults.performanceMode)
@@ -115,7 +115,8 @@ class UiNavigationAndCatalogTest {
         assertFalse(defaults.copy(themeMode = ForkAlloyThemeMode.Light).resolveDark(systemDark = true))
         assertTrue(defaults.copy(themeMode = ForkAlloyThemeMode.Dark).resolveDark(systemDark = false))
 
-        assertEquals(ForkAlloyHomeLayout.Panorama, ForkAlloyHomeLayout.fromKey("unknown"))
+        assertEquals(ForkAlloyHomeLayout.Glass, ForkAlloyHomeLayout.fromKey("unknown"))
+        assertEquals(ForkAlloyHomeLayout.Panorama, ForkAlloyHomeLayout.fromKey("panorama"))
         assertEquals(ForkAlloyHomeLayout.Classic, ForkAlloyHomeLayout.fromKey("classic"))
         assertEquals(ForkAlloyFontStyle.HarmonyOs, ForkAlloyFontStyle.fromKey("unknown"))
         assertEquals(ForkAlloyFontStyle.System, ForkAlloyFontStyle.fromKey("system"))
@@ -156,6 +157,16 @@ class UiNavigationAndCatalogTest {
 
         val forcedLitePrefs = autoPrefs.copy(performanceMode = ForkAlloyPerformanceMode.Lite)
         assertTrue(forcedLitePrefs.isLiteActive(deviceLowEnd = false, powerSaveMode = false))
+    }
+
+    @Test
+    fun `live glass requires compatible hardware even when quality is forced`() {
+        val quality = ForkAlloyUiPreferences(performanceMode = ForkAlloyPerformanceMode.Quality)
+        assertFalse(quality.canUseLiveGlass(true, false, 35))
+        assertFalse(quality.canUseLiveGlass(false, false, 32))
+        assertTrue(quality.canUseLiveGlass(false, false, 33))
+        assertFalse(quality.copy(homeLayout = ForkAlloyHomeLayout.Classic).canUseLiveGlass(false, false, 35))
+        assertFalse(ForkAlloyUiPreferences().canUseLiveGlass(false, true, 35))
     }
 
     @Test
@@ -270,6 +281,16 @@ class UiNavigationAndCatalogTest {
         assertEquals(ForkAlloyWallpaperSlot.Light, darkDisabled.activeCustomSlot(isDark = true))
 
         // Crop normalization guards out-of-range and non-finite inputs.
+        val effects = ForkAlloyWallpaperCrop(blurDp = 99f, dim = 2f).normalized()
+        assertEquals(24f, effects.blurDp)
+        assertEquals(0.8f, effects.dim)
+        assertEquals(ForkAlloyWallpaperCrop.Default, ForkAlloyWallpaperCrop(blurDp = Float.NaN, dim = -1f).normalized())
+        val photos = ForkAlloyUiPreferences()
+            .withSlotRevision(ForkAlloyWallpaperSlot.Light, 1L)
+            .withSlotRevision(ForkAlloyWallpaperSlot.Dark, 2L)
+            .withSlotCrop(ForkAlloyWallpaperSlot.Dark, effects)
+        assertEquals(effects, photos.activeWallpaperCrop(isDark = true))
+        assertEquals(ForkAlloyWallpaperCrop.Default, photos.activeWallpaperCrop(isDark = false))
         val normalized = ForkAlloyWallpaperCrop(zoom = Float.NaN, biasX = 4f, biasY = -9f).normalized()
         assertEquals(ForkAlloyWallpaperCrop.MIN_ZOOM, normalized.zoom)
         assertEquals(1f, normalized.biasX)

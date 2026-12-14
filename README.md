@@ -9,9 +9,9 @@ keeps its own signature.
 
 - **Package** `io.github.hiwayoshihiro.forkalloy`
 - **Min Android** 12 (API 31) — the settings app needs it
-- **Target / compile** API 37
+- **Target / compile** API 37 / 37.2
 - **Framework** LSPosed / libxposed, module API 102
-- **Build** JDK 21, Android SDK Platform 37
+- **Build** JDK 21, Android SDK Platform 37.2
 - **License** GPL-3.0
 
 ## What it does
@@ -46,31 +46,36 @@ disable the old one first, then re-select your patches; toggles do not carry acr
 
 ## The settings app
 
-ForkAlloy ships a HyperOS-style settings manager built on
-[Miuix](https://github.com/compose-miuix-ui/miuix) and bundled with HarmonyOS Sans, with two
-home layouts switchable at runtime in **Settings → Home Layout**:
+ForkAlloy uses [Glasmio](https://github.com/NEORUAA/Glasmio) for its Compose interface.
+Home, Apps and Settings share one floating navigation bar. Tap the separate search button
+to find an app or patch. Previous layout preferences no longer select a different interface.
 
-- **Aster Panorama** (default) — left vertical clock, battery and dock rail alongside a full-bleed
-  hero card with parallax wallpaper (supporting custom local gallery images) and smooth bottom dissolve.
-- **KernelSU Classic** — clean status dashboard card with device info and bottom navigation bar.
+Open **Settings → Wallpaper** to select a local image. Light and dark images save their
+zoom, position, blur and dimming separately. Lite mode hides the wallpaper without deleting it.
 
 What it includes:
 
 - **Apps** — All / Installed / Available filters, list or 2-column grid, real launcher icons,
-  installed version, patch count per app, persisted sort mode, direct app launch, and inline search
-  matching app names, package names, patch names and descriptions.
-- **App page** — collapsing header, progress summary card, All / On / Off patch filter, inline
+  installed version, patch count per app, persisted sort mode, direct app launch, and inline search.
+  Combine app or package names with patch keywords in any order, e.g. `spotify playlist ads`.
+  Results follow the selected app filter and sort order. Search also recognizes Vietnamese
+  keywords with or without accents, including `quảng cáo`, `tải xuống`, `theo dõi`, `hình ảnh`,
+  `thông báo`, `phụ đề` and `liên kết`.
+- **App page** — title bar, patch counts, All / On / Off patch filter, inline
   patch search, bulk actions (Enable All / Disable All / Restore Defaults) with confirmation
   dialogs, App Details sheet, Preview Mode for uninstalled targets, inline root hook reports,
   and direct link to system App Info. Also reachable as a standalone activity for deep links.
-- **Settings** — Home Layout, local hero image picker, Typography (HarmonyOS Sans or System), Theme,
+- **Settings** — local wallpaper picker, Typography (HarmonyOS Sans or System), Theme,
   Accent Color, Rendering Mode (Auto / Lite / Full Quality), catalog layout, Installed First toggle,
   hide launcher icon, localized update checker (with toggle), and **Backup & Diagnostics** (lossless
   JSON config backup/restore, live `libxposed` scope & running target inspection, and root log viewer).
+  Connect to LSPosed before exporting or importing preferences. The importer accepts up to
+  4,194,304 characters and validates known preference entries before writing. If a write fails,
+  it attempts to restore earlier values. A disconnected service can prevent rollback.
 - **Localizations** — full manager parity for English, Vietnamese (`vi`), and Simplified Chinese (`zh-rCN`).
 
 `Auto` picks Lite mode automatically on low-RAM devices and under Battery Saver, disabling the
-hero wallpaper and blur for minimal memory use and smooth 60–120 Hz scrolling. UI preferences live
+wallpaper and reducing transparency to limit GPU work. UI preferences live
 in the `forkalloy-ui` shared preferences file and never touch the module's remote patch store.
 
 ## Build
@@ -215,16 +220,20 @@ app/src/main/java/io/github/nexalloy/
 ├── hoodles/morphe/          # AllTrails, Proton VPN
 ├── mrxsin/                  # Gmail
 ├── v4n1x/                   # SoundCloud
-└── activity/                # Miuix settings manager & libxposed service tools
+└── activity/                # Glasmio settings manager & libxposed service tools
     ├── SettingApplication.kt        # libxposed service listener, scope & API 102 target snapshot
-    ├── SettingsActivity.kt          # main activity hosting Miuix theme & lifecycle
-    ├── MiuixUiScreen.kt             # Miuix shell: Aster Panorama, KernelSU Classic, Apps, Patch Detail & Settings
+    ├── SettingsActivity.kt          # main activity hosting Glasmio theme & lifecycle
+    ├── ManagerScreen.kt             # Navigation, Apps, Patch Detail and Settings
+    ├── Dashboard.kt                 # Glasmio home tiles and status
+    ├── ManagerControls.kt           # Glasmio rows, sheets, alerts and search
+    ├── GlassDock.kt                 # Glasmio navigation and search
+    ├── CatalogSearch.kt             # normalized app and patch index, Vietnamese keywords
     ├── BackupAndDiagnostics.kt      # lossless JSON config backup/restore & root report collector
-    ├── MiuixDiagnosticsSheet.kt     # Diagnostics sheet UI & inline root hook report card
+    ├── ManagerDiagnosticsSheet.kt     # Diagnostics sheet UI & inline root hook report card
     ├── ForkAlloyUiComponents.kt     # shared catalog sorting, icon/version caches & badges
     ├── AppPatchSettingsActivity.kt  # single-app entry for deep links
-    ├── ForkAlloyGlassTheme.kt       # Miuix Monet theme & HarmonyOS Sans typography
-    ├── GlassBackdrop.kt             # Aster Panorama silk & local image wallpaper cache
+    ├── ForkAlloyGlassTheme.kt       # Glasmio theme & HarmonyOS Sans typography
+    ├── GlassBackdrop.kt             # Local image wallpaper cache
     └── GlassPrefs.kt                # UI preferences, kept apart from patch toggles
 
 app/src/test/java/io/github/nexalloy/
@@ -265,10 +274,10 @@ that this project is built on.
   consumed here as submodules.
 
 **Settings UI**
-- **[Miuix](https://github.com/compose-miuix-ui/miuix)** — the HyperOS / Miuix component set the
-  settings manager is built on (Apache-2.0).
+- **[Glasmio](https://github.com/NEORUAA/Glasmio)** — navigation, Liquid Glass, controls,
+  preferences and symbols (Apache-2.0).
 - **[Aster](https://github.com/LyraVoid/Aster)** & **[KernelSU](https://github.com/tiann/KernelSU)** —
-  Panorama Home and classic dashboard UX inspiration.
+  inspiration for earlier versions of the manager.
 - **HarmonyOS Sans** — the bundled UI font. Huawei retains copyright; it is redistributed under the
   terms the HarmonyOS Sans release carries, not under this project's GPL.
 - **AndroidX / Google** — Compose, lifecycle and activity.
@@ -279,7 +288,7 @@ that this project is built on.
 
 **Fork maintenance**
 - **HiwaYoshihiro** — the fork itself: new module identity, CI, the Miuix settings rebuild
-  (Aster Panorama & KernelSU Classic layouts, HarmonyOS Sans, patch editor), and the fingerprint
+  (Liquid Glass, Aster Panorama & KernelSU Classic layouts, HarmonyOS Sans, patch editor), and the fingerprint
   work for Instagram, Threads, Facebook, TikTok and X.
 
 ### A note on attribution

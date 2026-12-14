@@ -20,6 +20,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -726,7 +729,7 @@ internal fun ForkAlloyWallpaper(
     val currentBitmap = bitmap
     val normalizedCrop = crop.normalized()
     if (currentBitmap != null) {
-        val needsTransform = normalizedCrop != ForkAlloyWallpaperCrop.Default
+        val needsTransform = normalizedCrop.zoom != 1f || normalizedCrop.biasX != 0f || normalizedCrop.biasY != 0f
         Image(
             bitmap = currentBitmap,
             contentDescription = null,
@@ -734,6 +737,11 @@ internal fun ForkAlloyWallpaper(
                 .fillMaxSize()
                 .clipToBounds()
                 .then(modifier)
+                .then(if (normalizedCrop.dim == 0f) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    drawRect(Color.Black, alpha = normalizedCrop.dim)
+                })
+                .then(if (normalizedCrop.blurDp == 0f) Modifier else Modifier.blur(normalizedCrop.blurDp.dp))
                 .then(
                     if (needsTransform) {
                         Modifier.graphicsLayer {

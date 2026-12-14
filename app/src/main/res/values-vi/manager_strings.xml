@@ -88,7 +88,7 @@
     <string name="fa_filter_installed_count">Đã cài (%1$d)</string>
     <string name="fa_filter_available_count">Chưa cài (%1$d)</string>
     <string name="fa_empty_no_apps_title">Không tìm thấy ứng dụng</string>
-    <string name="fa_empty_no_apps_query">Thử từ khóa khác hoặc xóa ô tìm kiếm.</string>
+    <string name="fa_empty_no_apps_query">Thử “Spotify quảng cáo” hoặc chạm vào đây để xóa từ khóa và đặt lại bộ lọc.</string>
     <string name="fa_empty_no_apps_filter">Đổi bộ lọc bên trên để xem đủ %1$d ứng dụng.</string>
     <string name="fa_matching_patches_header">Patch trùng khớp (%1$d)</string>
     <string name="fa_sort_apps_title">Sắp xếp ứng dụng</string>
@@ -173,9 +173,9 @@
     <string name="fa_perf_summary_auto_lowend">Tự động · Đang bật Nhẹ (máy cấu hình thấp)</string>
     <string name="fa_perf_summary_auto_std">Tự động · Đang dùng chất lượng tiêu chuẩn</string>
     <string name="fa_perf_summary_lite">Nhẹ · Tắt mờ nền &amp; ảnh nền để mượt tối đa</string>
-    <string name="fa_perf_summary_quality">Chất lượng cao · Luôn bật ảnh nền &amp; hiệu ứng</string>
+    <string name="fa_perf_summary_quality">Hiệu ứng Liquid Glass và hình nền tùy chỉnh</string>
     <string name="fa_settings_catalog_layout">Hiển thị danh sách app</string>
-    <string name="fa_settings_catalog_layout_summary">Hiển thị dạng thẻ KernelSU hoặc lưới 2 cột gọn</string>
+    <string name="fa_settings_catalog_layout_summary">Hiển thị danh sách hoặc lưới hai cột</string>
     <string name="fa_catalog_list">Danh sách</string>
     <string name="fa_catalog_grid">Lưới 2 cột</string>
     <string name="fa_settings_installed_first">Đưa app đã cài lên đầu</string>
@@ -190,13 +190,13 @@
     <string name="fa_about_morphe_summary">Bộ patch gốc &amp; mã mở rộng từ Morphe</string>
     <string name="fa_about_licenses_title">Giấy phép mã nguồn mở</string>
     <string name="fa_about_licenses_summary">GPL-3.0 và thông báo thư viện bên thứ ba</string>
-    <string name="fa_about_miuix_summary">compose-miuix-ui — Bộ giao diện HyperOS cho Compose</string>
+    <string name="fa_about_glasmio_summary">Glasmio · Giao diện Liquid Glass cho Compose</string>
     <string name="fa_about_aster_summary">Cảm hứng bố cục Panorama Home &amp; trình quản lý</string>
     <string name="fa_about_nexalloy_summary">Mô-đun Xposed gốc &amp; bộ patch Zalo</string>
     <string name="fa_about_lsposed_summary">Framework Xposed hiện đại cho Android</string>
 
-    <!-- Aster Panorama Local Wallpaper -->
-    <string name="fa_wallpaper_title">Hình nền Panorama</string>
+    <!-- Local wallpaper -->
+    <string name="fa_wallpaper_title">Hình nền</string>
     <string name="fa_wallpaper_summary_default">Forged Titanium Silk (mặc định)</string>
     <string name="fa_wallpaper_summary_custom">Ảnh cục bộ tùy chỉnh</string>
     <string name="fa_wallpaper_summary_custom_dual">Ảnh cục bộ tùy chỉnh (Sáng &amp; Tối)</string>
@@ -204,11 +204,14 @@
     <string name="fa_wallpaper_separate_dark_summary">Dùng ảnh cục bộ khác khi bật giao diện tối</string>
     <string name="fa_wallpaper_slot_light">Nền sáng</string>
     <string name="fa_wallpaper_slot_dark">Nền tối</string>
-    <string name="fa_wallpaper_using_default">Đang dùng hình nền mặc định Forged Titanium Silk. Chọn ảnh từ máy để cá nhân hóa Aster Panorama.</string>
+    <string name="fa_wallpaper_using_default">Chọn ảnh trên máy để tùy chỉnh hình nền.</string>
     <string name="fa_wallpaper_dark_empty">Chưa có ảnh nền tối riêng — đang dùng chung ảnh nền sáng.</string>
     <string name="fa_wallpaper_choose">Chọn ảnh từ máy</string>
     <string name="fa_wallpaper_change">Đổi ảnh khác</string>
     <string name="fa_wallpaper_reset">Về mặc định</string>
+    <string name="fa_wallpaper_blur">Độ mờ</string>
+    <string name="fa_wallpaper_dim">Độ tối</string>
+    <string name="fa_wallpaper_default_background">Nền mặc định</string>
     <string name="fa_wallpaper_zoom">Thu phóng</string>
     <string name="fa_wallpaper_horizontal">Vị trí ngang</string>
     <string name="fa_wallpaper_vertical">Vị trí dọc</string>
@@ -268,4 +271,8 @@
     <string name="faq_title">Câu hỏi thường gặp</string>
     <string name="disable_auto_check_update_title">Tắt tự động kiểm tra cập nhật</string>
     <string name="slogan_summary">ForkAlloy — mô-đun LSPosed xây dựng trên nền Morphe, ReVanced và NexAlloy.\n\nĐây không phải dự án chính thức của Morphe hay ReVanced, vui lòng không hỏi nhà phát triển gốc.</string>
+    <string name="fa_save_failed">Không thể lưu thay đổi. Hãy kiểm tra kết nối LSPosed.</string>
+    <string name="fa_layout_glass_label">Liquid Glass</string>
+    <string name="fa_layout_glass_summary">Bảng điều khiển trong mờ và thanh điều hướng nổi</string>
+    <string name="fa_glass_system">Hệ thống</string>
 </resources>

@@ -17,7 +17,7 @@ import io.github.nexalloy.appPatchConfigurations
 
 /**
  * Standalone entry point for per-app patch settings (kept for deep links & intent compatibility).
- * Hosts [MiuixPatchDetailScreen] with HyperOS Miuix theme and HarmonyOS Sans typography.
+ * Hosts [ManagerPatchDetailScreen] with Glasmio and HarmonyOS Sans typography.
  */
 class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.ServiceStateListener {
 
@@ -80,12 +80,13 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                 }
             }
 
-            ForkAlloyMiuixTheme(
-                themeMode = uiPrefs.themeMode,
+            ManagerTheme(
+                reduced = initialLite,
+                dark = isDark,
                 customAccent = uiPrefs.resolveAccent(),
                 fontStyle = uiPrefs.fontStyle,
             ) {
-                MiuixPatchDetailScreen(
+                ManagerPatchDetailScreen(
                     info = info,
                     highlightPatch = null,
                     service = service,

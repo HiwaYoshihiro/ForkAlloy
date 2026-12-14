@@ -238,14 +238,14 @@ dependencies {
     implementation(libs.fastfilter)
     implementation(libs.hiddenapibypass)
 
-    // Settings UI (HyperOS Miuix + Jetpack Compose).
+    // Settings UI (Glasmio + Jetpack Compose).
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.activity)
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.icons)
-    implementation(libs.miuix.preference)
+    implementation(libs.glasmio.scaffold)
+    implementation(libs.glasmio.preference)
+    implementation(libs.glasmio.icons)
 }
 
 @CacheableTask
