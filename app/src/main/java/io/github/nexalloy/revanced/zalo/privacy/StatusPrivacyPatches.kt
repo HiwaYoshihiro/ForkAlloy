@@ -48,14 +48,9 @@ val BlockSeenStatus = patch(
 val BlockTypingStatus = patch(
     name = "Block typing status",
     description = "Stops sending the \"Đang nhập\" (typing) indicator in individual and " +
-        "group chats. Blocks the typing packet at the socket transport, with the " +
-        "message repository wrapper as a fallback.",
+        "group chats.",
 ) {
-    installChokepoints(
-        "Block typing status",
-        listOf(
-            Chokepoint("socket", ::typingSocketFingerprint, blockAlways),
-            Chokepoint("repository", ::typingRepositoryFingerprint, blockAlways),
-        ),
-    )
+    val senders = ::typingSendersFingerprint.dexMethodList
+    check(senders.isNotEmpty()) { "No typing sender found" }
+    senders.forEach { it.hookMethod { before(blockAlways) } }
 }

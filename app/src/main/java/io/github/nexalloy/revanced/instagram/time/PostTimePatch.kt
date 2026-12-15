@@ -28,8 +28,7 @@ val ShowPostTime = patch(
     // Comment timestamps go through Compose in newer builds or the legacy XML view holder in
     // older builds. Keep both inside best-effort layers so losing one never breaks feed times.
     layer("time:comment-header") {
-        val method = ::commentHeaderFingerprint.methodOrNull ?: ::commentComposeHeaderFingerprint.method
-        scope(method)
+        scope(::commentHeaderFingerprint.method)
     }
     layer("time:comment-row-xml") {
         val rowTime = ::commentRowTimeFieldFingerprint.fieldOrNull ?: return@layer

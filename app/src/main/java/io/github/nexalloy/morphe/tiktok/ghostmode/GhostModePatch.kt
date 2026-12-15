@@ -32,7 +32,14 @@ val GhostMode = patch(
         names.mapNotNull { name ->
             val declared = apiClass?.declaredMethods?.firstOrNull { it.name == name }
             val path = declared?.let(::retrofitPath) ?: KNOWN_REPORT_PATHS[name] ?: return@mapNotNull null
-            val suspend = declared?.let { it.returnType == Any::class.java } ?: (name == "reportStoryReveal")
+            // Some builds dropped reportStoryReveal entirely. Keep its path in the
+            // network fallback unless a coroutine reporter actually exists.
+            val suspend = declared?.returnType == Any::class.java ||
+                (declared == null && name == "reportStoryReveal" && REPORTER_WRAPPERS.any { owner ->
+                    owner.findClassOrNull(classLoader)?.declaredMethods?.any {
+                        it.name == name && it.returnType == Any::class.java
+                    } == true
+                })
             Reporter(name, ReportRequestBlocker.normalize(path), suspend)
         }
     }
@@ -48,9 +55,8 @@ val GhostMode = patch(
             ReportRequestBlocker.install(classLoader, paths)
         }) installed += "watch reports"
 
-    if (layer("tiktok-ghost:suspend-reporters") {
+    if (reporters.any { it.suspend } && layer("tiktok-ghost:suspend-reporters") {
             val names = reporters.filter { it.suspend }.map { it.name }.toSet()
-            check(names.isNotEmpty()) { "no suspend reporter on this build" }
             val methods = REPORTER_WRAPPERS.mapNotNull { it.findClassOrNull(classLoader) }
                 .flatMap { wrapper -> wrapper.declaredMethods.filter { it.name in names && it.returnType == Any::class.java } }
             check(methods.isNotEmpty()) { "no wrapper declares ${names.joinToString()}" }

@@ -1,6 +1,7 @@
 package io.github.nexalloy.revanced.instagram.profile
 
 import app.morphe.extension.shared.Logger
+import io.github.nexalloy.FingerprintNotApplicableException
 import io.github.nexalloy.PatchExecutor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -28,6 +29,7 @@ internal class ScreenAnswer private constructor(
     fun flag(status: Any, key: Int): Boolean? = runCatching { flag.invoke(status, key) as? Boolean }.getOrNull()
 
     companion object {
+        private const val BOUND_USER = "bound_user"
         private val FRIENDSHIP_STATUS = "friendship_status".hashCode()
         val FOLLOWED_BY = "followed_by".hashCode()
         val FOLLOWING = "following".hashCode()
@@ -42,13 +44,20 @@ internal class ScreenAnswer private constructor(
             executor.loadAsyncDexValue(
                 key = "screen_answer",
                 parse = { raw ->
+                    if (raw == BOUND_USER) return@loadAsyncDexValue true
                     val parsed = parse(raw, cl)
                     if (parsed != null) {
                         loaded = parsed
                         true
                     } else false
                 },
-                query = { it.screenAnswerValue() },
+                query = {
+                    try {
+                        it.screenAnswerValue()
+                    } catch (_: FingerprintNotApplicableException) {
+                        BOUND_USER
+                    }
+                },
             )
         }
 

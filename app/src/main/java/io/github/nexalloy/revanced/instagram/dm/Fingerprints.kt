@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.instagram.dm
 
+import io.github.nexalloy.AllowAbstract
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.PatchExecutor
 import io.github.nexalloy.morphe.Opcode
@@ -12,6 +13,7 @@ import io.github.nexalloy.revanced.shared.metaMediaClass
 import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
 import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.query.matchers.MethodMatcher
@@ -236,9 +238,13 @@ internal val voiceAudioInfoMethod = findMethodDirect {
                 paramCount = 0
                 returnType = AUDIO_INFO
             }
-        }.single { !it.isStaticMethod() }
+        }.filterNot { it.isStaticMethod() }.let { methods ->
+            if (methods.isEmpty()) usesSerializedField(voiceAudioInfoField())
+            methods.single()
+        }
 }
 
+@get:AllowAbstract
 internal val voiceAudioSrcMethod = findMethodDirect {
     // The JSON key is written by whichever method serialises the audio info, and several build
     // files mention "audio_src". The real getter is the one whose value is stored under it, so

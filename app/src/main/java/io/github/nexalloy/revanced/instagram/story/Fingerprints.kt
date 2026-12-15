@@ -10,6 +10,7 @@ import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.metaSerializerFieldOrNull
 import io.github.nexalloy.revanced.shared.metaUserClass
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.FieldUsingType
 import org.luckypray.dexkit.result.MethodData
@@ -56,18 +57,15 @@ val userProfilePicFieldFingerprint = findFieldDirect {
 }
 
 val mediaReelMentionsGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "reel_mentions", "java.util.List")
-        ?: error("reel_mentions Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "reel_mentions", "java.util.List") ?: usesSerializedField(mediaReelMentionsFieldFingerprint())
 }
 
 val userFullNameGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaUserClass().name, "full_name", "java.lang.String")
-        ?: error("full_name Pando getter not found")
+    pandoGetterOrNull(metaUserClass().name, "full_name", "java.lang.String") ?: usesSerializedField(userFullNameFieldFingerprint())
 }
 
 val userProfilePicGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaUserClass().name, "profile_pic_url", null)
-        ?: error("profile_pic_url Pando getter not found")
+    pandoGetterOrNull(metaUserClass().name, "profile_pic_url", null) ?: usesSerializedField(userProfilePicFieldFingerprint())
 }
 
 private fun DexKitBridge.highQualityPrefReaders(): List<MethodData> {

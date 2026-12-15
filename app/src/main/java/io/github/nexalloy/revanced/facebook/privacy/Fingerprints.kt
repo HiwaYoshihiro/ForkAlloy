@@ -32,8 +32,12 @@ val storySeenHelperFlushFingerprint = findMethodListDirect {
     findMethod {
         matcher { usingEqStrings("on_detach", "top_connections_pog", "TOP_OF_FEED_TRAY") }
     }.filter { m ->
-        m.isHookable() && !Modifier.isStatic(m.modifiers) &&
-            m.returnTypeName == "void" && m.paramTypeNames == listOf("java.lang.String")
+        // New builds lift the receiver into the first argument of a static helper.
+        m.isHookable() && m.returnTypeName == "void" && if (Modifier.isStatic(m.modifiers)) {
+            m.paramTypeNames == listOf(m.declaredClassName, "java.lang.String", "kotlin.jvm.functions.Function0")
+        } else {
+            m.paramTypeNames == listOf("java.lang.String")
+        }
     }.distinctBy { it.descriptor }
         .let { if (it.size == 1) it else emptyList() }
 }

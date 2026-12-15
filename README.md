@@ -5,7 +5,7 @@ privacy-hostile behaviour. Nothing is re-signed or repackaged: the module attach
 app's process and rewrites behaviour in memory, so the host app keeps working, keeps updating and
 keeps its own signature.
 
-246 registered patch entries across 27 app families (28 target packages; TikTok and TikTok Asia share 28 patches). The deepest sets are Instagram (42), YouTube (35), Zalo (29), TikTok (28), Facebook (24), Messenger (14), YT Music (9), Twitter/X (9), Spotify (9) and Gmail (7) — including features rarely shipped together in a single runtime module: Zalo call recording, bubble chat and ghost mode, Instagram ghost mode, download buttons supporting DASH, JXL and carousels, and unified `FLAG_SECURE` / URL-sanitizer hooks.
+245 registered patch entries across 27 app families (28 target packages; TikTok and TikTok Asia share 27 patches). The deepest sets are Instagram (42), YouTube (35), Zalo (29), TikTok (27), Facebook (24), Messenger (14), YT Music (9), Twitter/X (9), Spotify (9) and Gmail (7) — including features rarely shipped together in a single runtime module: Zalo call recording, bubble chat and ghost mode, Instagram ghost mode, download buttons supporting DASH, JXL and carousels, and unified `FLAG_SECURE` / URL-sanitizer hooks.
 
 - **Package** `io.github.hiwayoshihiro.forkalloy`
 - **Min Android** 12 (API 31) — the settings app needs it

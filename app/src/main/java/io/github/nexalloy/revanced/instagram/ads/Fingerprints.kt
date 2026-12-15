@@ -8,6 +8,7 @@ import io.github.nexalloy.revanced.shared.metaMediaClass
 import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
 import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.reflect.Modifier
 
@@ -69,11 +70,9 @@ val mediaBoostedStatusFieldFingerprint = findFieldDirect {
 }
 
 val mediaPaidPartnershipGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "is_paid_partnership", "java.lang.Boolean")
-        ?: error("paid partnership Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "is_paid_partnership", "java.lang.Boolean") ?: usesSerializedField(mediaPaidPartnershipFieldFingerprint())
 }
 
 val mediaBoostedStatusGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "boosted_status", "java.lang.String")
-        ?: error("boosted status Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "boosted_status", "java.lang.String") ?: usesSerializedField(mediaBoostedStatusFieldFingerprint())
 }

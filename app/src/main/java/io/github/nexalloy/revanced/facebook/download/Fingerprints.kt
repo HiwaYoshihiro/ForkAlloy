@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.facebook.download
 
+import io.github.nexalloy.AllowAbstract
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
@@ -153,6 +154,7 @@ private fun DexKitBridge.cdnResize(): CdnResize = CdnResizeCache.get(this) {
 }
 
 val cdnModifierFieldFingerprint = findFieldDirect { cdnResize().modifier }
+@get:AllowAbstract
 val cdnResizeMethodFingerprint = findMethodDirect { cdnResize().resize }
 val cdnOptionsConstructorFingerprint = findMethodDirect { cdnResize().options }
 val cdnScaleFieldFingerprint = findFieldDirect { cdnResize().scale }

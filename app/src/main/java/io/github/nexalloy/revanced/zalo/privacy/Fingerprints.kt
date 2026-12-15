@@ -29,23 +29,30 @@ val seenAckRepositoryFingerprint = findMethodDirect {
     )()
 }
 
-val typingSocketFingerprint = findMethodDirect {
-    val ackSender = seenAckSocketFingerprint()
-    findMethod {
+val typingSendersFingerprint = findMethodListDirect {
+    // Newer builds schedule the socket send inside a coroutine in SendTypingUseCase.
+    val useCases = findMethod {
         matcher {
-            declaredClass(ackSender.className)
-            paramTypes("java.lang.String", "int", "boolean", "boolean")
+            usingStrings("SendTypingUseCase", "MessageRepository")
+            paramCount = 2
             returnType = "void"
         }
-    }.single()
-}
-
-val typingRepositoryFingerprint = findMethodDirect {
-    Fingerprint(
-        returnType = "V",
-        parameters = listOf("Ljava/lang/String;", "I", "Z", "Z"),
-        custom = { declaredClass { usingStrings("ACK receive msg | ") } },
-    )()
+    }.filter { it.paramTypeNames.last() == "boolean" && it.isMethod }
+    if (useCases.isNotEmpty()) {
+        listOf(useCases.single())
+    } else {
+        val socket = seenAckSocketFingerprint().className
+        val repository = seenAckRepositoryFingerprint().className
+        listOf(socket, repository).distinct().map { owner ->
+            findMethod {
+                matcher {
+                    declaredClass(owner)
+                    paramTypes("java.lang.String", "int", "boolean", "boolean")
+                    returnType = "void"
+                }
+            }.single()
+        }
+    }
 }
 
 val showOnlineSettingFingerprint = findMethodDirect {

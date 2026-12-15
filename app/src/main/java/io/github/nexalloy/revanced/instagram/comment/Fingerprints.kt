@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.instagram.comment
 
+import io.github.nexalloy.AllowAbstract
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.revanced.shared.metaMediaClass
 import org.luckypray.dexkit.DexKitBridge
@@ -93,6 +94,7 @@ internal val commentMediaInfoFingerprint = findMethodDirect {
 }
 
 /** The `Media` accessor on whatever interface [commentMediaInfoFingerprint] hands back. */
+@get:AllowAbstract
 internal val commentMediaGetterFingerprint = findMethodDirect {
     val media = metaMediaClass().name
     val info = commentMediaInfoFingerprint().returnType ?: error("media_comment_info has no return type")
@@ -100,6 +102,7 @@ internal val commentMediaGetterFingerprint = findMethodDirect {
 }
 
 /** The GIF accessor on the raw comment. */
+@get:AllowAbstract
 internal val commentGifGetterFingerprint = findMethodDirect {
     rawCommentInterface().methods.single { it.paramCount == 0 && it.returnTypeName == GIPHY }
 }

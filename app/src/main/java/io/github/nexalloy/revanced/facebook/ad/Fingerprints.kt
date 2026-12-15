@@ -256,22 +256,30 @@ val sponsoredPoolAddMethodFingerprint = findMethodDirect {
     }.single()
 }
 
-val sponsoredStoryManagerClassFingerprint = findClassDirect {
-    val candidates = findClass {
+private fun DexKitBridge.sponsoredStoryNext(): MethodData {
+    // The newer holder passes feed state and a callback to the ad selector.
+    val selectors = findMethod {
+        matcher {
+            usingEqStrings("FeedSponsoredStoryHolder.getTopValidAd")
+            returnType = "com.facebook.graphql.model.GraphQLFeedUnitEdge"
+            paramTypes(null, "kotlin.jvm.functions.Function1")
+        }
+    }.filter { it.isConcreteHookTarget() && !Modifier.isStatic(it.modifiers) }
+    if (selectors.isNotEmpty()) return selectors.single()
+    return findClass {
         matcher { usingEqStrings("FeedSponsoredStoryHolder.onPositionReset", "freshFeedStoryHolder") }
-    }
-    candidates.firstOrNull { cls ->
+    }.flatMap { cls ->
         cls.findMethod {
             matcher { returnType = "com.facebook.graphql.model.GraphQLFeedUnitEdge"; paramCount = 0 }
-        }.isNotEmpty()
-    } ?: error("Unable to resolve the Facebook sponsored story manager class")
-}
-
-val sponsoredStoryNextMethodFingerprint = findMethodDirect {
-    sponsoredStoryManagerClassFingerprint().findMethod {
-        matcher { returnType = "com.facebook.graphql.model.GraphQLFeedUnitEdge"; paramCount = 0 }
+        }
     }.single()
 }
+
+val sponsoredStoryManagerClassFingerprint = findClassDirect {
+    checkNotNull(sponsoredStoryNext().declaredClass)
+}
+
+val sponsoredStoryNextMethodFingerprint = findMethodDirect { sponsoredStoryNext() }
 
 private val STORY_AD_STORE_TAGS = listOf(
     "AdsPaginatingNetworkAdBucketFetcher",

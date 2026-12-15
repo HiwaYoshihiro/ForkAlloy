@@ -8,6 +8,7 @@ import io.github.nexalloy.revanced.shared.metaMediaClass
 import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
 import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.ClassData
@@ -78,13 +79,7 @@ private fun DexKitBridge.askingFormatter(marker: String, type: StringMatchType) 
 
 val feedFooterBuilderFingerprint = findMethodDirect { askingFormatter("CoalescedFooterUseCase#getUiState", StringMatchType.Equals) }
 
-val commentHeaderFingerprint = findMethodDirect {
-    findMethod {
-        matcher { usingStrings(listOf("com.instagram.comments.mvvm.view.compose.CommentAuthorHeader ("), StringMatchType.StartsWith) }
-    }.single()
-}
-
-val commentComposeHeaderFingerprint = findMethodDirect {
+private fun DexKitBridge.composeCommentHeader() =
     findMethod {
         matcher { usingEqStrings("row_comment_textview_time_ago") }
     }.single { m ->
@@ -92,12 +87,22 @@ val commentComposeHeaderFingerprint = findMethodDirect {
             "java.lang.Long" in m.paramTypeNames &&
             m.paramTypeNames.count { it == "kotlin.jvm.functions.Function1" } >= 2
     }
+
+val commentHeaderFingerprint = findMethodDirect {
+    findMethod {
+        matcher { usingStrings(listOf("com.instagram.comments.mvvm.view.compose.CommentAuthorHeader ("), StringMatchType.StartsWith) }
+    }.singleOrNull() ?: composeCommentHeader()
 }
 
 val commentRowTimeFieldFingerprint = findFieldDirect {
-    findClass { matcher { addUsingString("row_comment_textview_time_ago", StringMatchType.Equals) } }.mapNotNull { c ->
+    val fields = findClass { matcher { addUsingString("row_comment_textview_time_ago", StringMatchType.Equals) } }.mapNotNull { c ->
         c.fields.filter { !Modifier.isStatic(it.modifiers) && it.typeName == "java.lang.Long" }.singleOrNull()
-    }.single()
+    }
+    if (fields.isEmpty()) {
+        val header = composeCommentHeader()
+        throw io.github.nexalloy.FingerprintNotApplicableException("Compose comment timestamp in ${header.descriptor}")
+    }
+    fields.single()
 }
 
 val commentRowTimeReadersFingerprint = findMethodListDirect {
@@ -151,6 +156,5 @@ val mediaTakenAtFieldFingerprint = findFieldDirect {
 }
 
 val mediaTakenAtGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "taken_at", "java.lang.Long")
-        ?: error("taken_at Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "taken_at", "java.lang.Long") ?: usesSerializedField(mediaTakenAtFieldFingerprint())
 }

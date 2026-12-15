@@ -70,7 +70,13 @@ val DisableAnalytics = patch(
     ) landed++
     layer("speedtest:firebase") {
         val firebase = classLoader.loadClass("com.google.firebase.analytics.FirebaseAnalytics")
-        firebase.getDeclaredMethod("logEvent", String::class.java, android.os.Bundle::class.java).hookMethod {
+        // R8 can rename logEvent while retaining its signature.
+        val candidates = firebase.declaredMethods.filter {
+            !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                it.parameterTypes.contentEquals(arrayOf(String::class.java, android.os.Bundle::class.java))
+        }
+        val logEvent = candidates.singleOrNull { it.name == "logEvent" } ?: candidates.single()
+        logEvent.hookMethod {
             before { it.result = null }
         }
     }

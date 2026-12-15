@@ -39,20 +39,23 @@ val visualSeenSendFingerprint = findMethodDirect {
     }.filterNot { it.isStringPool() }.single()
 }
 
+val permanentMediaSeenSendFingerprint = findMethodDirect {
+    // Some builds only retain the item_seen and item_replayed routes.
+    val permanent = findMethod {
+        matcher { usingEqStrings("direct_v2/visual_threads/%s/visual_items/%s/seen/") }
+    }.filterNot { it.isStringPool() }
+    if (permanent.isEmpty()) {
+        visualSeenSendFingerprint()
+        visualReplayedSendFingerprint()
+        throw io.github.nexalloy.FingerprintNotApplicableException("Separate permanent-media route absent")
+    }
+    permanent.single { it.returnTypeName == "void" && it.paramCount == 3 }
+}
+
 val visualReplayedSendFingerprint = findMethodDirect {
     findMethod {
         matcher {
             usingEqStrings("direct_v2/visual_threads/%s/item_replayed/")
-            returnType = "void"
-            paramCount = 3
-        }
-    }.filterNot { it.isStringPool() }.single()
-}
-
-val permanentMediaSeenSendFingerprint = findMethodDirect {
-    findMethod {
-        matcher {
-            usingEqStrings("direct_v2/visual_threads/%s/visual_items/%s/seen/")
             returnType = "void"
             paramCount = 3
         }

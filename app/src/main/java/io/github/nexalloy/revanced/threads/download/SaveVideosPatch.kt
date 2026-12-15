@@ -68,16 +68,17 @@ val SaveVideos = patch(
         after { scope.remove() }
     }
     layer("threads:media-menu") {
-        ::mediaMenuRowsFingerprint.hookMethod {
-            before { scope.set(Scope(it.thisObject, false)) }
-            after { scope.remove() }
-        }
+        checkNotNull(mediaIcon) { "Media menu icon factory unavailable" }
         ::mediaMenuIconFingerprint.hookMethod {
             after { param ->
                 if (scope.get() == null) return@after
                 val result = param.result ?: return@after
                 (param.args[1] as? Int)?.let { icons[result] = it }
             }
+        }
+        ::mediaMenuRowsFingerprint.hookMethod {
+            before { scope.set(Scope(it.thisObject, false)) }
+            after { scope.remove() }
         }
     }
     ::menuRowIconFingerprint.hookMethod {
@@ -132,7 +133,11 @@ val SaveVideos = patch(
                     if (reader.videoPages(media).isEmpty()) return@runCatching
                     val context = fieldOfType(current.owner, Context::class.java) as? Context ?: appContext
                     val label = ThreadsSaver.t(appContext, R.string.th_save_video)
-                    val icon = mediaIconMethod.invoke(null, composer, mediaSaveIcon)
+                    val icon = if (mediaIconMethod.parameterCount == 3) {
+                        mediaIconMethod.invoke(null, composer, mediaSaveIcon, 0)
+                    } else {
+                        mediaIconMethod.invoke(null, composer, mediaSaveIcon)
+                    }
                     drawRow(composer, param.args[2], icon, label) { offer(context, reader, media) }
                 }
             }.onFailure { Logger.printException({ "Threads: couldn't add Save video" }, it) }
@@ -233,6 +238,7 @@ private fun deepMedia(owner: Any, mediaClass: Class<*>): Any? {
     owner.javaClass.declaredFields.filter { !Modifier.isStatic(it.modifiers) && !it.type.isPrimitive }.forEach { f ->
         f.isAccessible = true
         val value = runCatching { f.get(owner) }.getOrNull() ?: return@forEach
+        if (mediaClass.isInstance(value)) return value
         if (value is String || value is Context) return@forEach
         fieldOfType(value, mediaClass)?.let { return it }
     }

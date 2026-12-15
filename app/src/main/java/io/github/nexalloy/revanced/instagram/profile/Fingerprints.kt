@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.instagram.profile
 
+import io.github.nexalloy.AllowAbstract
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
@@ -9,6 +10,7 @@ import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.metaSerializerFieldOrNull
 import io.github.nexalloy.revanced.shared.metaUserClass
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.InstructionData
 import org.luckypray.dexkit.result.MethodData
@@ -105,6 +107,7 @@ val userUpdatedCallbackFingerprint = findMethodDirect {
     }.single()
 }
 
+@get:AllowAbstract
 val userTreeIdMethodFingerprint = findMethodDirect {
     val binder = profileHeaderBinderFingerprint()
     val candidates = buildList {
@@ -138,24 +141,25 @@ val userCacheClassFingerprint = findClassDirect {
 }
 
 val userBiographyGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaUserClass().name, "biography", STRING) ?: error("biography Pando getter not found")
+    pandoGetterOrNull(metaUserClass().name, "biography", STRING) ?: usesSerializedField(userBiographyFieldFingerprint())
 }
 
 val userHdProfilePicGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaUserClass().name, "hd_profile_pic_url_info", PROFILE_PIC_URL_INFO)
-        ?: error("hd_profile_pic_url_info Pando getter not found")
+    pandoGetterOrNull(metaUserClass().name, "hd_profile_pic_url_info", PROFILE_PIC_URL_INFO) ?: usesSerializedField(userHdProfilePicFieldFingerprint())
 }
 
 val userFriendshipStatusGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaUserClass().name, "friendship_status", null) ?: error("friendship_status Pando getter not found")
+    pandoGetterOrNull(metaUserClass().name, "friendship_status", null) ?: usesSerializedField(userFriendshipStatusFieldFingerprint())
 }
 
+@get:AllowAbstract
 val relationshipFollowedByGetterFingerprint = findMethodDirect { relationshipFlagGetter("followed_by") }
 
 val userFollowedByGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaUserClass().name, "followed_by", BOOLEAN) ?: error("followed_by Pando getter not found")
+    pandoGetterOrNull(metaUserClass().name, "followed_by", BOOLEAN) ?: usesSerializedField(userFollowedByFieldFingerprint())
 }
 
+@get:AllowAbstract
 val relationshipFollowingGetterFingerprint = findMethodDirect { relationshipFlagGetter("following") }
 
 private const val PROFILE_FRAGMENT = "com.instagram.profile.fragment.UserDetailFragment"
@@ -210,6 +214,11 @@ val screenAnswerValue: DexKitBridge.() -> String = {
             usingNumbers("friendship_status".hashCode(), "followed_by".hashCode())
             addInvoke { declaredClass(PROFILE_FRAGMENT); paramCount = 0 }
         }
+    }
+    if (readers.isEmpty()) {
+        // On field-backed profiles FollowsYou reads the bound user directly.
+        userFriendshipStatusFieldFingerprint()
+        usesSerializedField(userFollowedByFieldFingerprint())
     }
     val found = readers.flatMap { reader ->
         val code = reader.instructions

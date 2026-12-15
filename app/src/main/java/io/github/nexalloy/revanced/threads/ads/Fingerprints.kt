@@ -1,7 +1,11 @@
 package io.github.nexalloy.revanced.threads.ads
 
+import io.github.nexalloy.FingerprintNotApplicableException
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
+import org.luckypray.dexkit.DexKitBridge
+
+private const val SPOOL = "com.instagram.barcelona.feed.data.cache.BarcelonaSpoolFeedCacheHandler"
 
 val adFetchSponsoredContentFingerprint = findMethodDirect {
     findMethod {
@@ -20,37 +24,39 @@ val adContentDeliveredFingerprint = findMethodDirect {
     }.single()
 }
 
-val paidPartnershipLabelFingerprints = findMethodListDirect {
-    findMethod {
-        matcher {
-            returnType = "void"
-            usingStrings("feed.post.ui.PaidPartnershipLabel (PaidPartnershipLabel.kt:")
-        }
+private fun DexKitBridge.legacyLabel(marker: String) = findMethod {
+    matcher { usingStrings(marker) }
+}.let { matches ->
+    if (matches.isEmpty() && getClassData(SPOOL) == null) {
+        // Only accept the stripped layout when the modern callbacks actually resolve.
+        adFetchSponsoredContentFingerprint()
+        adContentDeliveredFingerprint()
+        throw FingerprintNotApplicableException("No legacy Compose source info for $marker")
     }
+    matches.filter { it.returnTypeName == "void" }
+}
+
+val paidPartnershipLabelFingerprints = findMethodListDirect {
+    legacyLabel("feed.post.ui.PaidPartnershipLabel (PaidPartnershipLabel.kt:")
 }
 
 val adMetadataFingerprints = findMethodListDirect {
-    findMethod {
-        matcher {
-            returnType = "void"
-            usingStrings("sponsored.ui.AdMetadata (AdMetadata.kt:")
-        }
-    }
+    legacyLabel("sponsored.ui.AdMetadata (AdMetadata.kt:")
 }
 
 val sponsoredLabelInHeaderFingerprints = findMethodListDirect {
-    findMethod {
-        matcher {
-            returnType = "void"
-            usingStrings("sponsored.ui.SponsoredLabelInHeader (SponsoredLabel.kt:")
-        }
-    }
+    legacyLabel("sponsored.ui.SponsoredLabelInHeader (SponsoredLabel.kt:")
 }
 
 val spoolAdInjectorFingerprints = findMethodListDirect {
+    if (getClassData(SPOOL) == null) {
+        adFetchSponsoredContentFingerprint()
+        adContentDeliveredFingerprint()
+        throw FingerprintNotApplicableException("Legacy spool cache handler absent")
+    }
     findMethod {
         matcher {
-            declaredClass = "com.instagram.barcelona.feed.data.cache.BarcelonaSpoolFeedCacheHandler"
+            declaredClass = SPOOL
             returnType = "boolean"
             paramCount = 2
         }

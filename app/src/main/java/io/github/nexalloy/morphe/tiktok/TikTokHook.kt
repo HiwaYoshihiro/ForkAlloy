@@ -6,7 +6,6 @@ import io.github.nexalloy.morphe.tiktok.ads.HidePaidPartnerships
 import io.github.nexalloy.morphe.tiktok.ads.HideShopAds
 import io.github.nexalloy.morphe.tiktok.ads.SkipSplashAds
 import io.github.nexalloy.morphe.tiktok.ads.RemoveFeedAds
-import io.github.nexalloy.morphe.tiktok.captcha.HideCaptchaPopups
 import io.github.nexalloy.morphe.tiktok.downloads.AllowRestrictedDownloads
 import io.github.nexalloy.morphe.tiktok.externalbrowser.OpenLinksInBrowser
 import io.github.nexalloy.morphe.tiktok.ghostmode.GhostMode
@@ -50,8 +49,6 @@ val TikTokPatches = arrayOf<Patch>(
 
     DisableLoginRequirement,
     FixGoogleLogin,
-
-    HideCaptchaPopups,
 
     RemoveDownloadWatermark,
     AllowRestrictedDownloads,

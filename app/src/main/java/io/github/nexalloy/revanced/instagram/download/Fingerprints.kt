@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.instagram.download
 
+import io.github.nexalloy.AllowAbstract
 import io.github.nexalloy.morphe.Opcode
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
@@ -11,6 +12,7 @@ import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.metaUserClass
 import io.github.nexalloy.revanced.shared.metaUserUsernameGetter
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.StringMatchType
 import org.luckypray.dexkit.result.ClassData
@@ -96,6 +98,15 @@ val mediaClipsMetadataFieldFingerprint = findFieldDirect {
 }
 
 val videoUrlConstructorFingerprint = findMethodDirect {
+    // The constructor now fetches its error message from a string pool.
+    val model = findMethod {
+        matcher {
+            declaredClass = VIDEO_URL_CLASS
+            name = "<init>"
+            paramTypes(STRING, "int", "int", "int", STRING)
+        }
+    }.singleOrNull()
+    if (model != null) return@findMethodDirect model
     findMethod {
         matcher {
             name = "<init>"
@@ -433,24 +444,23 @@ private fun DexKitBridge.schemaInterfaceGetter(
 }
 
 val mediaDashManifestGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "video_dash_manifest", STRING)
-        ?: error("video_dash_manifest Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "video_dash_manifest", STRING) ?: usesSerializedField(mediaDashManifestFieldFingerprint())
 }
 
 val mediaMusicMetadataGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "music_metadata", null)
-        ?: error("music_metadata Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "music_metadata", null) ?: usesSerializedField(mediaMusicMetadataFieldFingerprint())
 }
 
 val mediaClipsMetadataGetterFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "clips_metadata", null)
-        ?: error("clips_metadata Pando getter not found")
+    pandoGetterOrNull(metaMediaClass().name, "clips_metadata", null) ?: usesSerializedField(mediaClipsMetadataFieldFingerprint())
 }
 
+@get:AllowAbstract
 val musicTrackGetterFingerprint = findMethodDirect {
     schemaInterfaceGetter(PANDO_MUSIC_INFO, MUSIC_INFO, "music_asset_info", listOf(TRACK_DATA))
 }
 
+@get:AllowAbstract
 val musicConsumptionGetterFingerprint = findMethodDirect {
     schemaInterfaceGetter(
         PANDO_MUSIC_INFO,
@@ -460,10 +470,12 @@ val musicConsumptionGetterFingerprint = findMethodDirect {
     )
 }
 
+@get:AllowAbstract
 val trackUrlGetterFingerprint = findMethodDirect {
     schemaInterfaceGetter(PANDO_TRACK_DATA, TRACK_DATA, "progressive_download_url", listOf(STRING))
 }
 
+@get:AllowAbstract
 val musicStartGetterFingerprint = findMethodDirect {
     runCatching {
         schemaInterfaceGetter(PANDO_MUSIC_CONSUMPTION, MUSIC_CONSUMPTION_DICT, "audio_asset_start_time_in_ms", listOf("java.lang.Integer"))
@@ -472,6 +484,7 @@ val musicStartGetterFingerprint = findMethodDirect {
     }
 }
 
+@get:AllowAbstract
 val musicLengthGetterFingerprint = findMethodDirect {
     runCatching {
         schemaInterfaceGetter(PANDO_MUSIC_CONSUMPTION, MUSIC_CONSUMPTION_DICT, "overlap_duration_in_ms", listOf("java.lang.Integer"))
@@ -484,12 +497,11 @@ val reelMenuRowAdderFingerprint = findMethodDirect {
     findMethod {
         matcher {
             returnType = "void"
-            usingStrings(listOf("ClipsOrganicMoreOptionsHelper_addBottomSheetRowItem"), StringMatchType.Contains)
+            declaredClass { usingStrings("ClipsOrganicMoreOptionsHelper") }
+            paramTypes(CONTEXT, MEDIA_OPTION_CLASS, null, null, "java.lang.Integer", STRING)
         }
     }.singleOrNull { m ->
-        val p = m.paramTypeNames
-        !Modifier.isStatic(m.modifiers) && p.size == 6 && p[0] == CONTEXT && p[1] == MEDIA_OPTION_CLASS &&
-            p[4] == "java.lang.Integer" && p[5] == STRING
+        !Modifier.isStatic(m.modifiers)
     } ?: run {
         // 458 extracts Clips row assembly into a static 4-arg helper on ClipsOrganicMoreOptionsHelper:
         // (model, MediaOption$Option, menuBuilder, helper).

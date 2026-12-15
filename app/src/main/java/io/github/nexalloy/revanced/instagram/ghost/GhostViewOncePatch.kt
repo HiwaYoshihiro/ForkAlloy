@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.morphe.extension.shared.Logger
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -25,7 +26,11 @@ val GhostViewOnce = patch(
 
     ::visualReplayedSendFingerprint.hookMethod { before { param -> block(param, "view-twice replay", seenCount = 2) } }
 
-    ::permanentMediaSeenSendFingerprint.hookMethod { before { param -> block(param, "permanent media seen", seenCount = 1) } }
+    ::permanentMediaSeenSendFingerprint.methodOrNull?.let { sender ->
+        layer("instagram:permanent-media-seen") {
+            sender.hookMethod { before { param -> block(param, "permanent media seen", seenCount = 1) } }
+        }
+    }
 
     ::directItemParserFingerprintList.dexMethodList.forEach { parser ->
         parser.hookMethod {

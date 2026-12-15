@@ -10,6 +10,7 @@ import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.metaUserClass
 import io.github.nexalloy.revanced.shared.metaUserUsernameGetter
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 
 val mediaClassFingerprint = findClassDirect { metaMediaClass() }
 
@@ -39,7 +40,7 @@ val permalinkFetchesFingerprint = findMethodListDirect {
 }
 
 val mediaCodeMethodFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "code", "java.lang.String")!!
+    pandoGetterOrNull(metaMediaClass().name, "code", "java.lang.String") ?: usesSerializedField(mediaCodeFieldFingerprint())
 }
 
 val mediaCodeFieldFingerprint = findFieldDirect {
@@ -48,7 +49,7 @@ val mediaCodeFieldFingerprint = findFieldDirect {
 }
 
 val mediaUserMethodFingerprint = findMethodDirect {
-    pandoGetterOrNull(metaMediaClass().name, "user", metaUserClass().name)!!
+    pandoGetterOrNull(metaMediaClass().name, "user", metaUserClass().name) ?: usesSerializedField(mediaUserFieldFingerprint())
 }
 
 val mediaUserFieldFingerprint = findFieldDirect {

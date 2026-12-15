@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
 import app.morphe.extension.shared.Logger
+import app.morphe.extension.shared.ResourceUtils
 import app.morphe.extension.shared.Utils
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -804,6 +805,7 @@ class PatchExecutor(
     }
 
     private fun logResolveMissKey(label: String, err: Throwable) {
+        if (err is FingerprintNotApplicableException || err.cause is FingerprintNotApplicableException) return
         hookMisses.add("$label (${err.javaClass.simpleName})")
         Logger.printInfo {
             "fingerprint skipped $label: ${err.javaClass.simpleName}: ${err.message}"
@@ -896,6 +898,10 @@ class PatchExecutor(
         return {
             try {
                 funcFunc().also { Logger.printInfo { "$key Matches: ${serializer(it)}" } }
+            } catch (e: FingerprintNotApplicableException) {
+                Logger.printDebug { "$key not applicable: ${e.message}" }
+                onError(e)
+                null
             } catch (e: Exception) {
                 Logger.printInfo({ "Fingerprint $key Not Found" }, e)
                 onError(e)
@@ -915,6 +921,9 @@ class PatchExecutor(
                 funcFunc().also {
                     Logger.printInfo { "$key Matches: ${it.joinToString { serializer(it) }}" }
                 }
+            } catch (e: FingerprintNotApplicableException) {
+                Logger.printDebug { "$key not applicable: ${e.message}" }
+                emptyList()
             } catch (e: Exception) {
                 Logger.printInfo({ "Fingerprint $key Not Found" }, e)
                 onError(e)
@@ -987,6 +996,8 @@ class PatchExecutor(
 }
 
 val ExtensionResourceHook = patch {
+    // Injected resources keep the module package even when accessed via the host context.
+    ResourceUtils.fallbackPackageName = BuildConfig.APPLICATION_ID
     appContext.addModuleAssets()
     // Morphe creates a separate configuration context for an explicit language.
     Utils.getContext().takeIf { it !== appContext }?.addModuleAssets()

@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.shared
 
+import io.github.nexalloy.FingerprintNotApplicableException
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.ClassData
 import org.luckypray.dexkit.result.FieldData
@@ -35,6 +36,11 @@ internal fun DexKitBridge.metaUserClass(): ClassData =
                 addMethod { name = "getTypeName"; usingStrings("XDTUserDict") }
             }
         }.single()
+
+// Only classify a missing legacy getter as inapplicable after resolving the
+// corresponding serializer field used by MetaFieldAccessor on POJO builds.
+internal fun usesSerializedField(field: FieldData): Nothing =
+    throw FingerprintNotApplicableException("Model uses serialized field ${field.descriptor}")
 
 internal fun DexKitBridge.pandoGetterOrNull(
     owner: String,

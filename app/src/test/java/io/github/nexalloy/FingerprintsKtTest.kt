@@ -316,7 +316,17 @@ class FingerprintsKtTest(val apkPath: Path) {
         if (app == "youtube" || app == "music") {
             packageNames.addAll(findFingerprintPackages("src/main/java/io/github/nexalloy/morphe/shared"))
         } else if (app in setOf("facebook", "instagram", "messenger", "threads")) {
-            packageNames.addAll(findFingerprintPackages("src/main/java/io/github/nexalloy/revanced/shared"))
+            // Only Facebook and Messenger install the Java MQTT hooks. Instagram and
+            // Threads use the Instagram Tigon service instead.
+            val shared = findFingerprintPackages("src/main/java/io/github/nexalloy/revanced/shared")
+            val facebookFamily = app == "facebook" || app == "messenger"
+            packageNames.addAll(shared.filter {
+                when (it.substringAfterLast('.')) {
+                    "presence" -> facebookFamily
+                    "tigon" -> !facebookFamily
+                    else -> true
+                }
+            })
         }
 
         return packageNames.distinct().map { packageName ->

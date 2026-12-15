@@ -44,7 +44,11 @@ class FilePathArgumentsProvider : ArgumentsProvider {
             ZipFile(path.toFile()).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
-                    if (entries.nextElement().name.startsWith("assets/secondary-program-dex-jars/")) {
+                    val entry = entries.nextElement()
+                    // Standard multidex builds also ship dex_manifest.txt and metadata.txt here.
+                    if (!entry.isDirectory && entry.name.startsWith("assets/secondary-program-dex-jars/") &&
+                        !entry.name.endsWith(".txt")
+                    ) {
                         return@use true
                     }
                 }

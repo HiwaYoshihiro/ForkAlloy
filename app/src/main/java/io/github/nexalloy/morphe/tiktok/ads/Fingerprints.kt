@@ -61,13 +61,6 @@ internal object OfflineVideoHitCacheFingerprint : Fingerprint(
     strings = listOf("processOfflineVideoHitCache error"),
 )
 
-internal object ColdStartFeedCacheFingerprint : Fingerprint(
-    classFingerprint = OfflineVideoHitCacheFingerprint,
-    accessFlags = listOf(AccessFlags.STATIC),
-    returnType = "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;",
-    parameters = listOf(),
-)
-
 private const val MAX_FEED_CACHE_GETTERS = 6
 
 private fun DexKitBridge.staticFeedCacheGetters(): List<MethodData> =
@@ -82,8 +75,19 @@ private fun DexKitBridge.staticFeedCacheGetters(): List<MethodData> =
 
 val coldStartFeedCacheFingerprints = findMethodListDirect {
     cacheable {
-        runCatching { listOf(ColdStartFeedCacheFingerprint.run()) }
-            .getOrElse { staticFeedCacheGetters() }
+        // Newer builds move the getter outside the offline cache handler.
+        val handler = runCatching { OfflineVideoHitCacheFingerprint.run().declaredClassName }.getOrNull()
+        val local = handler?.let { owner ->
+            findMethod {
+                matcher {
+                    declaredClass(owner)
+                    returnType = FEED_ITEM_LIST_CLASS
+                    paramCount = 0
+                    modifiers(Modifier.STATIC)
+                }
+            }.singleOrNull()
+        }
+        if (local != null) listOf(local) else staticFeedCacheGetters()
     }
 }
 

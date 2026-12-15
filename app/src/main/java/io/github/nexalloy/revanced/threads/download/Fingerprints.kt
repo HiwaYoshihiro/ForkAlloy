@@ -3,10 +3,12 @@ package io.github.nexalloy.revanced.threads.download
 import io.github.nexalloy.morphe.findClassDirect
 import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.morphe.resourceMappings
 import io.github.nexalloy.revanced.shared.metaMediaClass
 import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
 import io.github.nexalloy.revanced.shared.metaSerializerField
 import io.github.nexalloy.revanced.shared.pandoGetterOrNull
+import io.github.nexalloy.revanced.shared.usesSerializedField
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.InstructionData
 import org.luckypray.dexkit.result.MethodData
@@ -43,6 +45,7 @@ val postMenuRowsFingerprint = findMethodDirect {
 }
 
 private class CopyLinkRow(code: List<InstructionData>, action: String) {
+    val clickConstructor: MethodData?
     val row: MethodData
     val click: MethodData
     val role: MethodData
@@ -65,6 +68,10 @@ private class CopyLinkRow(code: List<InstructionData>, action: String) {
                 m.paramCount == 5 && m.paramTypeNames[2] == "java.lang.Object" && m.returnTypeName == row.paramTypeNames[1]
             } == true
         }.call()!!
+        // In optimized builds the click lambda reads the analytics labels from a
+        // string pool. Resolve the lambda constructed for this particular row.
+        clickConstructor = body.takeWhile { it.call()?.descriptor != click.descriptor }
+            .lastOrNull { it.call()?.isConstructor == true }?.call()
         role = body.first {
             it.opcode == OP_INVOKE_STATIC && it.call()?.let { m ->
                 m.paramTypeNames == listOf("int") && m.returnTypeName == click.paramTypeNames[1]
@@ -112,9 +119,24 @@ val mediaMenuRowsFingerprint = findMethodDirect {
                 c.declaredClassName == m.declaredClassName &&
                 c.paramTypeNames == ownIconParamTypes
         }
-    } ?: candidates.single { m ->
+    } ?: candidates.singleOrNull { m ->
         m.declaredClass?.fields?.any { it.typeName == "android.content.Context" } == true &&
             m.declaredClass?.fields?.any { it.typeName == "com.instagram.common.session.UserSession" } == true
+    } ?: run {
+        // R8 merged the media lambda with other menus and erased its capture types.
+        val download = resourceMappings["drawable", "instagram_download_outline_24"]
+        val share = resourceMappings["drawable", "instagram_share_outline_24"]
+        check(download != 0 && share != 0)
+        // Query constants directly: decoding the merged lambda's unrelated string
+        // literals as UTF-8 fails on some builds.
+        findMethod {
+            matcher {
+                name = "invoke"
+                paramTypes("java.lang.Object", "java.lang.Object")
+                addInvoke(row.descriptor)
+                usingNumbers(download, share)
+            }
+        }.single { it.descriptor != postMenu.descriptor }
     }
 }
 
@@ -122,7 +144,12 @@ val mediaMenuIconFingerprint = findMethodDirect {
     val row = copyLinkRow().row
     val menu = mediaMenuRowsFingerprint()
     val expected = listOf(row.paramTypeNames[0], "int")
-    runCatching {
+    val iconType = menuRowIconFingerprint().returnTypeName
+    val factory = menu.invokes.distinctBy { it.descriptor }.singleOrNull {
+        Modifier.isStatic(it.modifiers) && it.returnTypeName == iconType &&
+            it.paramTypeNames == expected + "int"
+    }
+    factory ?: runCatching {
         val code = menu.instructions
         code.indices.filter { code[it].call()?.descriptor == row.descriptor }.firstNotNullOfOrNull { at ->
             (at - 1 downTo maxOf(0, at - 4)).map { code[it] }.firstOrNull {
@@ -135,7 +162,20 @@ val mediaMenuIconFingerprint = findMethodDirect {
 }
 
 val postMenuCloseFingerprint = findMethodDirect {
-    val code = findMethod { matcher { name = "invoke"; usingEqStrings("copy_link", "feed_action_sheet") } }.single().instructions
+    val legacy = findMethod { matcher { name = "invoke"; usingEqStrings("copy_link", "feed_action_sheet") } }.singleOrNull()
+    if (legacy == null) {
+        val owner = checkNotNull(postMenuRowsFingerprint().declaredClass)
+        val captured = owner.fields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.typeName }.toSet()
+        val handler = checkNotNull(copyLinkRow().clickConstructor?.declaredClass)
+            .methods.single { it.name == "invoke" && it.paramCount == 0 }
+        return@findMethodDirect handler.invokes.distinctBy { it.descriptor }.single { target ->
+            target.declaredClassName in captured && target.isMethod && !Modifier.isStatic(target.modifiers) &&
+                target.paramCount == 0 && target.returnTypeName == "void" &&
+                target.invokes.any { it.name == "getValue" && it.paramCount == 0 } &&
+                target.invokes.any { it.paramTypeNames == listOf("java.lang.Object", "java.lang.Object") && it.returnTypeName == "boolean" }
+        }
+    }
+    val code = legacy.instructions
     val at = code.indexOfFirst { it.string == "copy_link" }
     val castTargets = code.take(at)
         .filter { it.opcode == OP_CHECK_CAST }
@@ -154,11 +194,11 @@ private fun DexKitBridge.pandoGetter(owner: String, field: String, returns: Stri
         matcher { declaredClass = owner; returnType = returns; paramCount = 0; usingNumbers(field.hashCode()) }
     }.single { !Modifier.isStatic(it.modifiers) }
 
-val mediaVideoVersionsMethodFingerprint = findMethodDirect { pandoGetterOrNull(metaMediaClass().name, "video_versions", "java.util.List")!! }
+val mediaVideoVersionsMethodFingerprint = findMethodDirect { pandoGetterOrNull(metaMediaClass().name, "video_versions", "java.util.List") ?: usesSerializedField(mediaVideoVersionsFieldFingerprint()) }
 val mediaVideoVersionsFieldFingerprint = findFieldDirect { metaSerializerField(metaPojoFieldOrNull(metaMediaClass().name)!!.typeName, "video_versions", "java.util.List") }
-val mediaDashManifestMethodFingerprint = findMethodDirect { pandoGetterOrNull(metaMediaClass().name, "video_dash_manifest", "java.lang.String")!! }
+val mediaDashManifestMethodFingerprint = findMethodDirect { pandoGetterOrNull(metaMediaClass().name, "video_dash_manifest", "java.lang.String") ?: usesSerializedField(mediaDashManifestFieldFingerprint()) }
 val mediaDashManifestFieldFingerprint = findFieldDirect { metaSerializerField(metaPojoFieldOrNull(metaMediaClass().name)!!.typeName, "video_dash_manifest", "java.lang.String") }
-val mediaCarouselMethodFingerprint = findMethodDirect { pandoGetterOrNull(metaMediaClass().name, "carousel_media", "java.util.List")!! }
+val mediaCarouselMethodFingerprint = findMethodDirect { pandoGetterOrNull(metaMediaClass().name, "carousel_media", "java.util.List") ?: usesSerializedField(mediaCarouselFieldFingerprint()) }
 val mediaCarouselFieldFingerprint = findFieldDirect { metaSerializerField(metaPojoFieldOrNull(metaMediaClass().name)!!.typeName, "carousel_media", "java.util.List") }
 val versionUrlFingerprint = findMethodDirect { pandoGetter(PANDO_VIDEO_VERSION, "url", "java.lang.String") }
 val versionWidthFingerprint = findMethodDirect { pandoGetter(PANDO_VIDEO_VERSION, "width", "java.lang.Integer") }
