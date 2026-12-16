@@ -1,15 +1,24 @@
 package io.github.nexalloy.activity
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -106,6 +115,36 @@ internal fun ManagerSheet(
         onDismissRequest = onDismissRequest, title = title, fitContent = true,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
+    }
+}
+
+// Glasmio's fit-content sheet always scales the frame inwards. Keep the action
+// rows in Glasmio, but let the modal surface reach the window edges.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PatchActionSheet(
+    show: Boolean,
+    title: String,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!show) return
+    val colors = GlasmioTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.fillMaxWidth().semantics { paneTitle = title },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = Dp.Unspecified,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.elevatedBackground.copy(alpha = .98f),
+        contentColor = colors.content,
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) },
+        dragHandle = {
+            Box(Modifier.padding(vertical = 10.dp).size(50.dp, 5.dp)
+                .background(colors.tertiaryContent, RoundedCornerShape(50)))
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
     }
 }
 

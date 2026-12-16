@@ -300,4 +300,5 @@
     <string name="studio_reset">Đặt lại JSON</string>
     <string name="studio_lite">Bật làm mờ sẽ chuyển sang Chất lượng cao</string>
     <string name="studio_apply">Áp dụng</string>
+    <string name="fa_dock_search">Tìm kiếm</string>
 </resources>

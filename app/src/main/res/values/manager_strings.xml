@@ -285,4 +285,5 @@
     <string name="studio_reset">Reset JSON</string>
     <string name="studio_lite">Enabling blur switches rendering to Quality</string>
     <string name="studio_apply">Apply</string>
+    <string name="fa_dock_search">Search</string>
 </resources>

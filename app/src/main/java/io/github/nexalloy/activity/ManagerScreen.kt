@@ -153,9 +153,18 @@ private val SubRouteSaver = Saver<ManagerSubRoute, String>(
     },
 )
 
-private val ModifiedPackagesSaver = Saver<Set<String>, ArrayList<String>>(
-    save = { ArrayList(it) },
-    restore = { it.toSet() },
+internal data class SessionEdits(
+    val modified: Set<String> = emptySet(),
+    val pending: Set<String> = emptySet(),
+) {
+    fun saved(pkg: String) = SessionEdits(modified + pkg, pending + pkg)
+    fun dismiss(pkg: String) = copy(pending = pending - pkg)
+    fun dismissAll() = copy(pending = emptySet())
+}
+
+private val SessionEditsSaver = Saver<SessionEdits, ArrayList<ArrayList<String>>>(
+    save = { arrayListOf(ArrayList(it.modified), ArrayList(it.pending)) },
+    restore = { SessionEdits(it[0].toSet(), it[1].toSet()) },
 )
 
 @Composable
@@ -220,8 +229,7 @@ internal fun ManagerRoot(
     }
 
     var subRoute by rememberSaveable(stateSaver = SubRouteSaver) { mutableStateOf<ManagerSubRoute>(ManagerSubRoute.Main) }
-    var modifiedPackages by rememberSaveable(stateSaver = ModifiedPackagesSaver) { mutableStateOf(emptySet()) }
-    var restartBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    var edits by rememberSaveable(stateSaver = SessionEditsSaver) { mutableStateOf(SessionEdits()) }
     val catalogSort = uiPrefs.effectiveCatalogSort()
     var appsFilterIndex by rememberSaveable { mutableIntStateOf(0) }
     var showWallpaperSheet by rememberSaveable { mutableStateOf(false) }
@@ -340,10 +348,10 @@ internal fun ManagerRoot(
                         highlightPatch = currentRoute.highlightPatch,
                         service = service,
                         serviceInfo = serviceInfo,
-                        isModifiedInSession = currentRoute.info.packageName in modifiedPackages,
-                        onPackageModified = { pkg ->
-                            modifiedPackages = modifiedPackages + pkg
-                            restartBannerDismissed = false
+                        restartPending = currentRoute.info.packageName in edits.pending,
+                        onRestartPendingChange = { pending ->
+                            val pkg = currentRoute.info.packageName
+                            edits = if (pending) edits.saved(pkg) else edits.dismiss(pkg)
                         },
                         onNavigateBack = { subRoute = ManagerSubRoute.Main },
                     )
@@ -378,8 +386,8 @@ internal fun ManagerRoot(
                                                 installed = nonNullInstalled.size, supported = appPatchConfigurations.size,
                                                 total = totalPatches, version = versionLabel, dark = isDark,
                                                 bottom = dockPadding,
-                                                pending = if (restartBannerDismissed) emptySet() else modifiedPackages,
-                                                dismiss = { restartBannerDismissed = true },
+                                                pending = edits.pending,
+                                                dismiss = { edits = edits.dismissAll() },
                                                 wallpaper = { showWallpaperSheet = true },
                                                 toggleTheme = toggleQuickDark, refresh = refreshInstalled,
                                                 about = { subRoute = ManagerSubRoute.About },
@@ -393,8 +401,8 @@ internal fun ManagerRoot(
                                             searchRequest = searchRequest,
                                             searchReady = searchReady,
                                             nonNullInstalled = nonNullInstalled,
-                                            modifiedPackages = modifiedPackages,
-                                            restartBannerDismissed = restartBannerDismissed,
+                                            modifiedPackages = edits.modified,
+                                            pendingRestarts = edits.pending,
                                             serviceInfo = serviceInfo,
                                             gridLayout = uiPrefs.gridLayout,
                                             sortMode = catalogSort,
@@ -408,7 +416,7 @@ internal fun ManagerRoot(
                                                 onUpdatePrefs(uiPrefs.copy(gridLayout = !uiPrefs.gridLayout))
                                             },
                                             onRefreshInstalled = refreshInstalled,
-                                            onClearModified = { restartBannerDismissed = true },
+                                            onDismissRestarts = { edits = edits.dismissAll() },
                                             onOpenApp = { info, patchName ->
                                                 subRoute = ManagerSubRoute.AppDetail(info, patchName)
                                             },
@@ -511,7 +519,7 @@ private fun ManagerAppsTab(
     searchReady: androidx.compose.runtime.State<Boolean>,
     nonNullInstalled: Map<String, String>,
     modifiedPackages: Set<String>,
-    restartBannerDismissed: Boolean = false,
+    pendingRestarts: Set<String>,
     serviceInfo: ForkAlloyServiceInfo? = null,
     gridLayout: Boolean,
     sortMode: ForkAlloyCatalogSort,
@@ -521,7 +529,7 @@ private fun ManagerAppsTab(
     onSortModeChange: (ForkAlloyCatalogSort) -> Unit,
     onToggleLayout: () -> Unit,
     onRefreshInstalled: () -> Unit,
-    onClearModified: () -> Unit,
+    onDismissRestarts: () -> Unit,
     onOpenApp: (AppPatchInfo, String?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -611,22 +619,22 @@ private fun ManagerAppsTab(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (modifiedPackages.isNotEmpty() && !restartBannerDismissed) {
+                if (pendingRestarts.isNotEmpty()) {
                     item(key = "apps-modified", contentType = "banner") {
-                        val firstPkg = modifiedPackages.first()
+                        val firstPkg = pendingRestarts.first()
                         val firstName = remember(firstPkg) {
                             appPatchConfigurations.find { it.packageName == firstPkg }?.appName ?: firstPkg
                         }
                         ManagerPendingRestartCard(
-                            title = if (modifiedPackages.size == 1) {
+                            title = if (pendingRestarts.size == 1) {
                                 stringResource(R.string.fa_pending_restart_named, firstName)
                             } else {
-                                stringResource(R.string.fa_pending_restart_many, modifiedPackages.size)
+                                stringResource(R.string.fa_pending_restart_many, pendingRestarts.size)
                             },
                             subtitle = stringResource(R.string.fa_pending_restart_subtitle),
                             actionLabel = stringResource(R.string.fa_action_app_info),
                             onAction = { openAndroidAppInfo(context, firstPkg) },
-                            onDismiss = onClearModified,
+                            onDismiss = onDismissRestarts,
                         )
                     }
                 }
@@ -885,8 +893,8 @@ internal fun ManagerPatchDetailScreen(
     highlightPatch: String?,
     service: XposedService?,
     serviceInfo: ForkAlloyServiceInfo? = null,
-    isModifiedInSession: Boolean = false,
-    onPackageModified: ((String) -> Unit)? = null,
+    restartPending: Boolean? = null,
+    onRestartPendingChange: ((Boolean) -> Unit)? = null,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -928,20 +936,21 @@ internal fun ManagerPatchDetailScreen(
     }
 
     val currentRemotePrefs by rememberUpdatedState(remotePrefs)
-    val currentOnModified by rememberUpdatedState(onPackageModified)
+    val currentPendingChange by rememberUpdatedState(onRestartPendingChange)
+    // The standalone activity owns its own reminder. In the manager the parent
+    // owns it, separately from the Edited badge that survives dismissal.
+    val setPending = remember(info.packageName) {
+        { pending: Boolean ->
+            val update = currentPendingChange
+            if (update == null) localModified = pending else update(pending)
+        }
+    }
     val canEdit = service != null && remotePrefs != null
     val readOnlyMsg = stringResource(R.string.fa_detail_preview_readonly)
     val scopeApprovedTemplate = stringResource(R.string.fa_scope_request_approved)
     val scopeFailedMsg = stringResource(R.string.fa_scope_request_failed)
     var scopeBusy by remember(info.packageName) { mutableStateOf(false) }
 
-    val markModified = remember(info.packageName) {
-        {
-            localModified = true
-            currentOnModified?.invoke(info.packageName)
-            Unit
-        }
-    }
     val saveFailed = stringResource(R.string.fa_save_failed)
     fun saveChanges(changes: Map<String, Boolean>) {
         val prefs = currentRemotePrefs
@@ -958,7 +967,7 @@ internal fun ManagerPatchDetailScreen(
             return
         }
         states.putAll(changes)
-        markModified()
+        setPending(true)
         vibrateTick(appContext)
     }
     val setPatch: (String, Boolean) -> Unit = { name, enabled -> saveChanges(mapOf(name to enabled)) }
@@ -984,7 +993,7 @@ internal fun ManagerPatchDetailScreen(
         }
     }
 
-    val showPending = canEdit && (localModified || isModifiedInSession)
+    val showPending = canEdit && (restartPending ?: localModified)
     LaunchedEffect(highlightPatch, patches) {
         if (!highlightPatch.isNullOrBlank()) {
             val idx = patches.indexOfFirst { it.name.equals(highlightPatch, ignoreCase = true) }
@@ -1153,9 +1162,9 @@ internal fun ManagerPatchDetailScreen(
                         actionLabel = stringResource(if (isInstalled) R.string.fa_action_app_info else R.string.fa_action_ok),
                         onAction = {
                             if (isInstalled) openAndroidAppInfo(context, info.packageName)
-                            else localModified = false
+                            else setPending(false)
                         },
-                        onDismiss = { localModified = false },
+                        onDismiss = { setPending(false) },
                     )
                 }
             }
@@ -1218,12 +1227,12 @@ internal fun ManagerPatchDetailScreen(
             }
         }
 
-        ManagerSheet(
+        PatchActionSheet(
             show = showBulkSheet,
             title = stringResource(R.string.fa_detail_actions_title),
             onDismissRequest = { showBulkSheet = false },
         ) {
-            Panel(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+            GlasmioGroupedList(framed = false) {
                 DisclosureRow(
                     title = stringResource(R.string.fa_detail_enable_all),
                     enabled = canEdit,
@@ -2013,34 +2022,21 @@ internal fun ManagerPendingRestartCard(
         modifier = Modifier.fillMaxWidth(),
         colors = amber.copy(alpha = 0.14f),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SfIcon("arrow.clockwise", contentDescription = null, tint = amber, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = GlasmioTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            ActionButton(text = actionLabel, onClick = onAction)
-            if (onDismiss != null) {
-                GlasmioIconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                    SfIcon("xmark", contentDescription = stringResource(R.string.fa_cd_dismiss), modifier = Modifier.size(16.dp))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SfIcon("arrow.clockwise", null, tint = amber, size = 20.dp)
+                Text(title, Modifier.weight(1f), style = GlasmioTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold, color = GlasmioTheme.colors.content)
+                if (onDismiss != null) {
+                    GlasmioIconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
+                        SfIcon("xmark", stringResource(R.string.fa_cd_dismiss), size = 16.dp)
+                    }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(subtitle, Modifier.weight(1f), style = GlasmioTheme.typography.bodySmall,
+                    color = GlasmioTheme.colors.secondaryContent)
+                ActionButton(text = actionLabel, onClick = onAction)
             }
         }
     }
