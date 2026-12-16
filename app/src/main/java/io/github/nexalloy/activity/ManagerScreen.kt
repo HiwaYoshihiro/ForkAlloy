@@ -73,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,14 +179,16 @@ internal fun ManagerRoot(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val serviceApiVersion = remember(service) { runCatching { service?.apiVersion }.getOrNull() }
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.Default) { catalogSearchIndex.values.forEach { it.patches } }
-    }
-    val totalPatches by produceState(initialValue = 0) {
-        value = withContext(Dispatchers.Default) {
+    val serviceApiVersion = serviceInfo?.apiVersion?.takeIf { it > 0 }
+    var totalPatches by remember { mutableIntStateOf(0) }
+    val searchReady = produceState(initialValue = false) {
+        // Publish the count first. Racing two warmups can initialize the same
+        // patch providers twice while the first page is being drawn.
+        totalPatches = withContext(Dispatchers.Default) {
             appPatchConfigurations.sumOf { visiblePatches(it).size }
         }
+        withContext(Dispatchers.Default) { catalogSearchIndex.values.forEach { it.patches } }
+        value = true
     }
 
     var installedRefreshTick by remember { mutableIntStateOf(0) }
@@ -286,12 +289,18 @@ internal fun ManagerRoot(
     }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val mainState = rememberSaveableStateHolder()
     var searchRequest by rememberSaveable { mutableIntStateOf(0) }
-    val navigateToTab: (Int) -> Unit = { target ->
+    fun navigateToTab(target: Int, focusSearch: Boolean = false) {
         subRoute = ManagerSubRoute.Main
-        if (pagerState.currentPage != target || pagerState.isScrollInProgress) {
-            scope.launch {
+        scope.launch {
+            if (pagerState.currentPage != target || pagerState.isScrollInProgress) {
                 pagerState.animateScrollToPage(target, animationSpec = spring(dampingRatio = 1f, stiffness = 420f))
+            }
+            // Let the pager finish before the IME begins resizing the window.
+            // Cancelling navigation also cancels the pending focus request.
+            if (focusSearch && pagerState.settledPage == target && subRoute == ManagerSubRoute.Main) {
+                searchRequest++
             }
         }
     }
@@ -336,7 +345,6 @@ internal fun ManagerRoot(
                             modifiedPackages = modifiedPackages + pkg
                             restartBannerDismissed = false
                         },
-                        onRefreshServiceInfo = onRefreshServiceInfo,
                         onNavigateBack = { subRoute = ManagerSubRoute.Main },
                     )
                 }
@@ -352,7 +360,7 @@ internal fun ManagerRoot(
                     )
                 }
 
-                ManagerSubRoute.Main -> {
+                ManagerSubRoute.Main -> mainState.SaveableStateProvider("main") {
                     val dockPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 90.dp
                     GlasmioBackdropHost(
                         modifier = Modifier.fillMaxSize(),
@@ -391,6 +399,7 @@ internal fun ManagerRoot(
                                                 )
                                             1 -> ManagerAppsTab(
                                                 searchRequest = searchRequest,
+                                                searchReady = searchReady,
                                                 nonNullInstalled = nonNullInstalled,
                                                 modifiedPackages = modifiedPackages,
                                                 restartBannerDismissed = restartBannerDismissed,
@@ -440,11 +449,10 @@ internal fun ManagerRoot(
                         },
                         overlayContent = {
                             NavigationDock(
-                                pagerState.currentPage, navigateToTab,
+                                pagerState.currentPage, { navigateToTab(it) },
                                 search = {
                                     appsFilterIndex = 0
-                                    searchRequest++
-                                    navigateToTab(1)
+                                    navigateToTab(1, focusSearch = true)
                                 },
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             )
@@ -509,6 +517,7 @@ internal fun deviceDisplayName(): String {
 @Composable
 private fun ManagerAppsTab(
     searchRequest: Int,
+    searchReady: androidx.compose.runtime.State<Boolean>,
     nonNullInstalled: Map<String, String>,
     modifiedPackages: Set<String>,
     restartBannerDismissed: Boolean = false,
@@ -526,7 +535,7 @@ private fun ManagerAppsTab(
 ) {
     val context = LocalContext.current
     var searchState by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    val query = searchState.text.trim()
+    val query by remember { derivedStateOf { searchState.text.trim() } }
     var showSortSheet by remember { mutableStateOf(false) }
 
     val selectedFilter = ForkAlloyCatalogFilter.entries[filterIndex.coerceIn(0, ForkAlloyCatalogFilter.entries.lastIndex)]
@@ -543,7 +552,11 @@ private fun ManagerAppsTab(
     val displayedApps = remember(catalog, terms) {
         catalog.mapNotNull { if (it.matches(terms)) it.app else null }
     }
-    val patchMatches = remember(catalog, terms) { matchingPatches(catalog, terms) }
+    // A cold search must not wait on an index being built on a worker thread.
+    val awaitingIndex = shouldSearchPatches(terms) && !searchReady.value
+    val patchMatches = remember(catalog, terms, awaitingIndex) {
+        if (awaitingIndex) emptyList() else matchingPatches(catalog, terms)
+    }
     val gridRows = remember(displayedApps, gridLayout) { if (gridLayout) displayedApps.chunked(2) else emptyList() }
     val availCount = (appPatchConfigurations.size - nonNullInstalled.size).coerceAtLeast(0)
     val filterCounts = listOf(
@@ -627,7 +640,7 @@ private fun ManagerAppsTab(
                     }
                 }
 
-                if (displayedApps.isEmpty() && patchMatches.isEmpty()) {
+                if (!awaitingIndex && displayedApps.isEmpty() && patchMatches.isEmpty()) {
                     item(key = "apps-empty", contentType = "empty") {
                         PanelCard {
                             ValueRow(
@@ -692,21 +705,11 @@ private fun ManagerAppsTab(
                         key = { (app, p) -> "match:${app.packageName}:${p.name}" },
                         contentType = { "patch-match" },
                     ) { (app, patch) ->
-                        Panel(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { onOpenApp(app, patch.name) },
-                        ) {
-                            ValueRow(
+                        Panel(Modifier.fillMaxWidth()) {
+                            DisclosureRow(
                                 title = patch.name,
                                 summary = if (patch.description.isNotBlank()) "${app.appName} — ${patch.description}" else app.appName,
-                                endActions = {
-                                    SfIcon(
-                                        systemName = "chevron.right",
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
+                                onClick = { onOpenApp(app, patch.name) },
                             )
                         }
                     }
@@ -891,7 +894,6 @@ internal fun ManagerPatchDetailScreen(
     serviceInfo: ForkAlloyServiceInfo? = null,
     isModifiedInSession: Boolean = false,
     onPackageModified: ((String) -> Unit)? = null,
-    onRefreshServiceInfo: () -> Unit = {},
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -908,7 +910,7 @@ internal fun ManagerPatchDetailScreen(
     val states = remember(info.packageName) { mutableStateMapOf<String, Boolean>() }
     var filterIndex by rememberSaveable(info.packageName) { mutableIntStateOf(0) }
     var searchState by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    val query = searchState.text.trim()
+    val query by remember { derivedStateOf { searchState.text.trim() } }
     var localModified by rememberSaveable(info.packageName) { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showBulkSheet by remember { mutableStateOf(false) }
@@ -1103,15 +1105,17 @@ internal fun ManagerPatchDetailScreen(
                                         onClick = {
                                             scopeBusy = true
                                             if (inScope) {
-                                                SettingApplication.removeScopeFor(info.packageName)
-                                                scopeBusy = false
-                                                onRefreshServiceInfo()
+                                                SettingApplication.removeScopeFor(info.packageName) { removed ->
+                                                    scopeBusy = false
+                                                    if (!removed) {
+                                                        Toast.makeText(appContext, scopeFailedMsg, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
                                             } else {
                                                 SettingApplication.requestScopeFor(info.packageName) { approved, err ->
                                                     scopeBusy = false
-                                                    onRefreshServiceInfo()
                                                     Toast.makeText(
-                                                        context,
+                                                        appContext,
                                                         if (approved) String.format(scopeApprovedTemplate, info.appName)
                                                         else (err ?: scopeFailedMsg),
                                                         Toast.LENGTH_SHORT,

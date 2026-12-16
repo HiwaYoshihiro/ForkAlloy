@@ -26,7 +26,6 @@ import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.R
-import io.github.nexalloy.appPatchConfigurations
 import io.github.nexalloy.common.UpdateChecker
 import io.github.nexalloy.common.UpdateUiStrings
 import kotlinx.coroutines.CoroutineScope
@@ -92,10 +91,6 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 customRevision = initialPrefs.activeWallpaperRevision(initialDark),
             )
         }
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            appPatchConfigurations.forEach { visiblePatches(it) }
-        }
-
         val systemBarStyle = SystemBarStyle.auto(
             android.graphics.Color.TRANSPARENT,
             android.graphics.Color.TRANSPARENT,

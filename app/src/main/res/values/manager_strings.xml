@@ -249,6 +249,7 @@
     <string name="fa_diag_no_running">No active hooked target processes reported yet</string>
     <string name="fa_diag_version_mismatch">Stale · loaded %1$d vs installed %2$d</string>
     <string name="fa_diag_root_report">Read Root Hook Report</string>
+    <string name="fa_diag_show_all">Show all %1$d apps</string>
     <string name="fa_diag_root_loading">Reading /data/user/0/%1$s/files/…</string>
     <string name="fa_diag_root_empty">No root hook report found for %1$s (or root denied)</string>
     <string name="fa_diag_root_summary">Status: %1$s · Cache %2$d/%3$d · Misses %4$d</string>

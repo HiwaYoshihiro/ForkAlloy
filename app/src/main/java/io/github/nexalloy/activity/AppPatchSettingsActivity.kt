@@ -91,7 +91,6 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                     highlightPatch = null,
                     service = service,
                     serviceInfo = serviceInfo,
-                    onRefreshServiceInfo = { SettingApplication.refreshServiceInfo() },
                     onNavigateBack = { finish() },
                 )
             }

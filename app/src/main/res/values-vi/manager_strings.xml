@@ -255,6 +255,7 @@
     <string name="fa_diag_no_running">Chưa ghi nhận tiến trình mục tiêu nào đang chạy</string>
     <string name="fa_diag_version_mismatch">Lệch bản · đã nạp %1$d, cài đặt %2$d</string>
     <string name="fa_diag_root_report">Đọc báo cáo hook qua Root</string>
+    <string name="fa_diag_show_all">Hiện tất cả %1$d ứng dụng</string>
     <string name="fa_diag_root_loading">Đang đọc /data/user/0/%1$s/files/…</string>
     <string name="fa_diag_root_empty">Không tìm thấy báo cáo hook cho %1$s (hoặc chưa cấp Root)</string>
     <string name="fa_diag_root_summary">Trạng thái: %1$s · Cache %2$d/%3$d · Lỗi hook %4$d</string>

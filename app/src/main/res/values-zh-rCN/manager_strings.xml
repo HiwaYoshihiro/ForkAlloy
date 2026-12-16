@@ -255,6 +255,7 @@
     <string name="fa_diag_no_running">暂未检测到正在运行的已 Hook 目标进程</string>
     <string name="fa_diag_version_mismatch">版本不一致 · 已加载 %1$d，已安装 %2$d</string>
     <string name="fa_diag_root_report">通过 Root 读取 Hook 报告</string>
+    <string name="fa_diag_show_all">显示全部 %1$d 个应用</string>
     <string name="fa_diag_root_loading">正在通过 su 读取 /data/user/0/%1$s/files/…</string>
     <string name="fa_diag_root_empty">未找到 %1$s 的 Hook 报告（或未授予 Root 权限）</string>
     <string name="fa_diag_root_summary">状态: %1$s · 缓存 %2$d/%3$d · 失败 %4$d</string>

@@ -38,12 +38,27 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.roundToInt
 
-/**
- * Persists user-selected local Aster Panorama wallpapers in app-private storage (downscaled WebP)
- * so Photo Picker URIs never expire across reboots and huge camera photos never OOM.
- */
+/** Publish only complete images. A failed write or rename must leave the previous photo intact. */
+internal fun replaceWallpaper(target: File, encode: (FileOutputStream) -> Boolean) {
+    val parent = target.parentFile ?: error("Missing wallpaper directory")
+    check(parent.isDirectory || parent.mkdirs() || parent.isDirectory) { "Unable to create wallpaper directory" }
+    val temp = File.createTempFile(target.name, ".tmp", parent)
+    try {
+        FileOutputStream(temp).use { out ->
+            check(encode(out) && out.channel.size() > 0L) { "Failed to encode local wallpaper" }
+            out.fd.sync()
+        }
+        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        temp.delete()
+    }
+}
+
+/** Downscale picked photos into app-private WebP files before the picker grant expires. */
 internal object ForkAlloyCustomWallpaperStore {
     private const val DIR_NAME = "aster_wallpaper"
     private const val MAX_EDGE_PX = 2160
@@ -67,9 +82,6 @@ internal object ForkAlloyCustomWallpaperStore {
     fun importFromUri(context: Context, sourceUri: Uri, slot: ForkAlloyWallpaperSlot): Result<Long> = runCatching {
         val appCtx = context.applicationContext ?: context
         val target = fileFor(appCtx, slot)
-        val parent = target.parentFile ?: error("Missing wallpaper directory")
-        check(parent.exists() || parent.mkdirs()) { "Unable to create wallpaper directory" }
-        val temp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
 
         val decoded = ImageDecoder.decodeBitmap(
             ImageDecoder.createSource(appCtx.contentResolver, sourceUri),
@@ -83,7 +95,7 @@ internal object ForkAlloyCustomWallpaperStore {
                 MAX_EDGE_PX.toFloat() / maxOf(srcW, srcH),
                 MAX_WIDTH_PX.toFloat() / minOf(srcW, srcH),
             )
-            if (scale < 0.999f) {
+            if (scale < 1f) {
                 decoder.setTargetSize(
                     (srcW * scale).roundToInt().coerceAtLeast(1),
                     (srcH * scale).roundToInt().coerceAtLeast(1),
@@ -91,25 +103,11 @@ internal object ForkAlloyCustomWallpaperStore {
             }
         }
         try {
-            FileOutputStream(temp).use { out ->
-                check(decoded.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, out)) {
-                    "Failed to encode local wallpaper"
-                }
-                out.fd.sync()
-            }
+            replaceWallpaper(target) { decoded.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, it) }
         } finally {
             decoded.recycle()
         }
 
-        try {
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
-        } catch (t: Throwable) {
-            temp.delete()
-            throw t
-        }
         ForkAlloyWallpaperCache.clear()
         System.currentTimeMillis()
     }
@@ -150,17 +148,17 @@ internal fun computeWallpaperCropTranslation(
  * (backed by compact 1080p WebP assets, user-selected local photos, and a procedural fallback).
  */
 internal object ForkAlloyWallpaperCache {
-    @Volatile
-    private var light: Cached? = null
+    // Decode jobs publish only into their original snapshot. Dropping the snapshot
+    // never waits on WebP decoding or a blur pass from the UI thread.
+    private class Snapshot {
+        @Volatile var light: Cached? = null
+        @Volatile var dark: Cached? = null
+        @Volatile var lightBlurred: BlurredCached? = null
+        @Volatile var darkBlurred: BlurredCached? = null
+    }
 
     @Volatile
-    private var dark: Cached? = null
-
-    @Volatile
-    private var lightBlurred: BlurredCached? = null
-
-    @Volatile
-    private var darkBlurred: BlurredCached? = null
+    private var snapshot = Snapshot()
 
     private val warmupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -216,7 +214,7 @@ internal object ForkAlloyWallpaperCache {
         customSlot: ForkAlloyWallpaperSlot? = null,
         customRevision: Long = 0L,
     ): ImageBitmap? {
-        val existing = (if (isDark) dark else light) ?: return null
+        val existing = (if (isDark) snapshot.dark else snapshot.light) ?: return null
         val (width, height) = normalizedDimensions(widthPx, heightPx)
         val sample = resolveSampleSize(widthPx, heightPx, lowMemory)
         return if (existing.matches(width, height, sample, customSlot, customRevision)) existing.bitmap else null
@@ -227,7 +225,7 @@ internal object ForkAlloyWallpaperCache {
         customSlot: ForkAlloyWallpaperSlot? = null,
         customRevision: Long = 0L,
     ): ImageBitmap? {
-        val existing = (if (isDark) darkBlurred else lightBlurred) ?: return null
+        val existing = (if (isDark) snapshot.darkBlurred else snapshot.lightBlurred) ?: return null
         return if (existing.matches(customSlot, customRevision)) existing.bitmap else null
     }
 
@@ -241,12 +239,13 @@ internal object ForkAlloyWallpaperCache {
         customSlot: ForkAlloyWallpaperSlot? = null,
         customRevision: Long = 0L,
     ) {
+        val current = snapshot
         val needMain = getCached(isDark, widthPx, heightPx, lowMemory, customSlot, customRevision) == null
         val needBlur = includeBlurred && getCachedBlurred(isDark, customSlot, customRevision) == null
         if (!needMain && !needBlur) return
         val appContext = context?.applicationContext ?: context
         warmupScope.launch {
-            if (needMain) {
+            if (needMain && snapshot === current) {
                 get(
                     context = appContext,
                     isDark = isDark,
@@ -257,7 +256,7 @@ internal object ForkAlloyWallpaperCache {
                     customRevision = customRevision,
                 )
             }
-            if (needBlur) {
+            if (needBlur && snapshot === current) {
                 getBlurred(
                     context = appContext,
                     isDark = isDark,
@@ -271,12 +270,7 @@ internal object ForkAlloyWallpaperCache {
     }
 
     fun clear() {
-        synchronized(this) {
-            light = null
-            dark = null
-            lightBlurred = null
-            darkBlurred = null
-        }
+        snapshot = Snapshot()
     }
 
     /**
@@ -292,6 +286,7 @@ internal object ForkAlloyWallpaperCache {
         customSlot: ForkAlloyWallpaperSlot? = null,
         customRevision: Long = 0L,
     ): ImageBitmap {
+        val current = snapshot
         getCachedBlurred(isDark, customSlot, customRevision)?.let { return it }
         val appContext = context?.applicationContext ?: context
         return synchronized(this) {
@@ -325,7 +320,7 @@ internal object ForkAlloyWallpaperCache {
             blurred565.prepareToDraw()
             val image = blurred565.asImageBitmap()
             val entry = BlurredCached(image, customSlot, customRevision)
-            if (isDark) darkBlurred = entry else lightBlurred = entry
+            if (isDark) current.darkBlurred = entry else current.lightBlurred = entry
             image
         }
     }
@@ -421,13 +416,14 @@ internal object ForkAlloyWallpaperCache {
     ): ImageBitmap {
         val (width, height) = normalizedDimensions(widthPx, heightPx)
         val sample = resolveSampleSize(widthPx, heightPx, lowMemory)
-        val existing = if (isDark) dark else light
+        val current = snapshot
+        val existing = if (isDark) current.dark else current.light
         if (existing != null && existing.matches(width, height, sample, customSlot, customRevision)) {
             return existing.bitmap
         }
         val appContext = context?.applicationContext ?: context
         return synchronized(this) {
-            val cached = if (isDark) dark else light
+            val cached = if (isDark) current.dark else current.light
             if (cached != null && cached.matches(width, height, sample, customSlot, customRevision)) {
                 return@synchronized cached.bitmap
             }
@@ -457,7 +453,7 @@ internal object ForkAlloyWallpaperCache {
                     .asImageBitmap()
                 Cached(width, height, sample, rendered, isStaticAsset = false, customSlot = customSlot, customRevision = customRevision)
             }
-            if (isDark) dark = entry else light = entry
+            if (isDark) current.dark = entry else current.light = entry
             entry.bitmap
         }
     }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,8 +58,6 @@ internal fun ManagerDiagnosticsSheet(
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext ?: context }
-    val scope = rememberCoroutineScope()
-
     val detailedVersions by produceState<Map<String, InstalledPackageVersionInfo>>(
         initialValue = emptyMap(),
         show,
@@ -68,15 +67,23 @@ internal fun ManagerDiagnosticsSheet(
             value = withContext(Dispatchers.IO) {
                 DiagnosticsHelper.readInstalledVersions(
                     appContext,
-                    appPatchConfigurations.map { it.packageName },
+                    appPatchConfigurations.map { it.packageName }.filter { it in installedPackages },
                 )
             }
         }
     }
 
-    var loadingRootPkg by remember { mutableStateOf<String?>(null) }
-    var loadedRootReport by remember { mutableStateOf<AppDiagnosticFiles?>(null) }
-    var emptyRootPkg by remember { mutableStateOf<String?>(null) }
+    var loadingRootPkg by remember(show) { mutableStateOf<String?>(null) }
+    var loadedRootReport by remember(show) { mutableStateOf<AppDiagnosticFiles?>(null) }
+    var emptyRootPkg by remember(show) { mutableStateOf<String?>(null) }
+    var expanded by remember(show) { mutableStateOf(false) }
+    LaunchedEffect(loadingRootPkg, show) {
+        val pkg = loadingRootPkg ?: return@LaunchedEffect
+        val files = DiagnosticsHelper.readRootAppReportAsync(pkg)
+        loadedRootReport = files
+        emptyRootPkg = pkg.takeIf { files == null }
+        loadingRootPkg = null
+    }
 
     val fullTextReport = remember(serviceInfo, detailedVersions, show) {
         if (!show) "" else DiagnosticsHelper.formatDiagnosticsReport(serviceInfo, detailedVersions)
@@ -172,24 +179,22 @@ internal fun ManagerDiagnosticsSheet(
                         summary = loadingRootPkg?.let { stringResource(R.string.fa_diag_root_loading, it) }
                             ?: emptyRootPkg?.let { stringResource(R.string.fa_diag_root_empty, it) },
                     )
-                    inspectableApps.take(8).forEach { app ->
+                    val visible = if (expanded) inspectableApps else inspectableApps.take(8)
+                    visible.forEach { app ->
                         DisclosureRow(
                             title = app.appName,
                             summary = app.packageName,
                             onClick = {
                                 emptyRootPkg = null
+                                loadedRootReport = null
                                 loadingRootPkg = app.packageName
-                                scope.launch {
-                                    val files = DiagnosticsHelper.readRootAppReportAsync(app.packageName)
-                                    loadingRootPkg = null
-                                    if (files == null) {
-                                        loadedRootReport = null
-                                        emptyRootPkg = app.packageName
-                                    } else {
-                                        loadedRootReport = files
-                                    }
-                                }
                             },
+                        )
+                    }
+                    if (visible.size < inspectableApps.size) {
+                        DisclosureRow(
+                            title = stringResource(R.string.fa_diag_show_all, inspectableApps.size),
+                            onClick = { expanded = true },
                         )
                     }
                 }

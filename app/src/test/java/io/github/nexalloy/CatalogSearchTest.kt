@@ -26,6 +26,23 @@ class CatalogSearchTest {
         AppPatchInfo(name, "test.search.${name.lowercase()}", { arrayOf(*patches) })
 
     @Test
+    fun `short queries leave patch providers cold until the first real search`() {
+        var loads = 0
+        val app = AppPatchInfo("Cold", "test.search.cold", {
+            loads++
+            arrayOf(patch("Hide ads"))
+        })
+        val entries = listOf(SearchableApp(app))
+        for (query in listOf("", " ", "a", "a a")) {
+            assertTrue(matchingPatches(entries, searchTerms(query)).isEmpty())
+        }
+        assertEquals(0, loads)
+        assertEquals(1, matchingPatches(entries, searchTerms("ad")).size)
+        assertEquals(1, matchingPatches(entries, searchTerms("cold ads")).size)
+        assertEquals(1, loads)
+    }
+
+    @Test
     fun `normalize Vietnamese and accept terms across name and description`() {
         val item = SearchablePatch(patch("Ẩn đề xuất", "Hide sponsored ads"))
         for (query in listOf("đề xuất", "  DE   xuat ", "ads ẩn", "quảng cáo", "quang cao")) {

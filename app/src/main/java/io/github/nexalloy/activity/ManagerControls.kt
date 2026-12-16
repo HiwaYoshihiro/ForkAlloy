@@ -126,7 +126,7 @@ internal fun ActionButton(
 internal fun CatalogSearch(
     value: TextFieldValue, update: (TextFieldValue) -> Unit, hint: String, request: Int = 0,
 ) {
-    var active by rememberSaveable { mutableStateOf(false) }
+    var active by remember { mutableStateOf(false) }
     var handled by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(request) {
         if (request > handled) {

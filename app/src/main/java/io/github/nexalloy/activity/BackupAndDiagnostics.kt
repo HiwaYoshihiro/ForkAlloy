@@ -15,7 +15,12 @@ import io.github.libxposed.service.XposedService
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.appPatchConfigurations
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal data class HookedTargetSnapshot(
@@ -408,14 +413,19 @@ internal object DiagnosticsHelper {
     suspend fun readRootAppReportAsync(packageName: String): AppDiagnosticFiles? =
         withContext(Dispatchers.IO) {
             if (!VALID_PACKAGE_REGEX.matches(packageName)) return@withContext null
-            val jsonText = readFileViaSu(
-                "/data/user/0/$packageName/files/forkalloy-diagnostics.json",
-                "/data/data/$packageName/files/forkalloy-diagnostics.json",
-            )
-            val txtText = readFileViaSu(
-                "/data/user/0/$packageName/files/forkalloy-report.txt",
-                "/data/data/$packageName/files/forkalloy-report.txt",
-            )
+            val command = "cd '/data/user/0/$packageName/files' || cd '/data/data/$packageName/files' || exit 1; " +
+                "head -c ${MAX_REPORT_BYTES + 1} forkalloy-diagnostics.json; printf '\\000'; " +
+                "head -c ${MAX_REPORT_BYTES + 1} forkalloy-report.txt; exit 0"
+            val output = try {
+                val process = ProcessBuilder("su", "-c", command)
+                    .redirectError(File("/dev/null")).start()
+                readReportOutput(process)
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            } ?: return@withContext null
+            val (jsonText, txtText) = decodeReports(output) ?: return@withContext null
             if (jsonText == null && txtText == null) return@withContext null
             val parsed = jsonText?.let {
                 runCatching { JsonParser.parseString(it).takeIf { el -> el.isJsonObject }?.asJsonObject }
@@ -438,17 +448,28 @@ internal object DiagnosticsHelper {
             )
         }
 
-    private fun readFileViaSu(primaryPath: String, fallbackPath: String): String? = runCatching {
-        val cmd = "cat '$primaryPath' 2>/dev/null || cat '$fallbackPath' 2>/dev/null"
-        val process = ProcessBuilder("su", "-c", cmd).start()
-        val finished = process.waitFor(3, TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            return@runCatching null
+    private const val MAX_REPORT_BYTES = 1024 * 1024
+
+    internal fun decodeReports(bytes: ByteArray): Pair<String?, String?>? {
+        val split = bytes.indexOf(0)
+        if (split < 0 || split != bytes.lastIndexOf(0)) return null
+        fun part(start: Int, length: Int) = if (length in 1..MAX_REPORT_BYTES) {
+            String(bytes, start, length, Charsets.UTF_8).takeUnless { it.isBlank() }
+        } else null
+        return part(0, split) to part(split + 1, bytes.size - split - 1)
+    }
+
+    // Drain stdout while the process runs. Waiting first deadlocks on reports larger
+    // than the OS pipe buffer. The writer caps each file independently.
+    internal suspend fun readReportOutput(process: Process): ByteArray? = coroutineScope {
+        try {
+            val output = async(Dispatchers.IO) { process.inputStream.use { it.readBytes() } }
+            val finished = runInterruptible(Dispatchers.IO) { process.waitFor(3, TimeUnit.SECONDS) }
+            if (finished && process.exitValue() == 0) output.await() else null
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
         }
-        val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        if (process.exitValue() == 0 && output.isNotBlank()) output else null
-    }.getOrNull()
+    }
 
     fun formatDiagnosticsReport(
         serviceInfo: ForkAlloyServiceInfo?,

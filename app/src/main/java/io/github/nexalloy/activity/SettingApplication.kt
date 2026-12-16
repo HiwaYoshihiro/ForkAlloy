@@ -6,6 +6,12 @@ import android.os.Looper
 import io.github.libxposed.service.HookedTarget
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.concurrent.Volatile
 
@@ -21,6 +27,9 @@ class SettingApplication : Application(), XposedServiceHelper.OnServiceListener 
             private set
 
         private val mainHandler = Handler(Looper.getMainLooper())
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val serviceIo = Dispatchers.IO.limitedParallelism(1)
+        private var refreshJob: Job? = null
         private val serviceStateListeners =
             CopyOnWriteArraySet<ServiceStateListener>()
 
@@ -31,7 +40,7 @@ class SettingApplication : Application(), XposedServiceHelper.OnServiceListener 
             val apiVersion = runCatching { service.apiVersion }.getOrDefault(0)
             val scope = runCatching { service.scope.toSet() }.getOrDefault(emptySet())
             val runningTargets = runCatching {
-                if (service.apiVersion >= 102) {
+                if (apiVersion >= 102) {
                     service.runningTargets.map { target ->
                         val process = target.processName.orEmpty()
                         val state = target.state
@@ -75,9 +84,18 @@ class SettingApplication : Application(), XposedServiceHelper.OnServiceListener 
         }
 
         fun refreshServiceInfo() {
-            val current = mService
-            mServiceInfo = current?.let(::readServiceInfo)
-            notifyAllListeners(current)
+            scope.launch {
+                val current = mService ?: return@launch
+                // A queued refresh supersedes older reads, including a read still in Binder.
+                refreshJob?.cancel()
+                refreshJob = scope.launch {
+                    val info = withContext(serviceIo) { readServiceInfo(current) }
+                    if (current === mService && info != mServiceInfo) {
+                        mServiceInfo = info
+                        notifyAllListeners(current)
+                    }
+                }
+            }
         }
 
         internal fun requestScopeFor(
@@ -89,31 +107,36 @@ class SettingApplication : Application(), XposedServiceHelper.OnServiceListener 
                 mainHandler.post { onResult(false, null) }
                 return
             }
-            runCatching {
-                current.requestScope(
-                    listOf(packageName),
-                    object : XposedService.OnScopeEventListener {
-                        override fun onScopeRequestApproved(approved: MutableList<String>) {
-                            refreshServiceInfo()
-                            mainHandler.post { onResult(packageName in approved || approved.isNotEmpty(), null) }
-                        }
+            scope.launch(serviceIo) {
+                fun finish(ok: Boolean, message: String?) {
+                    mainHandler.post {
+                        refreshServiceInfo()
+                        onResult(ok && current === mService, message)
+                    }
+                }
+                if (current !== mService) return@launch finish(false, null)
+                try {
+                    current.requestScope(listOf(packageName), object : XposedService.OnScopeEventListener {
+                        override fun onScopeRequestApproved(approved: MutableList<String>) =
+                            finish(packageName in approved, null)
 
-                        override fun onScopeRequestFailed(message: String) {
-                            refreshServiceInfo()
-                            mainHandler.post { onResult(false, message) }
-                        }
-                    },
-                )
-            }.onFailure { err ->
-                mainHandler.post { onResult(false, err.message ?: err.javaClass.simpleName) }
+                        override fun onScopeRequestFailed(message: String) = finish(false, message)
+                    })
+                } catch (err: Exception) {
+                    finish(false, err.message ?: err.javaClass.simpleName)
+                }
             }
         }
 
-        internal fun removeScopeFor(packageName: String): Boolean {
-            val current = mService ?: return false
-            val ok = runCatching { current.removeScope(listOf(packageName)) }.isSuccess
-            refreshServiceInfo()
-            return ok
+        internal fun removeScopeFor(packageName: String, onResult: (Boolean) -> Unit) {
+            scope.launch {
+                val current = mService ?: return@launch onResult(false)
+                val ok = withContext(serviceIo) {
+                    current === mService && runCatching { current.removeScope(listOf(packageName)) }.isSuccess
+                }
+                refreshServiceInfo()
+                onResult(ok && current === mService)
+            }
         }
 
         fun addServiceStateListener(
@@ -141,14 +164,23 @@ class SettingApplication : Application(), XposedServiceHelper.OnServiceListener 
     }
 
     override fun onServiceBind(service: XposedService) {
-        mService = service
-        mServiceInfo = readServiceInfo(service)
-        notifyAllListeners(mService)
+        scope.launch {
+            if (mService !== service) {
+                mService = service
+                mServiceInfo = null
+                notifyAllListeners(service)
+            }
+            refreshServiceInfo()
+        }
     }
 
     override fun onServiceDied(service: XposedService) {
-        mService = null
-        mServiceInfo = null
-        notifyAllListeners(null)
+        scope.launch {
+            if (mService !== service) return@launch
+            refreshJob?.cancel()
+            mService = null
+            mServiceInfo = null
+            notifyAllListeners(null)
+        }
     }
 }

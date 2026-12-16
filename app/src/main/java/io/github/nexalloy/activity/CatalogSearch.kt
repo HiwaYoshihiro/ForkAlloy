@@ -55,11 +55,14 @@ internal class SearchableApp(val app: AppPatchInfo) {
     }
 }
 
+internal fun shouldSearchPatches(terms: List<String>): Boolean =
+    terms.size > 1 || (terms.singleOrNull()?.length ?: 0) >= 2
+
 internal fun matchingPatches(
     apps: List<SearchableApp>,
     terms: List<String>,
 ): List<Pair<AppPatchInfo, Patch>> {
-    if (terms.isEmpty() || (terms.size == 1 && terms.first().length < 2)) return emptyList()
+    if (!shouldSearchPatches(terms)) return emptyList()
     return buildList {
         for (entry in apps) {
             val required = entry.patchTerms(terms)
