@@ -36,6 +36,8 @@ If you used NexAlloy or SexAlloy, disable the previous module before enabling Fo
 
 ## Explore the manager
 
+Use [Theme studio](docs/themes/README.md) to customize the floating dock, page backgrounds, fonts, music and Home shortcuts. Start with the [Dusk example](docs/themes/dusk.json).
+
 | Task | Where to go |
 | --- | --- |
 | Find a patch | Use **Search** with an app name, package name, or feature. Try `YouTube captions` or `YouTube phụ đề`. Vietnamese search also accepts unaccented text. |

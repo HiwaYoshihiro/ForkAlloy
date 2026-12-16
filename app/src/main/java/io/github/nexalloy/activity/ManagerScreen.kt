@@ -294,7 +294,7 @@ internal fun ManagerRoot(
     fun navigateToTab(target: Int, focusSearch: Boolean = false) {
         subRoute = ManagerSubRoute.Main
         scope.launch {
-            if (pagerState.currentPage != target || pagerState.isScrollInProgress) {
+            if (pagerState.currentPage != target || pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f) {
                 pagerState.animateScrollToPage(target, animationSpec = spring(dampingRatio = 1f, stiffness = 420f))
             }
             // Let the pager finish before the IME begins resizing the window.
@@ -334,7 +334,7 @@ internal fun ManagerRoot(
             label = "manager_root_route",
         ) { currentRoute ->
             when (currentRoute) {
-                is ManagerSubRoute.AppDetail -> {
+                is ManagerSubRoute.AppDetail -> DetailLayer("detail", uiPrefs.swipeBack, { subRoute = ManagerSubRoute.Main }) {
                     ManagerPatchDetailScreen(
                         info = currentRoute.info,
                         highlightPatch = currentRoute.highlightPatch,
@@ -349,7 +349,7 @@ internal fun ManagerRoot(
                     )
                 }
 
-                ManagerSubRoute.About -> {
+                ManagerSubRoute.About -> DetailLayer("about", uiPrefs.swipeBack, { subRoute = ManagerSubRoute.Main }) {
                     ManagerAboutScreen(
                         service = service,
                         totalPatches = totalPatches,
@@ -365,91 +365,82 @@ internal fun ManagerRoot(
                     GlasmioBackdropHost(
                         modifier = Modifier.fillMaxSize(),
                         sampledContent = {
-                            // Page controls sample only the wallpaper. Only the dock samples the
-                            // composed page, so no RenderNode ever records its own glass effect.
-                            GlasmioBackdropHost(
-                                modifier = Modifier.fillMaxSize(),
-                                sampledContent = {
-                                    GlassWallpaper(
-                                        dark = isDark,
-                                        slot = if (liteActive) null else uiPrefs.activeCustomSlot(isDark),
-                                        revision = uiPrefs.activeWallpaperRevision(isDark),
-                                        crop = uiPrefs.activeWallpaperCrop(isDark),
-                                    )
-                                },
-                                overlayContent = {
-                                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                                        when (page) {
-                                            0 ->
-                                                GlassHome(
-                                                    active = service != null, api = serviceApiVersion,
-                                                    installed = nonNullInstalled.size, supported = appPatchConfigurations.size,
-                                                    total = totalPatches, version = versionLabel, dark = isDark,
-                                                    bottom = dockPadding,
-                                                    pending = if (restartBannerDismissed) emptySet() else modifiedPackages,
-                                                    dismiss = { restartBannerDismissed = true },
-                                                    wallpaper = { showWallpaperSheet = true },
-                                                    toggleTheme = toggleQuickDark, refresh = refreshInstalled,
-                                                    about = { subRoute = ManagerSubRoute.About },
-                                                    diagnostics = { showDiagnosticsSheet = true },
-                                                    openApps = { installedOnly ->
-                                                        appsFilterIndex = if (installedOnly && nonNullInstalled.isNotEmpty()) 1 else 0
-                                                        navigateToTab(1)
-                                                    },
-                                                )
-                                            1 -> ManagerAppsTab(
-                                                searchRequest = searchRequest,
-                                                searchReady = searchReady,
-                                                nonNullInstalled = nonNullInstalled,
-                                                modifiedPackages = modifiedPackages,
-                                                restartBannerDismissed = restartBannerDismissed,
-                                                serviceInfo = serviceInfo,
-                                                gridLayout = uiPrefs.gridLayout,
-                                                sortMode = catalogSort,
-                                                filterIndex = appsFilterIndex,
-                                                bottomPadding = dockPadding,
-                                                onFilterIndexChange = { appsFilterIndex = it },
-                                                onSortModeChange = { nextSort ->
-                                                    onUpdatePrefs(uiPrefs.withCatalogSort(nextSort))
-                                                },
-                                                onToggleLayout = {
-                                                    onUpdatePrefs(uiPrefs.copy(gridLayout = !uiPrefs.gridLayout))
-                                                },
-                                                onRefreshInstalled = refreshInstalled,
-                                                onClearModified = { restartBannerDismissed = true },
-                                                onOpenApp = { info, patchName ->
-                                                    subRoute = ManagerSubRoute.AppDetail(info, patchName)
+                            HorizontalPager(
+                                state = pagerState,
+                                userScrollEnabled = uiPrefs.pagerMode == 0,
+                                modifier = Modifier.fillMaxSize().managerPager(pagerState, uiPrefs.pagerMode),
+                            ) { page ->
+                                StudioPage(studioPages[page]) {
+                                    when (page) {
+                                        0 ->
+                                            GlassHome(
+                                                active = service != null, api = serviceApiVersion,
+                                                installed = nonNullInstalled.size, supported = appPatchConfigurations.size,
+                                                total = totalPatches, version = versionLabel, dark = isDark,
+                                                bottom = dockPadding,
+                                                pending = if (restartBannerDismissed) emptySet() else modifiedPackages,
+                                                dismiss = { restartBannerDismissed = true },
+                                                wallpaper = { showWallpaperSheet = true },
+                                                toggleTheme = toggleQuickDark, refresh = refreshInstalled,
+                                                about = { subRoute = ManagerSubRoute.About },
+                                                diagnostics = { showDiagnosticsSheet = true },
+                                                openApps = { installedOnly ->
+                                                    appsFilterIndex = if (installedOnly && nonNullInstalled.isNotEmpty()) 1 else 0
+                                                    navigateToTab(1)
                                                 },
                                             )
+                                        1 -> ManagerAppsTab(
+                                            searchRequest = searchRequest,
+                                            searchReady = searchReady,
+                                            nonNullInstalled = nonNullInstalled,
+                                            modifiedPackages = modifiedPackages,
+                                            restartBannerDismissed = restartBannerDismissed,
+                                            serviceInfo = serviceInfo,
+                                            gridLayout = uiPrefs.gridLayout,
+                                            sortMode = catalogSort,
+                                            filterIndex = appsFilterIndex,
+                                            bottomPadding = dockPadding,
+                                            onFilterIndexChange = { appsFilterIndex = it },
+                                            onSortModeChange = { nextSort ->
+                                                onUpdatePrefs(uiPrefs.withCatalogSort(nextSort))
+                                            },
+                                            onToggleLayout = {
+                                                onUpdatePrefs(uiPrefs.copy(gridLayout = !uiPrefs.gridLayout))
+                                            },
+                                            onRefreshInstalled = refreshInstalled,
+                                            onClearModified = { restartBannerDismissed = true },
+                                            onOpenApp = { info, patchName ->
+                                                subRoute = ManagerSubRoute.AppDetail(info, patchName)
+                                            },
+                                        )
 
-                                            else -> ManagerSettingsTab(
-                                                service = service,
-                                                serviceInfo = serviceInfo,
-                                                serviceApiVersion = serviceApiVersion,
-                                                uiPrefs = uiPrefs,
-                                                liteActive = liteActive,
-                                                deviceLowEnd = deviceLowEnd,
-                                                powerSaveMode = powerSaveMode,
-                                                installedCount = nonNullInstalled.size,
-                                                buildStamp = buildStamp,
-                                                isIconHidden = isIconHidden,
-                                                bottomPadding = dockPadding,
-                                                onUpdatePrefs = onUpdatePrefs,
-                                                onHideIconChange = onHideIconChange,
-                                                onCheckUpdate = onCheckUpdate,
-                                                onRefreshInstalled = refreshInstalled,
-                                                onOpenWallpaper = { showWallpaperSheet = true },
-                                                onOpenDiagnostics = { showDiagnosticsSheet = true },
-                                                onOpenAbout = { subRoute = ManagerSubRoute.About },
-                                            )
-                                        }
+                                        else -> ManagerSettingsTab(
+                                            service = service,
+                                            serviceInfo = serviceInfo,
+                                            serviceApiVersion = serviceApiVersion,
+                                            uiPrefs = uiPrefs,
+                                            liteActive = liteActive,
+                                            deviceLowEnd = deviceLowEnd,
+                                            powerSaveMode = powerSaveMode,
+                                            installedCount = nonNullInstalled.size,
+                                            buildStamp = buildStamp,
+                                            isIconHidden = isIconHidden,
+                                            bottomPadding = dockPadding,
+                                            onUpdatePrefs = onUpdatePrefs,
+                                            onHideIconChange = onHideIconChange,
+                                            onCheckUpdate = onCheckUpdate,
+                                            onRefreshInstalled = refreshInstalled,
+                                            onOpenWallpaper = { showWallpaperSheet = true },
+                                            onOpenDiagnostics = { showDiagnosticsSheet = true },
+                                            onOpenAbout = { subRoute = ManagerSubRoute.About },
+                                        )
                                     }
-                                },
-                            )
+                                }
+                            }
                         },
                         overlayContent = {
                             NavigationDock(
-                                pagerState.currentPage, { navigateToTab(it) },
+                                pagerState, { navigateToTab(it) },
                                 search = {
                                     appsFilterIndex = 0
                                     navigateToTab(1, focusSearch = true)
@@ -753,8 +744,8 @@ private fun ManagerAppsTab(
 }
 
 @Composable
-private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
-    GlasmioGroupedList(Modifier.fillMaxWidth(), content = content)
+internal fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
+    StudioCard(Modifier.fillMaxWidth()) { GlasmioGroupedList(framed = false, content = content) }
 }
 
 @Composable
@@ -773,6 +764,7 @@ private fun ManagerAppListCard(
     Panel(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
+        id = "app:${info.packageName}",
     ) {
         Row(
             modifier = Modifier
@@ -845,6 +837,7 @@ private fun ManagerAppGridCard(
     Panel(
         modifier = modifier.heightIn(min = 118.dp),
         onClick = onClick,
+        id = "app:${info.packageName}",
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -1008,7 +1001,7 @@ internal fun ManagerPatchDetailScreen(
 
     val background = Color.Transparent
     GlasmioScaffold(
-        modifier = Modifier.background(GlasmioTheme.colors.groupedBackground),
+        modifier = Modifier,
         containerColor = background,
         topBar = {
             GlasmioTopBar(
@@ -1488,7 +1481,6 @@ private fun ManagerSettingsTab(
     }
 
     val fontLabels = ForkAlloyFontStyle.entries.map { stringResource(it.labelRes) }
-    val themeLabels = ForkAlloyThemeMode.entries.map { stringResource(it.labelRes) }
     val accentLabels = ForkAlloyAccentPresets.map { stringResource(it.labelRes) }
     val perfLabels = ForkAlloyPerformanceMode.entries.map { stringResource(it.labelRes) }
     val catalogLayoutLabels = listOf(
@@ -1534,6 +1526,7 @@ private fun ManagerSettingsTab(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "studio") { StudioControls(uiPrefs, liteActive, onUpdatePrefs) }
             // Card 1: Module & Updates (KernelSU top-card style)
             item(key = "manager-settings-module", contentType = "settings-card") {
                 PanelCard {
@@ -1599,17 +1592,6 @@ private fun ManagerSettingsTab(
                         onSelectedIndexChange = { idx ->
                             val picked = ForkAlloyFontStyle.entries.getOrElse(idx) { ForkAlloyFontStyle.HarmonyOs }
                             onUpdatePrefs(uiPrefs.copy(fontStyle = picked))
-                        },
-                    )
-                    ChoiceRow(
-                        title = stringResource(R.string.fa_settings_theme),
-                        summary = stringResource(R.string.fa_settings_theme_summary),
-                        items = themeLabels,
-                        selectedIndex = ForkAlloyThemeMode.entries.indexOf(uiPrefs.themeMode),
-                        startAction = { ManagerPrefIcon("paintpalette") },
-                        onSelectedIndexChange = { idx ->
-                            val picked = ForkAlloyThemeMode.entries.getOrElse(idx) { ForkAlloyThemeMode.System }
-                            onUpdatePrefs(uiPrefs.copy(themeMode = picked))
                         },
                     )
                     ChoiceRow(
@@ -1740,7 +1722,7 @@ private fun ManagerAboutScreen(
 
     val background = Color.Transparent
     GlasmioScaffold(
-        modifier = Modifier.background(GlasmioTheme.colors.groupedBackground),
+        modifier = Modifier,
         containerColor = background,
         topBar = {
             GlasmioTopBar(
@@ -1947,7 +1929,7 @@ internal fun ManagerTagPill(text: String, color: Color, maxWidth: Dp = Dp.Unspec
 }
 
 @Composable
-private fun FilterSegments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
+internal fun FilterSegments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
     GlasmioSegmentedControl(
         items = labels.mapIndexed { index, label -> index to label },
         selected = selected, onSelected = select, modifier = Modifier.fillMaxWidth(),
@@ -1965,7 +1947,8 @@ private fun ManagerPatchRowCard(
     val checked = checkedProvider()
     Panel(
         modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.82f),
-        colors = if (checked && enabled) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primary, 0.08f) else Color.Transparent,
+        id = "patch:${patch.name}",
+        colors = if (checked && enabled) MaterialTheme.colorScheme.primary.copy(alpha = .09f) else Color.Transparent,
         onClick = {
             if (enabled) onToggle(patch.name, !checked) else onInspect(patch)
         },
@@ -2163,7 +2146,8 @@ private fun ManagerWallpaperSheet(
             val ratio = metrics.widthPixels.toFloat() / metrics.heightPixels.coerceAtLeast(1)
             val frame = Modifier.align(Alignment.CenterHorizontally).heightIn(max = 200.dp).aspectRatio(ratio)
             Panel(frame) {
-                GlassWallpaper(previewIsDark, previewCustomSlot, previewRevision, previewCrop)
+                GlassWallpaper(previewIsDark, previewCustomSlot, previewRevision,
+                        if (LocalStudio.current.glass) previewCrop else previewCrop.copy(blurDp = 0f))
             }
 
             Panel(Modifier.fillMaxWidth()) {

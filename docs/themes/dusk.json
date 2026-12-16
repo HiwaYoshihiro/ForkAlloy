@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "accent": "#9DC4FF",
+  "diffusion": 0.42,
+  "volume": 0.22,
+  "loop": true,
+  "surfaces": {
+    "home": { "color": "#10152D", "opacity": 0.52 },
+    "apps": { "color": "#131629", "opacity": 0.48 },
+    "settings": { "color": "#18172B", "opacity": 0.5 },
+    "detail": { "color": "#0A1423", "opacity": 0.54 },
+    "about": { "color": "#181734", "opacity": 0.48 },
+    "card": { "opacity": 0.58, "radius": 23 },
+    "hero": { "radius": 32 },
+    "installed": { "color": "#173461", "opacity": 0.7 },
+    "patches": { "color": "#392957", "opacity": 0.72 },
+    "dock": { "color": "#172142", "opacity": 0.38 },
+    "app:com.google.android.youtube": { "color": "#482430", "opacity": 0.72 },
+    "widget": { "color": "#142643", "radius": 22 }
+  },
+  "widgets": [
+    { "title": "Diagnostics", "subtitle": "Review the latest hook report", "action": "diagnostics" }
+  ]
+}

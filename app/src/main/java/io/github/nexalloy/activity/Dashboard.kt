@@ -56,8 +56,12 @@ internal fun GlassHome(
                     SfIcon(if (dark) "sun.max" else "moon", stringResource(R.string.fa_cd_toggle_theme), size = 20.dp)
                 }
             }
-            GlasmioCard(Modifier.fillMaxWidth(), onClick = about) {
-                Column(Modifier.fillMaxWidth().statusArt().padding(22.dp)) {
+            val studio = LocalStudio.current
+            val heroArt = studio.prefs.media["hero"] == null && studio.style.surfaces["card"]?.image == null && studio.style.surfaces["hero"]?.let {
+                it.image != null || it.color != null
+            } != true
+            StudioCard(Modifier.fillMaxWidth(), "hero", about) {
+                Column(Modifier.fillMaxWidth().then(if (heroArt) Modifier.statusArt() else Modifier).padding(22.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ManagerAppCrest(46.dp)
                         Spacer(Modifier.weight(1f))
@@ -74,7 +78,7 @@ internal fun GlassHome(
                     Text(stringResource(if (active) R.string.fa_status_working else R.string.fa_status_preview),
                         color = Color.White, fontSize = 25.sp, lineHeight = 30.sp,
                         letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold)
-                    Text(if (active && api != null) "LSPosed � API $api" else
+                    Text(if (active && api != null) "LSPosed · API $api" else
                         stringResource(if (active) R.string.fa_status_lsposed_connected else R.string.fa_status_activate_prompt),
                         Modifier.padding(top = 5.dp), color = Color(0xFFE0EAFF), fontSize = 15.sp, lineHeight = 20.sp)
                 }
@@ -91,19 +95,36 @@ internal fun GlassHome(
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 HomeTile(Modifier.weight(1f).fillMaxHeight(), "square.grid.2x2", "$installed / $supported",
                     stringResource(R.string.fa_stat_installed_apps), colors.accent) { openApps(true) }
-                HomeTile(Modifier.weight(1f).fillMaxHeight(), "square.3.layers.3d", total.toString(),
+                HomeTile(Modifier.weight(1f).fillMaxHeight(), "square.3.layers.3d", if (total == 0) "…" else total.toString(),
                     stringResource(R.string.fa_stat_total_patches), if (dark) Color(0xFFBEA3FF) else Color(0xFF7951D7)) { openApps(false) }
             }
+            studio.style.widgets.forEach { widget ->
+                val action: (() -> Unit)? = when (widget.action) {
+                    "wallpaper" -> wallpaper
+                    "diagnostics" -> diagnostics
+                    "apps" -> ({ openApps(false) })
+                    "refresh" -> refresh
+                    "theme" -> toggleTheme
+                    "about" -> about
+                    else -> null
+                }
+                StudioCard(Modifier.fillMaxWidth(), "widget") {
+                    if (action == null) ValueRow(widget.title, widget.subtitle.ifBlank { null })
+                    else DisclosureRow(widget.title, widget.subtitle.ifBlank { null }, onClick = action)
+                }
+            }
             GlasmioSectionTitle(stringResource(R.string.fa_glass_system))
-            GlasmioGroupedList {
-                ValueRow(device, "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
-                    startAction = { SystemSymbol("iphone", Color(0xFF656D80)) })
-                DisclosureRow(stringResource(R.string.fa_info_module_version), "v$version",
-                    startAction = { SystemSymbol("info.circle", Color(0xFF5856D6)) }, onClick = about)
-                DisclosureRow(stringResource(R.string.fa_wallpaper_title),
-                    startAction = { SystemSymbol("photo", Color(0xFF1674D7)) }, onClick = wallpaper)
-                DisclosureRow(stringResource(R.string.fa_diag_title),
-                    startAction = { SystemSymbol("waveform.path.ecg", Color(0xFF008775)) }, onClick = diagnostics)
+            StudioCard(Modifier.fillMaxWidth(), "system") {
+                GlasmioGroupedList(framed = false) {
+                    ValueRow(device, "Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}",
+                        startAction = { SystemSymbol("iphone", Color(0xFF656D80)) })
+                    DisclosureRow(stringResource(R.string.fa_info_module_version), "v$version",
+                        startAction = { SystemSymbol("info.circle", Color(0xFF5856D6)) }, onClick = about)
+                    DisclosureRow(stringResource(R.string.fa_wallpaper_title),
+                        startAction = { SystemSymbol("photo", Color(0xFF1674D7)) }, onClick = wallpaper)
+                    DisclosureRow(stringResource(R.string.fa_diag_title),
+                        startAction = { SystemSymbol("waveform.path.ecg", Color(0xFF008775)) }, onClick = diagnostics)
+                }
             }
         }
     }
@@ -111,7 +132,7 @@ internal fun GlassHome(
 
 @Composable
 private fun HomeTile(modifier: Modifier, symbol: String, value: String, label: String, tint: Color, onClick: () -> Unit) {
-    GlasmioCard(modifier, onClick = onClick) {
+    StudioCard(modifier, if (symbol == "square.grid.2x2") "installed" else "patches", onClick) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(38.dp).background(tint.copy(alpha = 0.14f), CircleShape),
@@ -139,7 +160,7 @@ private fun SystemSymbol(name: String, tint: Color) {
 private fun Modifier.statusArt() = drawWithCache {
     val center = Offset(size.width * 0.94f, -size.height * 0.1f)
     val base = Brush.radialGradient(
-        listOf(Color(0xFF88EDFF), Color(0xFF306AF1), Color(0xFF37309E), Color(0xFF141D46)),
+        listOf(Color(0xFFA1C9F7), Color(0xFF42649A), Color(0xFF342E5B), Color(0xFF15172B)),
         center, size.width.coerceAtLeast(1f),
     )
     val shade = Brush.verticalGradient(listOf(Color.Transparent, Color(0xC70B153C)))

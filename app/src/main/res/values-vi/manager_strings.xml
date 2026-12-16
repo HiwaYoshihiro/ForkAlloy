@@ -172,7 +172,7 @@
     <string name="fa_perf_summary_auto_battery">Tự động · Đang bật Nhẹ (Tiết kiệm pin)</string>
     <string name="fa_perf_summary_auto_lowend">Tự động · Đang bật Nhẹ (máy cấu hình thấp)</string>
     <string name="fa_perf_summary_auto_std">Tự động · Đang dùng chất lượng tiêu chuẩn</string>
-    <string name="fa_perf_summary_lite">Nhẹ · Tắt mờ nền &amp; ảnh nền để mượt tối đa</string>
+    <string name="fa_perf_summary_lite">Nhẹ · Tắt hiệu ứng kính và làm mờ ảnh nền</string>
     <string name="fa_perf_summary_quality">Hiệu ứng Liquid Glass và hình nền tùy chỉnh</string>
     <string name="fa_settings_catalog_layout">Hiển thị danh sách app</string>
     <string name="fa_settings_catalog_layout_summary">Hiển thị danh sách hoặc lưới hai cột</string>
@@ -217,7 +217,7 @@
     <string name="fa_wallpaper_vertical">Vị trí dọc</string>
     <string name="fa_wallpaper_importing">Đang nhập ảnh…</string>
     <string name="fa_wallpaper_import_failed">Không thể nhập ảnh đã chọn.</string>
-    <string name="fa_wallpaper_lite_hint">Hình nền đang ẩn khi Chế độ hiển thị ở mức Lite.</string>
+    <string name="fa_wallpaper_lite_hint">Chế độ Nhẹ tắt hiệu ứng làm mờ ảnh nền.</string>
     <string name="fa_cd_wallpaper">Hình nền Panorama</string>
 
     <!-- Scope, Backup, Diagnostics & Updates -->
@@ -276,4 +276,28 @@
     <string name="fa_layout_glass_label">Liquid Glass</string>
     <string name="fa_layout_glass_summary">Bảng điều khiển trong mờ và thanh điều hướng nổi</string>
     <string name="fa_glass_system">Hệ thống</string>
+    <string name="studio_blur">Làm mờ kính</string>
+    <string name="studio_back">Vuốt để quay lại</string>
+    <string name="studio_pager">Vuốt chuyển tab</string>
+    <string name="studio_native">Mặc định</string>
+    <string name="studio_axis">Tách hướng</string>
+    <string name="studio_off">Tắt</string>
+    <string name="studio_studio">Tùy biến giao diện</string>
+    <string name="studio_summary">Phông chữ, nhạc, ảnh động và JSON</string>
+    <string name="studio_slot">Tùy chỉnh</string>
+    <string name="studio_all">Mọi trang</string>
+    <string name="studio_hero">Thẻ trạng thái</string>
+    <string name="studio_font">Phông riêng</string>
+    <string name="studio_music">Nhạc nền</string>
+    <string name="studio_play">Phát khi mở ứng dụng</string>
+    <string name="studio_choose">Chọn tệp</string>
+    <string name="studio_clear">Gỡ</string>
+    <string name="studio_import">Nhập JSON</string>
+    <string name="studio_export">Xuất JSON</string>
+    <string name="studio_edit">Sửa JSON</string>
+    <string name="studio_error">Tệp hoặc chủ đề không hợp lệ hay không được hỗ trợ</string>
+    <string name="studio_saved">Đã lưu giao diện</string>
+    <string name="studio_reset">Đặt lại JSON</string>
+    <string name="studio_lite">Bật làm mờ sẽ chuyển sang Chất lượng cao</string>
+    <string name="studio_apply">Áp dụng</string>
 </resources>

@@ -172,7 +172,7 @@
     <string name="fa_perf_summary_auto_battery">自动 · 轻量模式已生效（省电模式）</string>
     <string name="fa_perf_summary_auto_lowend">自动 · 轻量模式已生效（低配设备）</string>
     <string name="fa_perf_summary_auto_std">自动 · 标准画质已生效</string>
-    <string name="fa_perf_summary_lite">轻量 · 禁用模糊与壁纸以获得最高流畅度</string>
+    <string name="fa_perf_summary_lite">轻量 · 关闭玻璃和壁纸模糊效果</string>
     <string name="fa_perf_summary_quality">液态玻璃效果和自定义壁纸</string>
     <string name="fa_settings_catalog_layout">应用列表布局</string>
     <string name="fa_settings_catalog_layout_summary">使用列表或紧凑的双列网格</string>
@@ -217,7 +217,7 @@
     <string name="fa_wallpaper_vertical">垂直位置</string>
     <string name="fa_wallpaper_importing">正在导入图片…</string>
     <string name="fa_wallpaper_import_failed">无法导入所选图片。</string>
-    <string name="fa_wallpaper_lite_hint">轻量化渲染模式下已隐藏壁纸。</string>
+    <string name="fa_wallpaper_lite_hint">轻量模式下壁纸模糊已关闭。</string>
     <string name="fa_cd_wallpaper">全景壁纸</string>
 
     <!-- Scope, Backup, Diagnostics & Updates -->
@@ -276,4 +276,28 @@
     <string name="fa_layout_glass_label">Liquid Glass</string>
     <string name="fa_layout_glass_summary">半透明面板与悬浮导航栏</string>
     <string name="fa_glass_system">系统</string>
+    <string name="studio_blur">玻璃模糊</string>
+    <string name="studio_back">滑动返回</string>
+    <string name="studio_pager">标签页手势</string>
+    <string name="studio_native">原生</string>
+    <string name="studio_axis">分轴</string>
+    <string name="studio_off">关闭</string>
+    <string name="studio_studio">主题工作室</string>
+    <string name="studio_summary">字体、音乐、动态图片和 JSON</string>
+    <string name="studio_slot">自定义</string>
+    <string name="studio_all">全部页面</string>
+    <string name="studio_hero">状态卡片</string>
+    <string name="studio_font">自定义字体</string>
+    <string name="studio_music">背景音乐</string>
+    <string name="studio_play">前台播放</string>
+    <string name="studio_choose">选择文件</string>
+    <string name="studio_clear">移除</string>
+    <string name="studio_import">导入 JSON</string>
+    <string name="studio_export">导出 JSON</string>
+    <string name="studio_edit">编辑 JSON</string>
+    <string name="studio_error">文件或主题无效或不受支持</string>
+    <string name="studio_saved">主题已保存</string>
+    <string name="studio_reset">重置 JSON</string>
+    <string name="studio_lite">启用模糊将切换到高质量模式</string>
+    <string name="studio_apply">应用</string>
 </resources>

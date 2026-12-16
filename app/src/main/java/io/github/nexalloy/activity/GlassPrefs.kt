@@ -172,6 +172,12 @@ internal object ForkAlloyDeviceTier {
 
 @Immutable
 internal data class ForkAlloyUiPreferences(
+    val blurEnabled: Boolean = true,
+    val swipeBack: Boolean = true,
+    val pagerMode: Int = 1,
+    val studioJson: String = StudioStyle.EXAMPLE,
+    val media: Map<String, String> = emptyMap(),
+    val musicEnabled: Boolean = false,
     val homeLayout: ForkAlloyHomeLayout = ForkAlloyHomeLayout.Glass,
     val fontStyle: ForkAlloyFontStyle = ForkAlloyFontStyle.HarmonyOs,
     val themeMode: ForkAlloyThemeMode = ForkAlloyThemeMode.System,
@@ -323,8 +329,16 @@ internal object GlassPrefs {
         }
         return ForkAlloyUiPreferences(
             homeLayout = ForkAlloyHomeLayout.fromKey(prefs.getString(KEY_HOME_LAYOUT, null)),
+            blurEnabled = prefs.getBoolean("glass_blur", true),
+            swipeBack = prefs.getBoolean("swipe_back", true),
+            pagerMode = prefs.getInt("pager_mode", 1).coerceIn(0, 2),
+            studioJson = prefs.getString("studio_json", null) ?: StudioStyle.EXAMPLE,
+            media = studioSlots.mapNotNull { slot ->
+                prefs.getString("studio_$slot", null)?.let { slot to it }
+            }.toMap(),
+            musicEnabled = prefs.getBoolean("studio_audio", false),
             fontStyle = ForkAlloyFontStyle.fromKey(prefs.getString(KEY_FONT_STYLE, null)),
-            themeMode = ForkAlloyThemeMode.fromKey(prefs.getString(KEY_THEME, null)),
+            themeMode = ForkAlloyThemeMode.fromKey(prefs.getString(KEY_THEME, "dark")),
             performanceMode = ForkAlloyPerformanceMode.fromKey(prefs.getString(KEY_PERFORMANCE_MODE, null)),
             gridLayout = prefs.getBoolean(KEY_GRID_LAYOUT, false),
             installedFirst = catalogSort == ForkAlloyCatalogSort.InstalledFirst,
@@ -356,6 +370,12 @@ internal object GlassPrefs {
         val darkCrop = value.darkWallpaperCrop.normalized()
         val effectiveSort = value.effectiveCatalogSort()
         context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit()
+            .putBoolean("glass_blur", value.blurEnabled)
+            .putBoolean("swipe_back", value.swipeBack)
+            .putInt("pager_mode", value.pagerMode)
+            .putString("studio_json", value.studioJson)
+            .putBoolean("studio_audio", value.musicEnabled)
+            .apply { studioSlots.forEach { putString("studio_$it", value.media[it]) } }
             .putString(KEY_HOME_LAYOUT, value.homeLayout.key)
             .putString(KEY_FONT_STYLE, value.fontStyle.key)
             .putString(KEY_THEME, value.themeMode.key)

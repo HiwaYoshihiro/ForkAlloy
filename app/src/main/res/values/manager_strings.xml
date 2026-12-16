@@ -166,7 +166,7 @@
     <string name="fa_perf_summary_auto_battery">Auto · Lite active (Battery Saver)</string>
     <string name="fa_perf_summary_auto_lowend">Auto · Lite active (low-end device)</string>
     <string name="fa_perf_summary_auto_std">Auto · Standard quality active</string>
-    <string name="fa_perf_summary_lite">Lite · Disables blur &amp; wallpaper for max speed</string>
+    <string name="fa_perf_summary_lite">Lite · Turns off glass and wallpaper blur</string>
     <string name="fa_perf_summary_quality">Liquid Glass and custom wallpaper</string>
     <string name="fa_settings_catalog_layout">Catalog Layout</string>
     <string name="fa_settings_catalog_layout_summary">Use a list or a compact two-column grid</string>
@@ -211,7 +211,7 @@
     <string name="fa_wallpaper_vertical">Vertical Position</string>
     <string name="fa_wallpaper_importing">Importing image…</string>
     <string name="fa_wallpaper_import_failed">Could not import selected image.</string>
-    <string name="fa_wallpaper_lite_hint">Wallpaper is hidden while Rendering Mode is in Lite.</string>
+    <string name="fa_wallpaper_lite_hint">Wallpaper blur is off in Lite mode.</string>
     <string name="fa_cd_wallpaper">Panorama Wallpaper</string>
 
     <!-- Scope, Backup, Diagnostics & Updates -->
@@ -261,4 +261,28 @@
     <string name="fa_layout_glass_label">Liquid Glass</string>
     <string name="fa_layout_glass_summary">Translucent dashboard and floating navigation</string>
     <string name="fa_glass_system">System</string>
+    <string name="studio_blur">Glass blur</string>
+    <string name="studio_back">Swipe back</string>
+    <string name="studio_pager">Tab gestures</string>
+    <string name="studio_native">Native</string>
+    <string name="studio_axis">Cross-axis</string>
+    <string name="studio_off">Off</string>
+    <string name="studio_studio">Theme studio</string>
+    <string name="studio_summary">Fonts, music, animated images and JSON</string>
+    <string name="studio_slot">Customize</string>
+    <string name="studio_all">All pages</string>
+    <string name="studio_hero">Status card</string>
+    <string name="studio_font">Custom font</string>
+    <string name="studio_music">Music</string>
+    <string name="studio_play">Play while open</string>
+    <string name="studio_choose">Choose file</string>
+    <string name="studio_clear">Remove</string>
+    <string name="studio_import">Import JSON</string>
+    <string name="studio_export">Export JSON</string>
+    <string name="studio_edit">Edit JSON</string>
+    <string name="studio_error">Invalid or unsupported file or theme</string>
+    <string name="studio_saved">Theme saved</string>
+    <string name="studio_reset">Reset JSON</string>
+    <string name="studio_lite">Enabling blur switches rendering to Quality</string>
+    <string name="studio_apply">Apply</string>
 </resources>

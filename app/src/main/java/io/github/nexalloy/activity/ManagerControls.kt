@@ -21,10 +21,11 @@ import io.github.nexalloy.R
 internal fun Panel(
     modifier: Modifier = Modifier,
     colors: Color = Color.Transparent,
+    id: String = "card",
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GlasmioCard(modifier, onClick = onClick) {
+    StudioCard(modifier, id, onClick) {
         Column(Modifier.background(colors), content = content)
     }
 }
@@ -85,11 +86,13 @@ internal fun ChoiceRow(
     startAction: @Composable () -> Unit,
     onSelectedIndexChange: (Int) -> Unit,
 ) {
-    GlasmioListPreference(
-        title = { Text(title) }, description = summary, icon = startAction,
-        values = items.indices.toList(), valueText = { items[it] },
-        selectedValue = selectedIndex.coerceIn(items.indices), onValueSelected = onSelectedIndexChange,
-    )
+    ValueRow(title, summary, startAction, endActions = {
+        GlasmioPopUpButton(
+            selected = selectedIndex.coerceIn(items.indices), items = items.indices.toList(),
+            label = { items[it] }, onSelected = onSelectedIndexChange,
+            modifier = Modifier.widthIn(max = 156.dp),
+        )
+    })
 }
 
 @Composable

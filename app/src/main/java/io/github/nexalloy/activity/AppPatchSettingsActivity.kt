@@ -84,15 +84,17 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
                 reduced = initialLite,
                 dark = isDark,
                 customAccent = uiPrefs.resolveAccent(),
-                fontStyle = uiPrefs.fontStyle,
+                prefs = uiPrefs,
             ) {
-                ManagerPatchDetailScreen(
-                    info = info,
-                    highlightPatch = null,
-                    service = service,
-                    serviceInfo = serviceInfo,
-                    onNavigateBack = { finish() },
-                )
+                DetailLayer("detail", uiPrefs.swipeBack, { finish() }) {
+                    ManagerPatchDetailScreen(
+                        info = info,
+                        highlightPatch = null,
+                        service = service,
+                        serviceInfo = serviceInfo,
+                        onNavigateBack = { finish() },
+                    )
+                }
             }
         }
     }

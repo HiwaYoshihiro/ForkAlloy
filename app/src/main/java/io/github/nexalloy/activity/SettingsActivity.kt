@@ -202,7 +202,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 reduced = liteActive,
                 dark = isDark,
                 customAccent = uiPrefs.resolveAccent(),
-                fontStyle = uiPrefs.fontStyle,
+                prefs = uiPrefs,
             ) {
                 ManagerRoot(
                     service = service,
