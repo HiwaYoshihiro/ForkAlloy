@@ -130,21 +130,41 @@ internal fun PatchActionSheet(
 ) {
     if (!show) return
     val colors = GlasmioTheme.colors
+    val shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)
+    val backdrop = LocalBlurBackdrop.current
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = Modifier.fillMaxWidth().semantics { paneTitle = title },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = Dp.Unspecified,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = colors.elevatedBackground.copy(alpha = .98f),
+        shape = shape,
+        containerColor = Color.Transparent,
         contentColor = colors.content,
-        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) },
-        dragHandle = {
-            Box(Modifier.padding(vertical = 10.dp).size(50.dp, 5.dp)
-                .background(colors.tertiaryContent, RoundedCornerShape(50)))
-        },
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
+        // Reuse Glasmio's sheet material over the wallpaper. Only the glass
+        // reaches the screen edges, with the original panel inset inside it.
+        GlasmioSheetSurface(
+            backdrop = backdrop,
+            shape = shape,
+            applyDragScale = false,
+            interactive = false,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.padding(top = 6.dp, bottom = 9.dp).size(58.dp, 4.dp)
+                    .background(colors.secondaryContent.copy(alpha = .55f), RoundedCornerShape(50)))
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                    content = content,
+                )
+            }
+        }
     }
 }
 

@@ -1232,7 +1232,7 @@ internal fun ManagerPatchDetailScreen(
             title = stringResource(R.string.fa_detail_actions_title),
             onDismissRequest = { showBulkSheet = false },
         ) {
-            GlasmioGroupedList(framed = false) {
+            Panel(Modifier.fillMaxWidth()) {
                 DisclosureRow(
                     title = stringResource(R.string.fa_detail_enable_all),
                     enabled = canEdit,
