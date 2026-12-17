@@ -116,6 +116,6 @@ For a pull request, include the affected versions, a short summary of the test r
 
 - **Runtime** — [LSPosed](https://github.com/LSPosed/LSPosed), [libxposed](https://github.com/libxposed), and [DexKit](https://github.com/NexAlloy/DexKit).
 - **Patches and extensions** — [ReVanced](https://github.com/ReVanced), [Morphe](https://morphe.software), and the [pinned extension sources](.gitmodules).
-- **Manager** — AndroidX and Jetpack Compose, [Glasmio](https://github.com/NEORUAA/Glasmio) (Apache-2.0), and Huawei’s HarmonyOS Sans. Earlier designs drew inspiration from [Aster](https://github.com/LyraVoid/Aster) and [KernelSU](https://github.com/tiann/KernelSU).
+- **Manager** — AndroidX and Jetpack Compose, [Glasmio](https://github.com/NEORUAA/Glasmio) (Apache-2.0), and Huawei’s HarmonyOS Sans. The dock and tab behavior are adapted from [KernelSU](https://github.com/tiann/KernelSU/tree/6f02d30148555d8bed2ac4a2da8e8063013bfa59/manager/app/src/main/java/me/weishu/kernelsu/ui) (GPL-3.0). KernelSU credits the Apache-2.0 `IosLiquidGlassNavigationBar` example from [compose-miuix-ui](https://github.com/compose-miuix-ui/miuix). Earlier manager designs drew inspiration from [Aster](https://github.com/LyraVoid/Aster).
 
 ForkAlloy is licensed under the [GNU General Public License v3.0](LICENSE). Third-party dependencies and bundled fonts retain their respective licenses.

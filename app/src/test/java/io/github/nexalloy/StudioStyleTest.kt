@@ -45,9 +45,10 @@ class StudioStyleTest {
     }
 
     @Test fun pagerClampsVelocityAndEdges() {
-        assertEquals(1, settlePage(.23f, 3f, 3))
-        assertEquals(0, settlePage(.23f, 0f, 3))
-        assertEquals(2, settlePage(2f, 10f, 3))
-        assertEquals(0, settlePage(0f, -3f, 3))
+        assertEquals(1, settlePage(.23f, 500f, 400f, 3))
+        assertEquals(0, settlePage(.23f, 300f, 400f, 3))
+        assertEquals(1, settlePage(1.8f, -500f, 400f, 3))
+        assertEquals(2, settlePage(2f, 500f, 400f, 3))
+        assertEquals(0, settlePage(0f, -500f, 400f, 3))
     }
 }

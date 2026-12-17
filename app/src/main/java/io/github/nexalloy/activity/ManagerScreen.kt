@@ -10,7 +10,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +52,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -75,6 +77,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -96,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import io.github.libxposed.service.XposedService
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
 import io.github.nexalloy.AppPatchInfo
@@ -107,7 +111,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -166,6 +172,8 @@ private val SessionEditsSaver = Saver<SessionEdits, ArrayList<ArrayList<String>>
     save = { arrayListOf(ArrayList(it.modified), ArrayList(it.pending)) },
     restore = { SessionEdits(it[0].toSet(), it[1].toSet()) },
 )
+
+private const val ManagerTabCount = 3
 
 @Composable
 internal fun ManagerRoot(
@@ -296,14 +304,17 @@ internal fun ManagerRoot(
         }
     }
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { ManagerTabCount })
+    val pagerFling = PagerDefaults.flingBehavior(pagerState, snapAnimationSpec = ManagerPagerSpring)
     val mainState = rememberSaveableStateHolder()
     var searchRequest by rememberSaveable { mutableIntStateOf(0) }
+    var tabNavigation by remember { mutableStateOf<Job?>(null) }
     fun navigateToTab(target: Int, focusSearch: Boolean = false) {
         subRoute = ManagerSubRoute.Main
-        scope.launch {
+        tabNavigation?.cancel()
+        tabNavigation = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (pagerState.currentPage != target || pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f) {
-                pagerState.animateScrollToPage(target, animationSpec = spring(dampingRatio = 1f, stiffness = 420f))
+                pagerState.animateManagerPage(target)
             }
             // Let the pager finish before the IME begins resizing the window.
             // Cancelling navigation also cancels the pending focus request.
@@ -321,7 +332,7 @@ internal fun ManagerRoot(
     BackHandler(enabled = true) {
         when {
             subRoute != ManagerSubRoute.Main -> subRoute = ManagerSubRoute.Main
-            pagerState.currentPage != 0 || pagerState.isScrollInProgress -> navigateToTab(0)
+            pagerState.currentPage != 0 || pagerState.isScrollInProgress || tabNavigation?.isActive == true -> navigateToTab(0)
             else -> onExitRoot()
         }
     }
@@ -370,14 +381,35 @@ internal fun ManagerRoot(
 
                 ManagerSubRoute.Main -> mainState.SaveableStateProvider("main") {
                     val dockPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 90.dp
-                    GlasmioBackdropHost(
-                        modifier = Modifier.fillMaxSize(),
-                        sampledContent = {
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = uiPrefs.pagerMode == 0,
-                                modifier = Modifier.fillMaxSize().managerPager(pagerState, uiPrefs.pagerMode),
-                            ) { page ->
+                    val transitionRunning = transition.isRunning || transition.currentState != transition.targetState
+                    val pageScrolling = pagerState.isScrollInProgress
+                    var adjacentTabsReady by remember { mutableStateOf(false) }
+                    // KernelSU prepares the other tabs after the first settled frame.
+                    // Keep the preload while this route is alive and skip it in Lite.
+                    LaunchedEffect(transitionRunning, pageScrolling, liteActive) {
+                        if (!liteActive && !transitionRunning && !pageScrolling && !adjacentTabsReady) {
+                            withFrameNanos { }
+                            adjacentTabsReady = true
+                        }
+                    }
+                    val dockBackdrop = if (LocalStudio.current.glass) rememberLayerBackdrop() else null
+                    val liveDockSource = if (dockBackdrop == null) Modifier else Modifier.glassBackdropSource(dockBackdrop)
+                    Box(Modifier.fillMaxSize()) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize().then(liveDockSource).managerPager(pagerState, uiPrefs.pagerMode),
+                            key = { studioPages[it] },
+                            beyondViewportPageCount = if (adjacentTabsReady && !liteActive) ManagerTabCount - 1 else 0,
+                            overscrollEffect = null,
+                            userScrollEnabled = uiPrefs.pagerMode == 0,
+                            pageNestedScrollConnection = if (uiPrefs.pagerMode == 1) ManagerPagerNestedScroll
+                                else PagerDefaults.pageNestedScrollConnection(pagerState, Orientation.Horizontal),
+                            flingBehavior = pagerFling,
+                        ) { page ->
+                            val active by remember(pagerState, page) {
+                                derivedStateOf { pagerState.settledPage == page }
+                            }
+                            CompositionLocalProvider(LocalStudioAnimations provides (active && subRoute == ManagerSubRoute.Main)) {
                                 StudioPage(studioPages[page]) {
                                     when (page) {
                                         0 ->
@@ -445,8 +477,8 @@ internal fun ManagerRoot(
                                     }
                                 }
                             }
-                        },
-                        overlayContent = {
+                        }
+                        GlasmioBackdropProvider(dockBackdrop ?: LocalGlassBackdrop.current) {
                             NavigationDock(
                                 pagerState, { navigateToTab(it) },
                                 search = {
@@ -455,8 +487,8 @@ internal fun ManagerRoot(
                                 },
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             )
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }

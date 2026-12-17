@@ -23,6 +23,7 @@ import java.io.File
 
 internal data class Studio(val prefs: ForkAlloyUiPreferences, val style: StudioStyle, val glass: Boolean)
 internal val LocalStudio = staticCompositionLocalOf<Studio> { error("Missing ManagerTheme") }
+internal val LocalStudioAnimations = compositionLocalOf { true }
 
 internal fun Context.studioFile(name: String): File {
     require(name.matches(Regex("asset-[0-9a-f-]{36}")))
@@ -117,7 +118,7 @@ internal fun StudioImage(name: String, panel: Boolean = false) {
         factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
         update = { it.setImageDrawable(image) }, modifier = Modifier.fillMaxSize(),
     )
-    if (image is AnimatedImageDrawable) DisposableEffect(image, owner) {
+    if (image is AnimatedImageDrawable && LocalStudioAnimations.current) DisposableEffect(image, owner) {
         image.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) image.start()
