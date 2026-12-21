@@ -48,7 +48,7 @@ Use [Theme studio](docs/themes/README.md) to customize the floating dock, page b
 
 ### Supported apps
 
-The catalog covers 27 app families across 28 Android packages. TikTok and TikTok Asia share a patch set. Features vary by app and version.
+The table covers 27 app families across 28 Android packages. TikTok and TikTok Asia share a patch set. Features vary by app and version.
 
 | Category | Apps |
 | --- | --- |
@@ -57,6 +57,18 @@ The catalog covers 27 app families across 28 Android packages. TikTok and TikTok
 | Google apps | Discover, Gboard, Gmail, Google Photos |
 | Tools and services | Amazon Shopping, Canva, ChatGPT, Photomath, Proton VPN, Speedtest |
 | Fitness and outdoors | AllTrails, Strava |
+
+Another [48 packages](app/src/main/java/io/github/nexalloy/CommunityWindowApps.kt) have opt-in screen timeout and screen capture controls. Grok, Discord, CapCut and Shopee Vietnam also support limiting AppsFlyer events without a completion listener. CapCut and AliExpress can suppress explicit Firebase Analytics events. Twitch can suppress manual Crashlytics logs and non-fatal reports. These controls cover specific SDK calls. Other telemetry may still be sent.
+
+Additional opt-in controls are available for WPS Office promotion cards, Claude screenshots, GitHub analytics and Copilot, Drive storage promotions and scanning, Translate suggestions, Maps sign-in prompts, CamScanner ad containers, Weibo feeds, WhatsApp typing indicators, Shopee updates, Auto Clicker analytics, Twitch crash reporting and Steam Store pages. Steam's options apply to the embedded store website. Support depends on the installed app version and the controls it uses.
+
+Additional opt-in controls include [AliExpress, Apple Music and Calculator](app/src/main/java/io/github/nexalloy/community/ported/media/MediaPatches.kt), [Chrome, Google News and Home](app/src/main/java/io/github/nexalloy/community/ported/google/GooglePatches.kt), and [DeepSeek, Grok and Discord](app/src/main/java/io/github/nexalloy/community/ported/social/SocialPatches.kt). Bitwarden can use the system UI font. Xiaomi Calendar and Media Editor have controls for usage statistics and push registration respectively. View filters only affect matching Android views. Discord's external browser option applies to HTTP(S) links launched through Android Custom Tabs.
+
+Claude can clear its embedded Sentry ingest DSN, Google Translate can keep Clearcut log events on its no-upload branch, and Twitch can disable Comscore audience and streaming measurement in addition to its crash-reporting controls. These options cover the named SDK methods in the inspected builds; they do not block unrelated telemetry.
+
+See the [community patch coverage notes](docs/community-ports.md) for version limitations, partial ports and local checks.
+
+The [Morphe community catalog](https://morphe-patches.software/#apps) was used to identify package names. ForkAlloy lists only the runtime controls it implements. Select individual packages in LSPosed and enable the controls you want. Keeping the screen awake increases battery use, especially on a launcher.
 
 See the [app registry](app/src/main/java/io/github/nexalloy/AppPatchInfo.kt) for patch sets and the [scope list](app/src/main/resources/META-INF/xposed/scope.list) for exact package names. A target app update can move or remove the code a patch relies on. Check the specific behavior you use after updating.
 

@@ -67,12 +67,37 @@ private fun DexKitBridge.findSectionGetters(suffixes: List<String>): List<Method
 
 // region Fingerprints
 
-internal val spotifyHomeSectionsGettersFingerprint = findMethodListDirect {
-    findSectionGetters(listOf("casita.v1.resolved.HomeStructure", "homeapi.proto.HomeStructure"))
+private const val HOME_PROTO = "com.spotify.casita.v1.resolved"
+private const val BROWSE_PROTO = "com.spotify.browsita.v1.resolved"
+
+// Inlined getters on 9.2.10. Resolve the lambda capturing ResolvedHome or the
+// mapper taking ResolvedBrowse, never a process-wide List method.
+private fun DexKitBridge.sectionReaders(proto: String, page: String): List<MethodData> {
+    val cls = getClassData("$proto.${page}Structure") ?: return emptyList()
+    val sections = cls.fields.single { !Modifier.isStatic(it.modifiers) }
+    return findMethod { matcher { addUsingField(sections.descriptor) } }.filter {
+        !it.isConstructor && if (page == "Home") {
+            it.name == "invoke" && it.paramCount == 0 &&
+                it.usingFields.any { read -> read.field.typeName == "$proto.HomeStructure" }
+        } else it.paramTypeNames.firstOrNull() == "$proto.ResolvedBrowse"
+    }
 }
 
-internal val spotifyBrowseSectionsGettersFingerprint = findMethodListDirect {
+private fun DexKitBridge.sectionCase(proto: String) =
+    getClassData("$proto.Section")!!.methods.single { it.isConstructor && it.paramCount == 0 }
+        .instructions.mapNotNull { it.fieldRef }.single { it.typeName == "int" && it.declaredClassName == "$proto.Section" }
+
+internal val spotifyHomeSectionCase = findFieldDirect { sectionCase(HOME_PROTO) }
+internal val spotifyBrowseSectionCase = findFieldDirect { sectionCase(BROWSE_PROTO) }
+
+internal val spotifyHomeSectionSources = findMethodListDirect {
+    findSectionGetters(listOf("casita.v1.resolved.HomeStructure", "homeapi.proto.HomeStructure"))
+        .ifEmpty { sectionReaders(HOME_PROTO, "Home") }
+}
+
+internal val spotifyBrowseSectionSources = findMethodListDirect {
     findSectionGetters(listOf("browsita.v1.resolved.BrowseStructure"))
+        .ifEmpty { sectionReaders(BROWSE_PROTO, "Browse") }
 }
 
 internal val spotifyEmbeddedAdPlaylistCtorFingerprint = findMethodDirect {
@@ -211,22 +236,44 @@ val HideAdSections = patch(
     name = "Hide ad sections",
     description = "Removes brand ad sections from the Spotify home and browse pages.",
 ) {
-    val homeGetters = ::spotifyHomeSectionsGettersFingerprint.dexMethodList
-    val browseGetters = ::spotifyBrowseSectionsGettersFingerprint.dexMethodList
-    check(homeGetters.isNotEmpty() || browseGetters.isNotEmpty()) {
-        "Could not find Spotify home or browse section getters"
-    }
-    homeGetters.forEach { getter ->
-        getter.hookMethod {
-            after { param ->
-                (param.result as? MutableList<*>)?.let { SpotifyAdSectionsFilter.removeHomeSections(it) }
+    val home = ::spotifyHomeSectionSources.dexMethodList
+    val browse = ::spotifyBrowseSectionSources.dexMethodList
+    check(home.isNotEmpty() || browse.isNotEmpty()) { "No Spotify section sources found" }
+    for ((isHome, sources) in listOf(true to home, false to browse)) {
+        for (source in sources) {
+            val method = source.toMethod()
+            if (List::class.java.isAssignableFrom(method.returnType)) {
+                method.hookMethod {
+                    after { param ->
+                        val list = param.result as? MutableList<*> ?: return@after
+                        if (isHome) SpotifyAdSectionsFilter.removeHomeSections(list)
+                        else SpotifyAdSectionsFilter.removeBrowseSections(list)
+                    }
+                }
+                continue
             }
-        }
-    }
-    browseGetters.forEach { getter ->
-        getter.hookMethod {
-            after { param ->
-                (param.result as? MutableList<*>)?.let { SpotifyAdSectionsFilter.removeBrowseSections(it) }
+            val proto = if (isHome) HOME_PROTO else BROWSE_PROTO
+            val page = if (isHome) "Home" else "Browse"
+            val response = classLoader.loadClass("$proto.Resolved$page")
+            val structure = classLoader.loadClass("$proto.${page}Structure")
+            val pageField = response.declaredFields.single { it.type == structure }.apply { isAccessible = true }
+            val items = structure.declaredFields.single { !Modifier.isStatic(it.modifiers) }.apply { isAccessible = true }
+            val case = if (isHome) ::spotifyHomeSectionCase.field else ::spotifyBrowseSectionCase.field
+            case.isAccessible = true
+            val captures = method.declaringClass.declaredFields.filter {
+                !Modifier.isStatic(it.modifiers) && it.type.isAssignableFrom(response)
+            }.onEach { it.isAccessible = true }
+            method.hookMethod {
+                before { param ->
+                    runCatching {
+                        val model = if (isHome) captures.firstNotNullOfOrNull {
+                            it.get(param.thisObject)?.takeIf(response::isInstance)
+                        } else param.args.firstOrNull()
+                        val data = pageField.get(model ?: return@before) ?: return@before
+                        val list = items.get(data) as? MutableList<*> ?: return@before
+                        SpotifyAdSectionsFilter.removeByCase(list, case, isHome)
+                    }
+                }
             }
         }
     }
@@ -480,6 +527,15 @@ internal object SpotifyReflection {
 internal object SpotifyAdSectionsFilter {
     private val HOME_AD_FEATURE_TYPES = intArrayOf(20, 21)
     private val BROWSE_AD_SECTION_TYPES = intArrayOf(6)
+
+    fun removeByCase(sections: MutableList<*>, case: Field, home: Boolean) {
+        val ads = if (home) HOME_AD_FEATURE_TYPES else BROWSE_AD_SECTION_TYPES
+        fun isAd(item: Any?) = case.declaringClass.isInstance(item) && case.getInt(item) in ads
+        if (sections.none(::isAd)) return
+        SpotifyReflection.makeProtobufListMutable(sections)
+        val iterator = sections.iterator()
+        while (iterator.hasNext()) if (isAd(iterator.next())) iterator.remove()
+    }
 
     fun removeHomeSections(sections: MutableList<*>) {
         if (sections.isEmpty()) return

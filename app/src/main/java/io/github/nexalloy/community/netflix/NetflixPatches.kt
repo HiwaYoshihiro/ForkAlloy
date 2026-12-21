@@ -94,19 +94,14 @@ internal val netflixShouldDisablePipFieldFingerprint = findFieldDirect {
     }.single()
 }
 
-internal val netflixShouldDisablePipCtorsFingerprint = findMethodListDirect {
-    val field = netflixShouldDisablePipFieldFingerprint()
-    field.declaredClass.methods.filter { it.name == "<init>" }
-}
-
-internal val netflixGetShouldDisablePipFingerprint = findMethodListDirect {
-    findMethod {
-        matcher {
-            name = "getShouldDisablePip"
-            returnType = "boolean"
-            paramCount = 0
-        }
-    }.filter { !Modifier.isAbstract(it.modifiers) }
+// Some builds inline the getter. Keep the constructors and any remaining getters
+// together so the absence of the optional getter is not a failed patch.
+internal val netflixPipAccessorsFingerprint = findMethodListDirect {
+    val owner = netflixShouldDisablePipFieldFingerprint().declaredClass
+    owner.methods.filter {
+        it.isConstructor || (it.name == "getShouldDisablePip" && it.returnTypeName == "boolean" &&
+            it.paramCount == 0 && !Modifier.isAbstract(it.modifiers))
+    }
 }
 
 internal val netflixScreenBrightnessFingerprint = findMethodDirect {
@@ -143,33 +138,18 @@ val EnablePictureInPicture = patch(
     name = "Enable Picture-in-Picture",
     description = "Forces DeviceConfigData.shouldDisablePip off so Picture-in-Picture stays available.",
 ) {
-    var landed = 0
-
-    if (layer("netflix:pip:field") {
-            val pipField = ::netflixShouldDisablePipFieldFingerprint.field.apply { isAccessible = true }
-            val ctors = ::netflixShouldDisablePipCtorsFingerprint.dexMethodList
-            check(ctors.isNotEmpty()) { "No constructors found for shouldDisablePip owner" }
-            ctors.forEach { ctor ->
-                ctor.hookMethod {
-                    after { param ->
-                        val target = param.thisObject ?: return@after
-                        pipField.setBoolean(target, false)
-                    }
-                }
+    val field = ::netflixShouldDisablePipFieldFingerprint.field.apply { isAccessible = true }
+    val accessors = ::netflixPipAccessorsFingerprint.dexMethodList
+    check(accessors.isNotEmpty()) { "No PiP configuration accessors found" }
+    accessors.forEach { accessor ->
+        if (accessor.isConstructor) {
+            accessor.hookMethod {
+                after { param -> param.thisObject?.let { field.setBoolean(it, false) } }
             }
+        } else {
+            accessor.hookMethod { before { it.result = false } }
         }
-    ) landed++
-
-    if (layer("netflix:pip:getter") {
-            val getters = ::netflixGetShouldDisablePipFingerprint.dexMethodList
-            check(getters.isNotEmpty()) { "No getShouldDisablePip getter on this build" }
-            getters.forEach { getter ->
-                getter.hookMethod { before { it.result = false } }
-            }
-        }
-    ) landed++
-
-    check(landed > 0) { "No Netflix Picture-in-Picture hook resolved" }
+    }
 }
 
 val RespectRotationLock = patch(

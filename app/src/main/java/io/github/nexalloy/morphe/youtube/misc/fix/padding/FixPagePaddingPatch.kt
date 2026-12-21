@@ -39,10 +39,12 @@ internal val fixPagePaddingPatch = patch {
         })
     }
 
-    val setPadding = ::searchResultsListSetPaddingMethod.method
     val listFingerprints = mutableListOf<Fingerprint>(SearchResultsListBottomPaddingFingerprint)
     if (is_20_26_or_greater) listFingerprints += FeedListPaddingFingerprint
     listFingerprints.forEach { fingerprint ->
+        // Search now calls View.setPadding while the feed still calls RecyclerView.setPadding.
+        val setPadding = if (fingerprint === FeedListPaddingFingerprint) ::feedListSetPaddingMethod.method
+            else ::searchResultsListSetPaddingMethod.method
         fingerprint.hookMethod(scopedHook(setPadding) {
             before {
                 if (innerDepth == 0) {

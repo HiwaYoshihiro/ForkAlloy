@@ -478,7 +478,8 @@ internal object ReorderedListSectionFingerprint : Fingerprint(
             definingClass = "Ljava/util/ArrayList;",
             name = "<init>",
             parameters = listOf("Ljava/util/Collection;"),
-            location = MatchAfterWithin(3)
+            // YouTube 21.50 checks list equality before copying the section.
+            location = MatchAfterWithin(32)
         ),
         methodCall(definingClass = "Ljava/util/List;", name = "indexOf"),
         methodCall(definingClass = "Ljava/util/Collections;", name = "swap", location = MatchAfterWithin(3)),

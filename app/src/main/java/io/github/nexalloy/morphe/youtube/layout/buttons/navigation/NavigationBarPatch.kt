@@ -280,7 +280,7 @@ val NavigationBar = patch(
     SearchResultsListBottomPaddingFingerprint.hookMethod(scopedHook(::searchResultsListSetPaddingMethod.method) {
         after {
             if (innerDepth == 0 && NavigationBarPatch.isTranslucentNavigationBarBackgroundForced()) {
-                (it.thisObject as ViewGroup).clipToPadding = false
+                (it.thisObject as? ViewGroup)?.clipToPadding = false
             }
         }
     })

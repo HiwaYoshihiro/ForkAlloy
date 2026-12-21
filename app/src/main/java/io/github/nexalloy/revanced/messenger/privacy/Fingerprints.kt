@@ -129,7 +129,8 @@ val inboxVisibilityLogFingerprint = findMethodDirect {
     val name = code.indexOfFirst { it.string == "inbox2_vr" }
     code.drop(name + 1).first {
         it.opcode == OP_INVOKE_VIRTUAL && it.methodRef?.let { m ->
-            m.returnTypeName == "void" && m.paramTypeNames == listOf(event)
+            m.returnTypeName == "void" && (m.paramTypeNames == listOf(event) ||
+                m.paramTypeNames == listOf(event, "com.facebook.auth.usersession.FbUserSession"))
         } == true
     }.methodRef!!
 }

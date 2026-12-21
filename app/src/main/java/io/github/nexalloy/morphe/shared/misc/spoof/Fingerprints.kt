@@ -166,8 +166,16 @@ val cronetReadResponseMethod = findMethodDirect {
 
 val cronetDataSpecField = findFieldDirect {
     val dataSpecType = cronetReadResponseMethod().paramTypes[1].descriptor
-    CronetDataSourceReadFingerprint().declaredClass!!.fields.single {
-        it.type.descriptor == dataSpecType
+    val read = CronetDataSourceReadFingerprint()
+    val candidates = read.declaredClass!!.fields.filter { it.type.descriptor == dataSpecType }
+    // 21.50 stores two DataSpecs. Use the one passed to the response reader.
+    candidates.singleOrNull() ?: run {
+        val call = CronetDataSourceReadFingerprint.instructionMatches[1]
+        val register = checkNotNull(call.instruction.registerOrNull(2))
+        val source = read.instructions.take(call.index).takeLast(4).last {
+            it.fieldRef?.type?.descriptor == dataSpecType && it.registerOrNull(0) == register
+        }
+        candidates.single { it.descriptor == source.fieldRef!!.descriptor }
     }
 }
 

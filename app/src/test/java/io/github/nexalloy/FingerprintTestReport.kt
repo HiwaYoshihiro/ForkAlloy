@@ -32,6 +32,21 @@ object FingerprintTestReport {
     private val apks = linkedMapOf<String, Apk>()
     private var startedAt = Instant.now().toString()
 
+    // These packages keep their direct finders in the patch file itself.
+    private val communityFiles = mapOf(
+        "com.amazon.mShop.android.shopping" to "AmazonPatchesKt",
+        "com.canva.editor" to "CanvaPatchesKt",
+        "com.google.android.inputmethod.latin" to "GboardPatchesKt",
+        "com.netflix.mediaclient" to "NetflixPatchesKt",
+        "com.openai.chatgpt" to "ChatGptPatchesKt",
+        "com.pinterest" to "PinterestPatchesKt",
+        "com.shazam.android" to "ShazamPatchesKt",
+        "com.spotify.music" to "SpotifyPatchesKt",
+        "org.zwanoo.android.speedtest" to "SpeedtestPatchesKt",
+    )
+
+    val communityFileByApp = communityFiles.values.associateBy { it.removeSuffix("PatchesKt").lowercase() }
+
     fun appFor(path: Path): String? = when {
         path.name.startsWith("com.google.android.youtube") -> "youtube"
         path.name.startsWith("com.google.android.apps.youtube.music") -> "music"
@@ -50,8 +65,13 @@ object FingerprintTestReport {
         path.name.startsWith("com.alltrails.alltrails") -> "alltrails"
         path.name.startsWith("ch.protonvpn.android") -> "protonvpn"
         path.name.startsWith("com.google.android.gm") -> "gmail"
+        listOf("ai.x.grok", "com.discord", "com.lemon.lvoverseas", "com.shopee.vn").any {
+            path.name.startsWith("$it-") || path.name == "$it.apk"
+        } -> "appsflyer"
         path.name.startsWith("com.soundcloud.android") -> "soundcloud"
-        else -> null
+        else -> communityFiles.entries.firstOrNull { (pkg, _) ->
+            path.name == "$pkg.apk" || path.name.startsWith("$pkg-")
+        }?.value?.removeSuffix("PatchesKt")?.lowercase()
     }
 
     fun start(paths: List<Path>) {

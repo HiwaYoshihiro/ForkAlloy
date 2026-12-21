@@ -410,3 +410,15 @@ Chú thích tự ghi nguồn của chính fork đã bị xoá. README của fork
 - [`fork-commits/9d5b7bf-to-aac4900-DownloadMediaHook.diff`](evidence/fork-commits/9d5b7bf-to-aac4900-DownloadMediaHook.diff): toàn bộ thay đổi của `DownloadMediaHook.java`.
 - [`fork-commits/commit-objects-2026-11-24.txt`](evidence/fork-commits/commit-objects-2026-11-24.txt): nội dung thô của năm commit ngày 24/11/2026.
 - [`nightly-apk-markers.txt`](evidence/nightly-apk-markers.txt): APK đã công bố.
+
+## Community runtime ports
+
+The [Morphe catalog](https://morphe-patches.software/#apps) provides the package and feature index. Runtime targets and behavior were adapted from these projects.
+
+- [hxreborn/morphe-patches](https://github.com/hxreborn/morphe-patches) and [Quantro100/Morphe-patches](https://github.com/Quantro100/Morphe-patches) for AliExpress promotion and UT tracking signatures. The DeepSeek analytics and automatic update matchers also follow hxreborn's fingerprints.
+- [XXLC/grok-morphe-patches](https://github.com/XXLC/grok-morphe-patches) for the Grok analytics and Hightouch signatures.
+- [Nich87/nich87-patches](https://github.com/Nich87/nich87-patches) for Apple Music song equality and [toidicakhia/morphe-app-patches](https://github.com/toidicakhia/morphe-app-patches) for Calculator's AppLovin crash reporter.
+- [ch3thanhs/stylus](https://github.com/ch3thanhs/stylus) for the Bitwarden font resource filter.
+- [bearinmindcat/morphe-patches](https://github.com/bearinmindcat/morphe-patches) for Xiaomi app behavior and the Google Translate Clearcut sampler anchor. The CN Media Editor uses its own push callback.
+- [WaggBR/Wagg13Patch_Morphe](https://github.com/WaggBR/Wagg13Patch_Morphe) for clearing Claude's embedded Sentry DSN.
+- [Dabrogost/Twitch-Proxy-Patches](https://github.com/Dabrogost/Twitch-Proxy-Patches) for the Twitch Comscore measurement controls.

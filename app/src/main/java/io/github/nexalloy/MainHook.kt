@@ -33,6 +33,11 @@ class MainHook : XposedModule() {
         val processName = runCatching { Application.getProcessName() }.getOrNull()
         if (!appInfo.allowsProcess(processName)) return
 
+        // Avoid initializing the patch engine in opt-in framework-only apps until requested.
+        if (appInfo in communityWindowApps) {
+            val prefs = getRemotePreferences(param.packageName)
+            if (appInfo.patches.none { prefs.getBoolean(it.name, false) }) return
+        }
         this.param = param
 
         runCatching {
@@ -82,10 +87,13 @@ class MainHook : XposedModule() {
 
 context(xposed: XposedInterface)
 fun inContext(lpparam: PackageReadyParam, f: (Application) -> Unit) {
-    val appClazz = XposedHelpers.findClass(lpparam.applicationInfo.className, lpparam.classLoader)
+    val appClazz = lpparam.applicationInfo.className?.let {
+        XposedHelpers.findClass(it, lpparam.classLoader)
+    } ?: Application::class.java
     appClazz.getMethod("onCreate").hookMethod {
         before {
             val app = it.thisObject as Application
+            if (app.packageName != lpparam.packageName) return@before
             Utils.setContext(app)
             f(app)
             if (modulePath.startsWith("/data/app/")) {

@@ -78,7 +78,7 @@ internal object FeedListPaddingFingerprint : Fingerprint(
 /**
  * Sets the bottom padding of the list of the search results page, laid out behind the navigation bar,
  * to the navigation bar height plus the bottom window inset, once the window insets are known.
- * The list is the RecyclerView field of the search results fragment.
+ * The fragment exposes the list directly or through a provider.
  */
 @StrictQuery
 internal object SearchResultsListBottomPaddingFingerprint : Fingerprint(
@@ -88,20 +88,37 @@ internal object SearchResultsListBottomPaddingFingerprint : Fingerprint(
         fieldAccess(
             opcode = Opcode.IGET_OBJECT,
             definingClass = { SearchResultsFragmentOnCreateViewFingerprint().declaredClass!!.descriptor },
-            type = { "Landroid/support/v7/widget/RecyclerView;" }
+            // Prefer the legacy direct reference when both callbacks are present.
+            type = {
+                val recycler = "Landroid/support/v7/widget/RecyclerView;"
+                val fragment = SearchResultsFragmentOnCreateViewFingerprint().declaredClass!!
+                val direct = Fingerprint(
+                    returnType = "V",
+                    parameters = listOf("Ljava/lang/Object;"),
+                    filters = listOf(
+                        fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = fragment.descriptor, type = recycler),
+                        methodCall(definingClass = recycler, name = "getPaddingRight", location = MatchAfterImmediately()),
+                        methodCall(definingClass = recycler, name = "setPadding", location = MatchAfterWithin(12)),
+                    )
+                )
+                if (direct.matchAllOrNull() != null) recycler else "L"
+            },
         ),
+        methodCall(name = "getPaddingLeft", location = MatchAfterWithin(24)),
+        methodCall(name = "getPaddingTop", location = MatchAfterWithin(12)),
+        methodCall(name = "getPaddingRight", location = MatchAfterWithin(12)),
         methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "getPaddingRight",
-            location = MatchAfterImmediately()
-        ),
-        methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
+            parameters = listOf("I", "I", "I", "I"),
             name = "setPadding",
             location = MatchAfterWithin(12)
         )
     )
 )
+
+@get:RequireAppVersion(minVersion = "20.26.000")
+internal val feedListSetPaddingMethod = findMethodDirect {
+    FeedListPaddingFingerprint.instructionMatches.last().instruction.methodRef!!
+}
 
 internal val searchResultsListSetPaddingMethod = findMethodDirect {
     SearchResultsListBottomPaddingFingerprint.instructionMatches.last().instruction.methodRef!!

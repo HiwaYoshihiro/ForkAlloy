@@ -158,7 +158,8 @@ class FingerprintsKtTest(val apkPath: Path) {
 
             // Test val properties on FingerprintsKt (may not exist if all fingerprints are objects).
             val fingerprintsKtClass = try {
-                classLoader.loadClass("${group.package_name}.FingerprintsKt")
+                val file = FingerprintTestReport.communityFileByApp[app] ?: "FingerprintsKt"
+                classLoader.loadClass("${group.package_name}.$file")
             } catch (_: ClassNotFoundException) {
                 null
             }
@@ -303,6 +304,7 @@ class FingerprintsKtTest(val apkPath: Path) {
                 }.toList().toMutableList()
 
         val appRoot = when (app) {
+            "appsflyer" -> "src/main/java/io/github/nexalloy/community/appsflyer"
             "alltrails", "protonvpn" -> "src/main/java/io/github/nexalloy/hoodles/morphe/$app"
             "gmail" -> "src/main/java/io/github/nexalloy/mrxsin/gmail"
             "soundcloud" -> "src/main/java/io/github/nexalloy/v4n1x/morphe/soundcloud"
@@ -310,7 +312,9 @@ class FingerprintsKtTest(val apkPath: Path) {
                 "src/main/java/io/github/nexalloy/revanced/$app"
             else -> "src/main/java/io/github/nexalloy/morphe/$app"
         }
-        val packageNames = findFingerprintPackages(appRoot)
+        val packageNames = if (app in FingerprintTestReport.communityFileByApp) {
+            mutableListOf("io.github.nexalloy.community.$app")
+        } else findFingerprintPackages(appRoot)
 
         // Add shared fingerprints packages.
         if (app == "youtube" || app == "music") {

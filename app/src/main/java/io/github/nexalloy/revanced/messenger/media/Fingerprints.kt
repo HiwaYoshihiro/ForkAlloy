@@ -108,16 +108,9 @@ private class StorySave(bridge: DexKitBridge, code: List<InstructionData>) {
                     it.methodRef?.paramCount == 0 &&
                     it.methodRef?.returnTypeName == "boolean"
             }.methodRef!!
-            val predicateCode = bridge.findMethod {
-                matcher {
-                    declaredClass = predicateCall.declaredClassName
-                    name = predicateCall.name
-                    returnType = "boolean"
-                    paramCount = 0
-                }
-            }.single().instructions
-            saveable = predicateCode.filter { it.opcode == OP_INSTANCE_OF }.map { it.classRef!!.name }
-            check(saveable.isNotEmpty()) { "no saveable card types in ${predicateCall.descriptor}" }
+            // Messenger now overrides this predicate per card. Dispatch on the actual card
+            // so both the old type checks and the new overrides retain their conditions.
+            saveable = listOf("@${predicateCall.declaredClassName}#${predicateCall.name}")
         }
 
         // The label resource is the second operand of the String lookup; the item id is the last
@@ -196,10 +189,25 @@ val videoTranscodeFingerprint = findMethodDirect {
 val videoSizeFieldFingerprint = findFieldDirect {
     cachedPerBridge(videoSizeFieldBridgeCache, this) {
         val code = videoTranscodeFingerprint().instructions
+        // Multiple bitrate calculations use 8000. The passthrough comparison uses
+        // the duration and original file size from the Uri metadata reader.
+        val meta = videoMetadataReaderFingerprint().returnTypeName
         val margin = code.indices.single { i ->
             code[i].opcode == OP_CONST_WIDE_16 && code[i].literal == 8000L &&
-                (i + 1..minOf(i + 8, code.lastIndex)).any { code[it].opcode == OP_CMP_LONG }
+                (i + 1..minOf(i + 8, code.lastIndex)).any { code[it].opcode == OP_CMP_LONG } &&
+                (maxOf(0, i - 4) until i).any {
+                    code[it].opcode == OP_IGET_WIDE && code[it].fieldRef?.declaredClassName == meta
+                }
         }
+        val comparison = code.drop(margin).first { it.opcode == OP_CMP_LONG }
+        val lhs = comparison.registerOrNull(1)
+        // Messenger 591 hoists size to a wide register before the bitrate calculation.
+        val hoisted = (1 until margin).singleOrNull { i ->
+            code[i].opcode in 0x04..0x06 && code[i].registerOrNull(0) == lhs &&
+                code[i - 1].opcode == OP_IGET_WIDE && code[i - 1].registerOrNull(0) == code[i].registerOrNull(1) &&
+                code[i - 1].fieldRef?.declaredClassName == meta
+        }
+        if (hoisted != null) return@cachedPerBridge code[hoisted - 1].fieldRef!!
         val reads = (margin downTo 0).map { code[it] }.filter { it.opcode == OP_IGET_WIDE }.take(2)
         val size = reads[1].fieldRef!!
         check(size.declaredClassName == reads[0].fieldRef!!.declaredClassName && size.typeName == "long")
@@ -208,9 +216,8 @@ val videoSizeFieldFingerprint = findFieldDirect {
 }
 
 val videoMetadataReaderFingerprint = findMethodDirect {
-    val meta = videoSizeFieldFingerprint().declaredClassName
     videoTranscodeFingerprint().invokes.single {
-        Modifier.isStatic(it.modifiers) && it.returnTypeName == meta &&
+        Modifier.isStatic(it.modifiers) && it.returnTypeName != "void" &&
             it.paramTypeNames == listOf("android.content.Context", "android.net.Uri", "boolean")
     }
 }

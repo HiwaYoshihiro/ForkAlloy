@@ -93,7 +93,7 @@ val appPatchConfigurations: List<AppPatchInfo> = listOf(
     AppPatchInfo("Speedtest", SPEEDTEST_PACKAGE_NAME, { SpeedtestPatches }),
     AppPatchInfo("Shazam", SHAZAM_PACKAGE_NAME, { ShazamPatches }),
     AppPatchInfo("Gboard", GBOARD_PACKAGE_NAME, { GboardPatches }),
-)
+) + communityWindowApps
 
 val appPatchByPackage: Map<String, AppPatchInfo> = appPatchConfigurations.associateBy { it.packageName }
 val dexSourceByPackage: Map<String, DexSource> = appPatchConfigurations.associate { it.packageName to it.dexSource }
