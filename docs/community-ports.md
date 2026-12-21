@@ -22,10 +22,8 @@ All switches default to off. Enable the package in LSPosed, select its switches 
 
 ## Remaining catalog gaps
 
-- HyperOS Launcher, Gallery and Weather ship without DEX entries in the inspected APKs. The upstream Java fingerprints cannot resolve in these files.
-- Offline Games needs a version-specific native implementation. QQ language resources, Play Store theme resources, Clock extensions and Shizuku discovery remain unported.
-- CapCut retains the existing AppsFlyer and Firebase event controls. No further verified runtime controls were added for CapCut, Facebook Aura, Gemini or Bilibili.
-- MT Manager, Excel, Word, Scene and Termux have no new runtime controls. Their catalog entries involve licensing, identity, signing or installation changes.
+- The generic Keep screen awake and Protect screen content controls were removed, along with 16 packages that had no remaining runtime patches: MT Manager, Offline Games, Google Play Store, Facebook Aura, Gemini, Clock, Excel, Word, Xiaomi Gallery, HyperOS Launcher, Xiaomi Weather, Scene, QQ, Termux, Shizuku and Bilibili. HyperOS Launcher, Gallery and Weather also ship without DEX entries in the inspected APKs, while Offline Games needs a version-specific native implementation.
+- CapCut retains the existing AppsFlyer and Firebase event controls. No further verified runtime controls were added for CapCut.
 - The Weibo comment ad signature did not match the inspected build. Its switch was removed. Other Weibo controls remain available.
 
 ## Verification

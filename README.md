@@ -58,7 +58,7 @@ The table covers 27 app families across 28 Android packages. TikTok and TikTok A
 | Tools and services | Amazon Shopping, Canva, ChatGPT, Photomath, Proton VPN, Speedtest |
 | Fitness and outdoors | AllTrails, Strava |
 
-Another [48 packages](app/src/main/java/io/github/nexalloy/CommunityWindowApps.kt) have opt-in screen timeout and screen capture controls. Grok, Discord, CapCut and Shopee Vietnam also support limiting AppsFlyer events without a completion listener. CapCut and AliExpress can suppress explicit Firebase Analytics events. Twitch can suppress manual Crashlytics logs and non-fatal reports. These controls cover specific SDK calls. Other telemetry may still be sent.
+[32 additional packages](app/src/main/java/io/github/nexalloy/CommunityApps.kt) have opt-in runtime controls. Grok, Discord, CapCut and Shopee Vietnam support limiting AppsFlyer events without a completion listener. CapCut and AliExpress can suppress explicit Firebase Analytics events. Twitch can suppress manual Crashlytics logs and non-fatal reports. These controls cover specific SDK calls. Other telemetry may still be sent.
 
 Additional opt-in controls are available for WPS Office promotion cards, Claude screenshots, GitHub analytics and Copilot, Drive storage promotions and scanning, Translate suggestions, Maps sign-in prompts, CamScanner ad containers, Weibo feeds, WhatsApp typing indicators, Shopee updates, Auto Clicker analytics, Twitch crash reporting and Steam Store pages. Steam's options apply to the embedded store website. Support depends on the installed app version and the controls it uses.
 
@@ -68,7 +68,7 @@ Claude can clear its embedded Sentry ingest DSN, Google Translate can keep Clear
 
 See the [community patch coverage notes](docs/community-ports.md) for version limitations, partial ports and local checks.
 
-The [Morphe community catalog](https://morphe-patches.software/#apps) was used to identify package names. ForkAlloy lists only the runtime controls it implements. Select individual packages in LSPosed and enable the controls you want. Keeping the screen awake increases battery use, especially on a launcher.
+The [Morphe community catalog](https://morphe-patches.software/#apps) was used to identify package names. ForkAlloy lists only the runtime controls it implements. Select individual packages in LSPosed and enable the controls you want.
 
 See the [app registry](app/src/main/java/io/github/nexalloy/AppPatchInfo.kt) for patch sets and the [scope list](app/src/main/resources/META-INF/xposed/scope.list) for exact package names. A target app update can move or remove the code a patch relies on. Check the specific behavior you use after updating.
 

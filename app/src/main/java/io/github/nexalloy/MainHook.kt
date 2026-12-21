@@ -34,7 +34,7 @@ class MainHook : XposedModule() {
         if (!appInfo.allowsProcess(processName)) return
 
         // Avoid initializing the patch engine in opt-in framework-only apps until requested.
-        if (appInfo in communityWindowApps) {
+        if (appInfo in communityApps) {
             val prefs = getRemotePreferences(param.packageName)
             if (appInfo.patches.none { prefs.getBoolean(it.name, false) }) return
         }

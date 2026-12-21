@@ -4,11 +4,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class CommunityWindowAppsTest {
+class CommunityAppsTest {
     @Test
     fun packagePortsAreRegisteredOnceAndRemainOptIn() {
         assertTrue(portedPatchesForPackage("unknown.package").isEmpty())
-        for (app in communityWindowApps) {
+        for (app in communityApps) {
             val ports = portedPatchesForPackage(app.packageName)
             val names = app.patches.map { it.name }
             assertEquals(names.distinct(), names, app.packageName)
@@ -20,17 +20,18 @@ class CommunityWindowAppsTest {
     }
 
     @Test
-    fun newAppsAreOptInAndPackageScoped() {
-        for (app in communityWindowApps) {
+    fun communityAppsAreOptInAndPackageScoped() {
+        for (app in communityApps) {
             assertTrue(app.patches.none { it.use }, app.packageName)
             assertTrue(app.allowedProcesses.isEmpty())
-            assertTrue(app.patches.map { it.name }.containsAll(listOf("Keep screen awake", "Protect screen content")))
+            assertTrue(app.patches.isNotEmpty(), app.packageName)
+            assertTrue(app.patches.none { it.name in setOf("Keep screen awake", "Protect screen content") })
         }
     }
 
     @Test
     fun telemetryTargetsAreExplicit() {
-        fun packages(name: String) = communityWindowApps.filter { app ->
+        fun packages(name: String) = communityApps.filter { app ->
             app.patches.any { it.name == name }
         }.map { it.packageName }.toSet()
 
