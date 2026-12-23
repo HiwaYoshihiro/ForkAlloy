@@ -263,6 +263,18 @@
     <string name="fa_update_check_failed">Không thể kiểm tra cập nhật.</string>
     <string name="fa_update_up_to_date">ForkAlloy đang ở phiên bản mới nhất.</string>
     <string name="fa_update_found_title">Đã có phiên bản ForkAlloy %1$s</string>
+    <string name="fa_update_now">Cập nhật ngay</string>
+    <string name="fa_update_open_page">Mở trang web</string>
+    <string name="fa_update_downloading_title">Đang tải ForkAlloy %1$s</string>
+    <string name="fa_update_downloading_progress">%1$s / %2$s (%3$d%%)</string>
+    <string name="fa_update_downloading_indeterminate">Đã tải %1$s</string>
+    <string name="fa_update_verifying">Đang xác minh gói cài đặt…</string>
+    <string name="fa_update_installing">Đang cài đặt bản cập nhật…</string>
+    <string name="fa_update_failed">Cập nhật thất bại: %1$s</string>
+    <string name="fa_update_allow_unknown">Hãy cấp quyền cài đặt cho ForkAlloy rồi nhấn Cập nhật lại.</string>
+    <string name="fa_update_root_fallback">Cài đặt qua Root không khả dụng, đang mở trình cài đặt hệ thống…</string>
+    <string name="fa_update_verify_failed">Xác minh APK thất bại (%1$s)</string>
+    <string name="fa_update_retry">Thử lại</string>
 
     <!-- Additional Xposed string translations -->
     <string name="app_description">ForkAlloy — Mô-đun LSPosed của HiwaYoshihiro, xây dựng trên Morphe, ReVanced và NexAlloy.</string>

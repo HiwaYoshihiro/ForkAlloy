@@ -35,6 +35,7 @@ import io.github.nexalloy.revanced.instagram.download.MediaDownloadCore
 import io.github.nexalloy.revanced.instagram.download.MediaResolver
 import io.github.nexalloy.revanced.instagram.download.MediaSaver
 import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -64,22 +65,23 @@ val StoryMentions = patch(
     val page = itemField.declaringClass
     val viewField = generateSequence<Class<*>>(page) { it.superclass }.flatMap { it.declaredFields.asSequence() }
         .single { !Modifier.isStatic(it.modifiers) && it.type.name == REEL_VIEW_GROUP }.apply { isAccessible = true }
-    val mentions = MetaFieldAccessor(
+    val mentions = metaFieldAccessor(
         ::storyMediaPojoFieldFingerprint.fieldOrNull,
-        ::mediaReelMentionsFieldFingerprint.fieldOrNull,
-        ::mediaReelMentionsGetterFingerprint.methodOrNull,
+        ::mediaReelMentionsFieldFingerprint,
+        ::mediaReelMentionsGetterFingerprint,
     )
     check(mentions.isAvailable) { "no reel_mentions accessor found" }
     Mentions.mentionsAccessor = mentions
-    Mentions.fullNameAccessor = MetaFieldAccessor(
-        ::storyUserPojoFieldFingerprint.fieldOrNull,
-        ::userFullNameFieldFingerprint.fieldOrNull,
-        ::userFullNameGetterFingerprint.methodOrNull,
+    val storyUserPojo = ::storyUserPojoFieldFingerprint.fieldOrNull
+    Mentions.fullNameAccessor = metaFieldAccessor(
+        storyUserPojo,
+        ::userFullNameFieldFingerprint,
+        ::userFullNameGetterFingerprint,
     )
-    Mentions.pictureAccessor = MetaFieldAccessor(
-        ::storyUserPojoFieldFingerprint.fieldOrNull,
-        ::userProfilePicFieldFingerprint.fieldOrNull,
-        ::userProfilePicGetterFingerprint.methodOrNull,
+    Mentions.pictureAccessor = metaFieldAccessor(
+        storyUserPojo,
+        ::userProfilePicFieldFingerprint,
+        ::userProfilePicGetterFingerprint,
     )
     Mentions.userType = ::storyUserClassFingerprint.clazz
 

@@ -2,6 +2,9 @@ package io.github.nexalloy.revanced.instagram.ghost
 
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.patch
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
+import java.util.concurrent.ConcurrentHashMap
 
 val GhostEphemeralKeep = patch(
     name = "Ghost ephemeral keep",
@@ -24,23 +27,35 @@ val GhostEphemeralKeep = patch(
     ::ephemeralExpiryParserFingerprintList.dexMethodList.forEach { dexMethod ->
         dexMethod.hookMethod {
             after { param ->
-                clearExpiryTimestamp(param.thisObject)
+                val self = param.thisObject
                 val result = param.result
-                if (result != null && result !== param.thisObject) clearExpiryTimestamp(result)
-                param.args.forEach { arg -> if (arg != null && arg !== result) clearExpiryTimestamp(arg) }
+                clearExpiryTimestamp(self)
+                if (result != null && result !== self) clearExpiryTimestamp(result)
+                param.args.forEach { arg ->
+                    if (arg != null && arg !== result && arg !== self) clearExpiryTimestamp(arg)
+                }
             }
         }
     }
 }
 
+private val expiryLongFields = ConcurrentHashMap<Class<*>, List<Field>>()
+
 private fun clearExpiryTimestamp(obj: Any?) {
     obj ?: return
-    val now = System.currentTimeMillis()
-    val year2100 = 4_102_444_800_000L
+    val cls = obj.javaClass
+    val name = cls.name
+    if (cls.isPrimitive || cls.isArray || cls.isEnum || name.startsWith("java.") || name.startsWith("android.")) return
     try {
-        for (f in obj.javaClass.declaredFields) {
-            if (f.type != Long::class.javaPrimitiveType) continue
-            f.isAccessible = true
+        val fields = expiryLongFields.getOrPut(cls) {
+            cls.declaredFields
+                .filter { !Modifier.isStatic(it.modifiers) && it.type == Long::class.javaPrimitiveType }
+                .onEach { it.isAccessible = true }
+        }
+        if (fields.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val year2100 = 4_102_444_800_000L
+        for (f in fields) {
             val value = f.getLong(obj)
             if (value in (now + 1) until year2100) {
                 f.setLong(obj, 0L)

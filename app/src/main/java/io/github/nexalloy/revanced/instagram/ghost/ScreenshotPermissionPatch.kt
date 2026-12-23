@@ -9,6 +9,7 @@ val ScreenshotPermission = patch(
     description = "Allows screenshots in DMs, stories, and reels by removing FLAG_SECURE.",
 ) {
     WindowFlagSecureHook.install(
+        hookWindowManagerImpl = true,
         onStrip = { Logger.printDebug { "Ghost: FLAG_SECURE stripped" } },
     )
 }

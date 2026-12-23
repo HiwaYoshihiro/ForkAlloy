@@ -4,10 +4,11 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.os.Bundle
-import android.os.Process
 import app.morphe.extension.shared.Logger
 import app.morphe.extension.shared.Utils
 import de.robv.android.xposed.XposedBridge
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -18,18 +19,24 @@ import java.util.concurrent.atomic.AtomicInteger
  * "ForkAlloy is initializing, please wait..." ended up over a running game.
  *
  * Every message the module raises on its own is now gated on the patched app being in front.
- * A withheld message is logged instead of dropped silently, and the report file keeps the
- * patch failures, so nothing is lost for someone who goes looking.
+ * Withheld messages are suppressed from toast and LSPosed logs to keep background wakeups quiet,
+ * while the diagnostics report retains the shown/withheld counts.
  */
 internal object UserNotice {
-    private val resumedActivities = AtomicInteger()
+    private val visibleActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val shownCount = AtomicInteger()
     private val withheldCount = AtomicInteger()
 
     @Volatile
+    private var hasVisibleActivity = false
+
+    @Volatile
+    private var callbacksRegistered = false
+
+    @Volatile
     private var watched: Application? = null
 
-    /** Counts resumed host activities once per process; cheap and cannot lag a fast app switch. */
+    /** Tracks started/resumed host activities by identity once per process. */
     fun watch(app: Application) {
         if (watched === app) return
         synchronized(this) {
@@ -39,38 +46,53 @@ internal object UserNotice {
                 app.registerActivityLifecycleCallbacks(
                     object : Application.ActivityLifecycleCallbacks {
                         override fun onActivityCreated(activity: Activity, state: Bundle?) {}
-                        override fun onActivityStarted(activity: Activity) {}
-                        override fun onActivityResumed(activity: Activity) {
-                            resumedActivities.incrementAndGet()
-                        }
-
-                        override fun onActivityPaused(activity: Activity) {
-                            // A resumed count left above the real one would keep toasts alive
-                            // for a backgrounded app, so never let it go negative either.
-                            while (true) {
-                                val current = resumedActivities.get()
-                                if (current == 0) return
-                                if (resumedActivities.compareAndSet(current, current - 1)) return
-                            }
-                        }
-
-                        override fun onActivityStopped(activity: Activity) {}
+                        override fun onActivityStarted(activity: Activity) = markVisible(activity)
+                        override fun onActivityResumed(activity: Activity) = markVisible(activity)
+                        override fun onActivityPaused(activity: Activity) {}
+                        override fun onActivityStopped(activity: Activity) = markHidden(activity)
                         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
-                        override fun onActivityDestroyed(activity: Activity) {}
+                        override fun onActivityDestroyed(activity: Activity) = markHidden(activity)
                     }
                 )
+                callbacksRegistered = true
             }.onFailure { XposedBridge.log(it) }
         }
     }
 
+    private fun markVisible(activity: Activity) {
+        synchronized(visibleActivities) {
+            visibleActivities.add(activity)
+            hasVisibleActivity = true
+        }
+    }
+
+    private fun markHidden(activity: Activity) {
+        synchronized(visibleActivities) {
+            visibleActivities.remove(activity)
+            hasVisibleActivity = visibleActivities.isNotEmpty()
+        }
+    }
+
     /**
-     * True when this process has a resumed activity, or when the system still rates it as
-     * foreground/visible. Unknown answers stay visible: silencing a message we cannot judge
-     * would hide real failures on a ROM whose process list is restricted.
+     * True when this process has a visible activity in a foreground/visible importance band,
+     * or when the system reports foreground importance without lifecycle tracking yet.
+     * Unknown answers stay visible so real failures are not hidden on restricted ROMs.
      */
     fun isHostVisible(): Boolean {
-        if (resumedActivities.get() > 0) return true
-        return when (processImportance()) {
+        val importance = processImportance()
+        if (importance != null && importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE) {
+            return false
+        }
+        if (callbacksRegistered) {
+            if (hasVisibleActivity) {
+                return importance == null ||
+                    importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
+                    importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+            }
+            return importance == null ||
+                importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }
+        return when (importance) {
             null -> true
             ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
             ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> true
@@ -86,8 +108,7 @@ internal object UserNotice {
             return
         }
         withheldCount.incrementAndGet()
-        XposedBridge.log("[ForkAlloy] not shown, host app is in the background: $message")
-        Logger.printInfo { "Notice withheld, host app is in the background: $message" }
+        Logger.printDebug { "Notice withheld, host app is in the background: $message" }
     }
 
     /** One line for the diagnostics report, so a missing popup is explainable afterwards. */
@@ -97,11 +118,8 @@ internal object UserNotice {
     }
 
     private fun processImportance(): Int? = runCatchingOrNull {
-        val context = Utils.getContext() ?: return@runCatchingOrNull null
-        val manager = context.getSystemService(ActivityManager::class.java)
-            ?: return@runCatchingOrNull null
-        manager.runningAppProcesses
-            ?.firstOrNull { it.pid == Process.myPid() }
-            ?.importance
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        state.importance.takeIf { it > 0 }
     }
 }

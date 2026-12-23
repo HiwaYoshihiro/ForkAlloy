@@ -11,6 +11,7 @@ import org.luckypray.dexkit.wrap.DexMethod
 private val toolbarHooks = mutableListOf<(String, View, ImageView) -> Unit>()
 
 val toolBarHookPatch = patch(
+    name = "<ToolBarHook>",
     description = "toolBarHookPatch"
 ) {
     val imageViewField = ::toolbarImageViewField.field

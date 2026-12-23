@@ -9,7 +9,7 @@ import io.github.nexalloy.morphe.youtube.misc.litho.observer.LayoutReloadObserve
 import io.github.nexalloy.morphe.youtube.misc.playertype.PlayerTypeHook
 import io.github.nexalloy.patch
 
-val HideHorizontalShelves = patch {
+val HideHorizontalShelves = patch(name = "<HideHorizontalShelves>") {
     dependsOn(
         LithoFilter,
         PlayerTypeHook,

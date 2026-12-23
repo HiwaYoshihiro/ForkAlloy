@@ -7,6 +7,7 @@ import io.github.nexalloy.R
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.DownloadUi
 import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import io.github.nexalloy.revanced.threads.tracking.mediaClassFingerprint
 import io.github.nexalloy.revanced.threads.tracking.mediaCodeFieldFingerprint
 import io.github.nexalloy.revanced.threads.tracking.mediaCodeMethodFingerprint
@@ -38,14 +39,14 @@ val SaveVideos = patch(
 
     val pojo = ::mediaPojoFieldFingerprint.fieldOrNull
     val reader = ThreadsMedia(
-        videoVersions = MetaFieldAccessor(pojo, ::mediaVideoVersionsFieldFingerprint.fieldOrNull, ::mediaVideoVersionsMethodFingerprint.methodOrNull),
-        manifest = MetaFieldAccessor(pojo, ::mediaDashManifestFieldFingerprint.fieldOrNull, ::mediaDashManifestMethodFingerprint.methodOrNull),
-        carousel = MetaFieldAccessor(pojo, ::mediaCarouselFieldFingerprint.fieldOrNull, ::mediaCarouselMethodFingerprint.methodOrNull),
+        videoVersions = metaFieldAccessor(pojo, ::mediaVideoVersionsFieldFingerprint, ::mediaVideoVersionsMethodFingerprint),
+        manifest = metaFieldAccessor(pojo, ::mediaDashManifestFieldFingerprint, ::mediaDashManifestMethodFingerprint),
+        carousel = metaFieldAccessor(pojo, ::mediaCarouselFieldFingerprint, ::mediaCarouselMethodFingerprint),
         url = ::versionUrlFingerprint.method,
         width = ::versionWidthFingerprint.method,
         height = ::versionHeightFingerprint.method,
-        code = MetaFieldAccessor(pojo, ::mediaCodeFieldFingerprint.fieldOrNull, ::mediaCodeMethodFingerprint.methodOrNull),
-        user = MetaFieldAccessor(pojo, ::mediaUserFieldFingerprint.fieldOrNull, ::mediaUserMethodFingerprint.methodOrNull),
+        code = metaFieldAccessor(pojo, ::mediaCodeFieldFingerprint, ::mediaCodeMethodFingerprint),
+        user = metaFieldAccessor(pojo, ::mediaUserFieldFingerprint, ::mediaUserMethodFingerprint),
         username = ::userNameFingerprint.methodOrNull,
     )
 

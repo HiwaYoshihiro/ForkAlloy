@@ -117,6 +117,7 @@ private fun addSaveToEveryStoryMenu(builder: java.lang.reflect.Method, menu: jav
 
     menu.hookMethod {
         before { param -> param.setObjectExtra("na_args", currentMenuArgs.get()); currentMenuArgs.set(param.args) }
+        @Suppress("UNCHECKED_CAST")
         after { param -> currentMenuArgs.set(param.getObjectExtra("na_args") as? Array<Any?>) }
     }
 }

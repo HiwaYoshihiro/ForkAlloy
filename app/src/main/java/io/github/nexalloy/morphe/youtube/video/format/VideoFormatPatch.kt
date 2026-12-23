@@ -19,7 +19,7 @@ internal class FormatProxy(private val format: Any) : FormatInterface {
 private val adaptiveFormatHooks = mutableListOf<(String, List<FormatInterface>) -> Unit>()
 internal fun hookAdaptiveFormat(hook: (String, List<FormatInterface>) -> Unit) { adaptiveFormatHooks += hook }
 
-internal val videoFormatPatch = patch {
+internal val videoFormatPatch = patch(name = "<VideoFormat>") {
     width = ::formatWidthField.field
     height = ::formatHeightField.field
     mimeType = ::formatMimeTypeField.field

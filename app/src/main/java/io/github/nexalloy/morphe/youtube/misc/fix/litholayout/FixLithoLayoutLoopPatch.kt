@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Keep those experiments off and keep the layout and item-release fixes on.
  */
 internal val fixLithoLayoutLoopPatch = patch(
+    name = "<FixLithoLayoutLoop>",
     description = "Fixes the high CPU usage of Litho layouts that are calculated again in a loop.",
 ) {
     dependsOn(VersionCheck)

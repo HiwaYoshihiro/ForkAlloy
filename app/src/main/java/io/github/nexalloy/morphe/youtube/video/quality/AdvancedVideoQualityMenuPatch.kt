@@ -22,7 +22,7 @@ import java.util.WeakHashMap
 
 private const val QUALITY_LIST_WITH_CURRENT_QUALITY_STYLE = 3
 
-val AdvancedVideoQualityMenu = patch {
+val AdvancedVideoQualityMenu = patch(name = "<AdvancedVideoQualityMenu>") {
     dependsOn(
         LithoFilter,
         recyclerViewTreeHook,

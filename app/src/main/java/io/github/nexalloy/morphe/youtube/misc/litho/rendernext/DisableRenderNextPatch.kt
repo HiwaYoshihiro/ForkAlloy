@@ -17,6 +17,7 @@ import io.github.nexalloy.scopedHook
  * Keep the stock RenderNext enablement check for those elements.
  */
 val disableRenderNextPatch = patch(
+    name = "<DisableRenderNext>",
     description = "Disables RenderNext, so the app is rendered with Litho.",
 ) {
 

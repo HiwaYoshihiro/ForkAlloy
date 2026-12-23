@@ -47,9 +47,21 @@ val nativeSaveActionLabelFingerprint = findMethodDirect {
 val otherProfileAvatarLongPressFingerprint = findMethodDirect {
     findMethod {
         matcher { returnType = "void"; usingEqStrings("long_press", "long_hold_head") }
-    }.single { m ->
+    }.singleOrNull { m ->
         m.paramTypeNames.lastOrNull() == "android.view.View" &&
             m.usingStrings.none { it.contains("photo") || it.contains("video") }
+    } ?: findMethod {
+        // NexAlloy: TikTok 48.3+ moved the long-press action into a Kotlin lambda referencing
+        // OtherProfileAvatarAssem with "long_hold_head" (alongside MyProfileAvatarAssem).
+        matcher { usingEqStrings("long_hold_head") }
+    }.single { m ->
+        m.instructions.any {
+            it.opcode == OP_CHECK_CAST &&
+                it.classRef?.descriptor == "Lcom/ss/android/ugc/profile/business/avatar/OtherProfileAvatarAssem;"
+        } && m.invokes.any {
+            it.declaredClassName == "com.ss.android.ugc.profile.business.avatar.ProfileAvatarAssem" &&
+                it.paramTypeNames == listOf(STRING, "android.graphics.Rect")
+        }
     }
 }
 

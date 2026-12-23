@@ -16,8 +16,8 @@ val HideReadReceipts = patch(
 
     ::chatSeenBroadcastFingerprint.hookMethod {
         before { param ->
-            val thread = ReadReceipts.field(param.args[1], threadKey)
-            if (ReadReceipts.repliedRecently(param.args[0], thread)) return@before
+            val thread = ReadReceipts.field(param.args.getOrNull(1), threadKey)
+            if (ReadReceipts.repliedRecently(param.args.getOrNull(0), thread)) return@before
             Logger.printDebug { "Messenger: chat Seen held" }
             param.result = null
         }
@@ -26,7 +26,7 @@ val HideReadReceipts = patch(
     ::replyDispatchFingerprint.hookMethod {
         after { param ->
             if (param.throwable != null) return@after
-            ReadReceipts.noteSent(param.args[0], ReadReceipts.getter(param.args[7], threadKey))
+            ReadReceipts.noteSent(param.args.getOrNull(0), ReadReceipts.getter(param.args.getOrNull(7), threadKey))
         }
     }
 }

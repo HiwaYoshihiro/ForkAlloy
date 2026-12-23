@@ -94,13 +94,26 @@ fun Member.hookMethodInternal(
     before: IHookCallback?, after: IHookCallback?, priority: Int
 ) {
     if (before == null && after == null) return
-    XposedBridge.hookMethod(this, object : XC_MethodHook(priority) {
+    val target = this
+    XposedBridge.hookMethod(target, object : XC_MethodHook(priority) {
         override fun beforeHookedMethod(param: MethodHookParam) {
-            before?.invoke(param)
+            if (before == null) return
+            try {
+                before.invoke(param)
+            } catch (t: Throwable) {
+                XposedBridge.log("[ForkAlloy] before hook error in ${target.declaringClass.name}->${target.name}: ${t.javaClass.simpleName}: ${t.message}")
+                XposedBridge.log(t)
+            }
         }
 
         override fun afterHookedMethod(param: MethodHookParam) {
-            after?.invoke(param)
+            if (after == null) return
+            try {
+                after.invoke(param)
+            } catch (t: Throwable) {
+                XposedBridge.log("[ForkAlloy] after hook error in ${target.declaringClass.name}->${target.name}: ${t.javaClass.simpleName}: ${t.message}")
+                XposedBridge.log(t)
+            }
         }
     })
 }
@@ -110,7 +123,7 @@ data class ScopedHookParam(
     val innerDepth: Int
 )
 
-fun scopedHook(vararg pairs: Pair<Member, HookDsl<IScopedHookCallback>.() -> Unit>): XC_MethodHook {
+fun scopedHook(vararg pairs: Pair<Member, HookDsl<IScopedHookCallback>.() -> Unit>): ScopedHook {
     val hook = ScopedHook()
     pairs.forEach { (member, block) ->
         val builder = HookDsl<IScopedHookCallback> {}.apply(block)
@@ -125,7 +138,7 @@ fun scopedHook(vararg pairs: Pair<Member, HookDsl<IScopedHookCallback>.() -> Uni
 
 inline fun scopedHook(
     hookMethod: Member, crossinline f: HookDsl<IScopedHookCallback>.() -> Unit
-): XC_MethodHook {
+): ScopedHook {
     val hook = ScopedHook()
     val builder = HookDsl<IScopedHookCallback> {}.apply(f)
     hook.hookInnerMethodInternal(
@@ -143,6 +156,7 @@ internal interface ScopedFrameSource {
 internal class ScopedFrame(
     val outerParam: MethodHookParam,
     val parent: ScopedFrame?,
+    val enteredDispatchers: Array<ScopedMemberDispatcher> = emptyArray(),
 ) {
     var innerDepth: Int = 0
 }
@@ -183,12 +197,17 @@ internal class ScopedMemberDispatcher(
             }
         }
         if (shouldInstall) {
-            registerWithXposed(this)
+            try {
+                registerWithXposed(this)
+            } catch (t: Throwable) {
+                synchronized(this) { installed = false }
+                throw t
+            }
         }
     }
 
     internal fun dispatchBefore(param: MethodHookParam) {
-        if (activeScopes.get() == 0) return
+        if (activeScopes.get() <= 0) return
         val snapshot = bindings
         for (i in snapshot.indices) {
             val binding = snapshot[i]
@@ -203,7 +222,7 @@ internal class ScopedMemberDispatcher(
     }
 
     internal fun dispatchAfter(param: MethodHookParam) {
-        if (activeScopes.get() == 0) return
+        if (activeScopes.get() <= 0) return
         val snapshot = bindings
         for (i in snapshot.indices.reversed()) {
             val binding = snapshot[i]
@@ -226,6 +245,20 @@ internal class ScopedMemberDispatcher(
 }
 
 private val scopedMemberDispatchers = ConcurrentHashMap<Member, ScopedMemberDispatcher>()
+
+internal fun scopedMemberDispatcherFor(member: Member): ScopedMemberDispatcher =
+    scopedMemberDispatchers.computeIfAbsent(member) { target ->
+        ScopedMemberDispatcher(
+            registerWithXposed = { d -> XposedBridge.hookMethod(target, d.hookCallback) },
+            onError = { t ->
+                XposedBridge.log(
+                    "[ForkAlloy] scoped hook error in ${target.declaringClass.name}->${target.name}: " +
+                        "${t.javaClass.simpleName}: ${t.message}",
+                )
+                XposedBridge.log(t)
+            },
+        )
+    }
 
 internal class ScopedScopeTracker : ScopedFrameSource {
     private val threadFrame = ThreadLocal<ScopedFrame>()
@@ -253,8 +286,8 @@ internal class ScopedScopeTracker : ScopedFrameSource {
 
     fun enterOuter(param: MethodHookParam) {
         val prev = threadFrame.get()
-        threadFrame.set(ScopedFrame(param, prev))
         val activeDispatchers = dispatchers
+        threadFrame.set(ScopedFrame(param, prev, activeDispatchers))
         for (i in activeDispatchers.indices) {
             activeDispatchers[i].activeScopes.incrementAndGet()
         }
@@ -268,7 +301,7 @@ internal class ScopedScopeTracker : ScopedFrameSource {
         } else {
             threadFrame.remove()
         }
-        val activeDispatchers = dispatchers
+        val activeDispatchers = current.enteredDispatchers
         for (i in activeDispatchers.indices) {
             activeDispatchers[i].activeScopes.decrementAndGet()
         }
@@ -284,9 +317,7 @@ class ScopedHook : XC_MethodHook() {
         before: IScopedHookCallback?,
         after: IScopedHookCallback?,
     ) {
-        val dispatcher = scopedMemberDispatchers.computeIfAbsent(hookMethod) { member ->
-            ScopedMemberDispatcher({ d -> XposedBridge.hookMethod(member, d.hookCallback) })
-        }
+        val dispatcher = scopedMemberDispatcherFor(hookMethod)
         tracker.registerInnerBinding(dispatcher, before, after)
     }
 
@@ -297,6 +328,10 @@ class ScopedHook : XC_MethodHook() {
     ) {
         hookInnerMethodInternal(hookMethod, { param -> before(this, param) }, { param -> after(this, param) })
     }
+
+    internal fun enterScope(param: MethodHookParam) = tracker.enterOuter(param)
+
+    internal fun exitScope() = tracker.exitOuter()
 
     override fun beforeHookedMethod(param: MethodHookParam) = tracker.enterOuter(param)
 
@@ -317,13 +352,22 @@ private val resourceLoader by lazy {
     return@lazy loader
 }
 
-fun Context.addModuleAssets() {
+private val loadedResources = WeakHashMap<android.content.res.Resources, Boolean>()
+
+fun Context.addModuleAssets(force: Boolean = false) {
+    val res = resources
+    if (!force && synchronized(loadedResources) { loadedResources.containsKey(res) }) {
+        return
+    }
     if (!moduleApkFile.exists()) {
         UserNotice.show("ForkAlloy has been updated")
         Utils.restartApp(this)
         return
     }
-    resources.addLoaders(resourceLoader)
+    res.addLoaders(resourceLoader)
+    synchronized(loadedResources) {
+        loadedResources[res] = java.lang.Boolean.TRUE
+    }
 }
 
 // Module layouts (e.g. morphe_sb_inline_sponsor_overlay.xml) reference module classes

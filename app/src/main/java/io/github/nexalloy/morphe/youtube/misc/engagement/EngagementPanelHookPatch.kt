@@ -12,6 +12,7 @@ typealias EngagementPanelIdHook = (String?) -> Boolean
 private val engagementPanelIdHooks = mutableListOf<EngagementPanelIdHook>()
 
 val EngagementPanelHook = patch(
+    name = "<EngagementPanelHook>",
     description = "Hook to get the current engagement panel state.",
 ) {
     val panelId = ThreadLocal<String?>()

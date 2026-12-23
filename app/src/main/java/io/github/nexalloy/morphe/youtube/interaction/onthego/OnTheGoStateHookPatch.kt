@@ -8,7 +8,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_05_or_greater
 import io.github.nexalloy.patch
 
 // State dependency used by swipe controls while the app's On-the-go panel covers the player.
-internal val onTheGoStateHookPatch = patch {
+internal val onTheGoStateHookPatch = patch(name = "<OnTheGoStateHook>") {
     dependsOn(VersionCheck)
     if (is_21_05_or_greater) {
         val getter = if (is_21_49_or_greater) {

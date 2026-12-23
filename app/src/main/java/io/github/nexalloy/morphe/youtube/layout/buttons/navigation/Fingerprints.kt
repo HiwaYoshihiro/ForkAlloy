@@ -200,6 +200,7 @@ internal object SetBottomUiHeightFingerprint : Fingerprint(
  * Other listeners of the same drag cancel autoplay, so only the navigation bar listener is hooked.
  * Before 21.23 the method of the navigation bar for this drag is empty.
  */
+@SkipTest
 @RequireAppVersion(minVersion = "21.23.000")
 internal object AutoHideNavigationBarOnDismissMiniplayerFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
@@ -216,6 +217,16 @@ internal object AutoHideNavigationBarOnDismissMiniplayerFingerprint : Fingerprin
         opcode(Opcode.RETURN_VOID, location = MatchAfterImmediately())
     )
 )
+
+// NexAlloy: YouTube 21.51+ splits the drag listener callback into two methods gated by a boolean flag field.
+@get:RequireAppVersion(minVersion = "21.23.000")
+internal val autoHideNavigationBarOnDismissMiniplayerMethods = findMethodListDirect {
+    AutoHideNavigationBarOnDismissMiniplayerFingerprint.matchAll().map { it.method }.also { matches ->
+        check(matches.isNotEmpty() && matches.map { it.declaredClassName }.distinct().size == 1) {
+            "Expected miniplayer dismiss callbacks on one class, found ${matches.map { it.descriptor }}"
+        }
+    }
+}
 
 internal object NavigationBarBlurDrawFingerprint : Fingerprint(
     classFingerprint = Fingerprint(

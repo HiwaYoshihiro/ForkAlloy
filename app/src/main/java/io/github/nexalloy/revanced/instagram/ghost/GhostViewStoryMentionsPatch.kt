@@ -1,17 +1,22 @@
 package io.github.nexalloy.revanced.instagram.ghost
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.graphics.Color
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
+import java.lang.reflect.Modifier
+import java.util.Collections
+import java.util.IdentityHashMap
 
 private const val MENTIONS_BTN_TAG = "ie_story_mentions_btn"
 
@@ -74,7 +79,11 @@ private fun injectMentionsButton(container: ViewGroup, ctx: Context) {
         }
     }
 
-    container.post { container.addView(btn) }
+    container.post {
+        if (container.findViewWithTag<View>(MENTIONS_BTN_TAG) == null) {
+            container.addView(btn)
+        }
+    }
 }
 
 private fun findMediaObject(root: ViewGroup): Any? {
@@ -91,13 +100,24 @@ private fun findMediaObject(root: ViewGroup): Any? {
 
 private fun extractMentions(obj: Any): List<String> {
     val results = mutableSetOf<String>()
+    val visited = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+
+    fun isSkippableClass(cls: Class<*>): Boolean {
+        if (cls.isPrimitive || cls.isEnum) return true
+        val n = cls.name
+        return n.startsWith("java.") || n.startsWith("javax.") ||
+            n.startsWith("android.") || n.startsWith("androidx.") || n.startsWith("kotlin.")
+    }
 
     fun scanObject(target: Any?, depth: Int) {
         if (target == null || depth > 3) return
+        if (target is Context || target is View) return
         val cls = target.javaClass
-        if (cls.name.startsWith("java") || cls.name.startsWith("android")) return
+        if (isSkippableClass(cls)) return
+        if (!visited.add(target)) return
 
         for (f in cls.declaredFields) {
+            if (Modifier.isStatic(f.modifiers)) continue
             f.isAccessible = true
             try {
                 val value = f.get(target) ?: continue
@@ -111,11 +131,12 @@ private fun extractMentions(obj: Any): List<String> {
                     value is Iterable<*> -> value.forEach { scanObject(it, depth + 1) }
                     value is Array<*> -> value.forEach { scanObject(it, depth + 1) }
                     else -> {
+                        if (value is Context || value is View || isSkippableClass(value.javaClass)) continue
                         val userField = runCatching {
                             value.javaClass.getDeclaredField("username")
                                 .also { it.isAccessible = true }
                         }.getOrNull()
-                        if (userField != null) {
+                        if (userField != null && !Modifier.isStatic(userField.modifiers)) {
                             val username = userField.get(value) as? String
                             if (!username.isNullOrBlank()) results.add(username)
                         }
@@ -129,33 +150,53 @@ private fun extractMentions(obj: Any): List<String> {
     return results.toList().sorted()
 }
 
+private fun findActivity(context: Context): Activity? {
+    var current: Context? = context
+    var hops = 0
+    while (current != null && hops < 16) {
+        if (current is Activity) return current
+        val next = (current as? ContextWrapper)?.baseContext
+        if (next === current) return null
+        current = next
+        hops++
+    }
+    return null
+}
+
 private fun showMentionsDialog(ctx: Context, mentions: List<String>) {
+    val activity = findActivity(ctx) ?: return
+    if (activity.isFinishing || activity.isDestroyed) return
+
     if (mentions.isEmpty()) {
-        AlertDialog.Builder(ctx)
-            .setTitle("Story Mentions")
-            .setMessage("No mentions found in this story.")
-            .setPositiveButton("OK", null)
-            .show()
+        runCatching {
+            AlertDialog.Builder(activity)
+                .setTitle("Story Mentions")
+                .setMessage("No mentions found in this story.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
         return
     }
 
     val items = mentions.map { "@$it" }.toTypedArray()
-    AlertDialog.Builder(ctx)
-        .setTitle("Story Mentions (${items.size})")
-        .setItems(items) { _, which ->
-            val username = mentions[which]
-            try {
-                val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("instagram://user?username=$username"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(deepLink)
-            } catch (_: Exception) {
-                val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://instagram.com/$username"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { ctx.startActivity(web) }
+    runCatching {
+        AlertDialog.Builder(activity)
+            .setTitle("Story Mentions (${items.size})")
+            .setItems(items) { _, which ->
+                val encoded = Uri.encode(mentions[which])
+                try {
+                    val deepLink = Intent(Intent.ACTION_VIEW, Uri.parse("instagram://user?username=$encoded"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    activity.startActivity(deepLink)
+                } catch (_: Exception) {
+                    val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://instagram.com/$encoded"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { activity.startActivity(web) }
+                }
             }
-        }
-        .setNegativeButton("Close", null)
-        .show()
+            .setNegativeButton("Close", null)
+            .show()
+    }
 }
 
 private fun dp(ctx: Context, v: Int): Int =

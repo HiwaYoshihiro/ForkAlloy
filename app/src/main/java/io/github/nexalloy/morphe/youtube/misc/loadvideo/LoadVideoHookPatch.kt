@@ -15,6 +15,7 @@ import io.github.nexalloy.morphe.youtube.misc.commandrouter.commandRouterHookPat
 import io.github.nexalloy.patch
 
 internal val loadVideoHookPatch = patch(
+    name = "<LoadVideoHook>",
     description = "Hooks the player so the extension can dismiss it and open videos."
 ) {
     dependsOn(commandRouterHookPatch)

@@ -17,6 +17,7 @@ import io.github.nexalloy.morphe.youtube.video.speed.settingsMenuShortsSpeedGrou
 import io.github.nexalloy.patch
 
 internal val ShortsPlaybackSpeedFlyout = patch(
+    name = "<ShortsPlaybackSpeedFlyout>",
     description = "Adds a playback speed item to the flyout menu of the Shorts player.",
 ) {
     dependsOn(

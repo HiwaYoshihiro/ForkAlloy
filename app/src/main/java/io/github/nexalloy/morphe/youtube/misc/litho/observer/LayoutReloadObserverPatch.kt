@@ -7,6 +7,7 @@ import io.github.nexalloy.patch
 
 
 val LayoutReloadObserver = patch(
+    name = "<LayoutReloadObserver>",
     description = "Hooks a method to detect in the extension when the RecyclerView at the bottom of the player is redrawn.",
 ) {
     dependsOn(

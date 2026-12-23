@@ -554,7 +554,9 @@ val HideLayoutComponents = patch(
 
     // The box keeps its rounded border and padding when the element in it is filtered.
     val measure = MetadataHighlightsColumnMeasureFingerprint.method
-    val superMeasure = measure.declaringClass.superclass.getDeclaredMethod(
+    val superMeasure = checkNotNull(measure.declaringClass.superclass) {
+        "Superclass of ${measure.declaringClass.name} not found"
+    }.getDeclaredMethod(
         "onMeasure", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
     )
     val setMeasuredDimension = View::class.java.getDeclaredMethod(

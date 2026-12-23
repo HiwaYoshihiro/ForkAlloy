@@ -9,6 +9,7 @@ import io.github.nexalloy.morphe.findFieldListDirect
 import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.findMethodListDirect
 import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import io.github.nexalloy.revanced.shared.metaMediaClass
 import io.github.nexalloy.revanced.shared.metaPojoFieldOrNull
 import io.github.nexalloy.revanced.shared.metaSerializerField
@@ -276,10 +277,10 @@ internal object VoiceAudio {
 
     fun bind(executor: PatchExecutor) = with(executor) {
         mediaField = ::voiceMediaField.field.apply { isAccessible = true }
-        infoAccessor = MetaFieldAccessor(
+        infoAccessor = metaFieldAccessor(
             ::voiceMediaPojoField.fieldOrNull,
-            ::voiceAudioInfoField.fieldOrNull,
-            ::voiceAudioInfoMethod.methodOrNull,
+            ::voiceAudioInfoField,
+            ::voiceAudioInfoMethod,
         ).also { check(it.isAvailable) { "voice audio info accessor not found" } }
         srcMethod = ::voiceAudioSrcMethod.method.apply { isAccessible = true }
     }
@@ -327,14 +328,22 @@ private fun DexKitBridge.messageRowDelete(): MethodData = once("messageRowDelete
  * and returns ContentValues.
  */
 private fun DexKitBridge.messageTableClass(): ClassData = once("messageTableClass") {
-    val writer = findMethod {
+    // NexAlloy: Instagram 460+ adds a second (row, ByteArrayOutputStream) -> ContentValues writer
+    // on another SQLite table. Anchor on DirectMessageSQLiteTable.parseMessage first.
+    findMethod {
         matcher {
-            returnType = "android.content.ContentValues"
-            paramCount = 2
-            paramTypes(null, "java.io.ByteArrayOutputStream")
+            usingEqStrings("DirectMessageSQLiteTable.parseMessage")
+            paramTypes("byte[]")
         }
-    }.single { it.paramTypeNames[0] != "java.lang.Object" }
-    writer.declaredClass ?: error("Message row writer has no declaring class")
+    }.singleOrNull()?.declaredClass
+        ?: findMethod {
+            matcher {
+                returnType = "android.content.ContentValues"
+                paramCount = 2
+                paramTypes(null, "java.io.ByteArrayOutputStream")
+            }
+        }.single { it.paramTypeNames[0] != "java.lang.Object" }.declaredClass
+        ?: error("Message row writer has no declaring class")
 }
 
 internal val messageRowDeleteMethod = findMethodDirect { messageRowDelete() }
@@ -454,10 +463,23 @@ internal val presenceLastActiveField = findFieldDirect {
  * gone from this method. The boolean is the one read alongside the last-active timestamp.
  */
 internal val presenceActiveField = findFieldDirect {
+    val text = presenceTextMethod()
     val item = presenceLastActiveField().declaredClassName
-    presenceTextMethod().instructions
-        .first { it.opcode == OP_IGET_BOOLEAN && it.fieldRef?.declaredClassName == item }
-        .fieldRef!!
+    text.instructions
+        .firstOrNull { it.opcode == OP_IGET_BOOLEAN && it.fieldRef?.declaredClassName == item }
+        ?.fieldRef
+        ?: run {
+            // NexAlloy: Instagram 460+ moved the active-now boolean read into a helper method
+            // invoked by presenceTextMethod with (presenceItem, long) -> boolean.
+            val helper = text.instructions.mapNotNull { it.methodRef }.firstOrNull { m ->
+                m.returnTypeName == "boolean" &&
+                    item in m.paramTypeNames &&
+                    (m.declaredClassName == text.declaredClassName || m.paramTypeNames.size == 2)
+            } ?: error("presence active helper not found from ${text.descriptor}")
+            helper.instructions
+                .first { it.opcode == OP_IGET_BOOLEAN && it.fieldRef?.declaredClassName == item }
+                .fieldRef!!
+        }
 }
 
 private const val OP_IGET_BOOLEAN = 0x55

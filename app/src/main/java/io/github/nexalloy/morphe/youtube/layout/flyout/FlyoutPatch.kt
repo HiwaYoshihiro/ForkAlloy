@@ -23,6 +23,7 @@ lateinit var flyoutMenuVideoIdClass: Class<*>
 private lateinit var playlistFlyoutMenuVideoIdField: Field
 
 val flyoutPatch = patch(
+    name = "<FlyoutHook>",
     description = "Provides shared flyout menu hooks.",
 ) {
     dependsOn(

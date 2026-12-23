@@ -24,7 +24,7 @@ private data class TimelineMarkerAdapter(
     override fun patch_getTitle() = title
 }
 
-val chaptersHookPatch = patch {
+val chaptersHookPatch = patch(name = "<ChaptersHook>") {
     dependsOn(VideoId)
 
     hookVideoId(ChaptersHookPatch::newVideoLoaded)

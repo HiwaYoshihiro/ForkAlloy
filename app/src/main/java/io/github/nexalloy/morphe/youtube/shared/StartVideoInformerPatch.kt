@@ -5,6 +5,7 @@ import io.github.nexalloy.patch
 private val videoStartedHooks = mutableListOf<() -> Unit>()
 
 val startVideoInformerPatch = patch(
+    name = "<StartVideoInformer>",
     description = "Provides shared hooks for when a video starts playing."
 ) {
     StartVideoInformerFingerprint.hookMethod {

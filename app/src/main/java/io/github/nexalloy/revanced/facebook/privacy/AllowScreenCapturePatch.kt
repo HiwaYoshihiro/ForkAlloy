@@ -7,5 +7,5 @@ val AllowScreenCapture = patch(
     name = "Allow screenshots & recording",
     description = "Removes FLAG_SECURE so screenshots and screen recordings work everywhere in Facebook.",
 ) {
-    WindowFlagSecureHook.install(appContext = appContext)
+    WindowFlagSecureHook.install(appContext = appContext, hookWindowManagerImpl = true)
 }

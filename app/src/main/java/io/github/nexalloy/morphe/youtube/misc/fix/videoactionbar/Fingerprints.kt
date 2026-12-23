@@ -33,6 +33,17 @@ private fun requestUriMatches() = Fingerprint(
         opcode(Opcode.RETURN_OBJECT, location = MatchAfterWithin(5))
     )
 ).matchAllOrNull() ?: Fingerprint(
+    returnType = "Landroid/net/Uri\$Builder;",
+    parameters = listOf(),
+    filters = listOf(
+        // NexAlloy: YouTube 21.51+ dropped the "key" query param from this builder while keeping "youtubei/v1" and "asig".
+        string("youtubei/v1"),
+        string("asig"),
+        checkCast("Ljava/lang/String;"),
+        methodCall("Landroid/net/Uri\$Builder;->appendQueryParameter(Ljava/lang/String;Ljava/lang/String;)Landroid/net/Uri\$Builder;"),
+        opcode(Opcode.RETURN_OBJECT, location = MatchAfterWithin(5))
+    )
+).matchAllOrNull() ?: Fingerprint(
     returnType = "Ljava/lang/String;",
     parameters = listOf(),
     filters = listOf(

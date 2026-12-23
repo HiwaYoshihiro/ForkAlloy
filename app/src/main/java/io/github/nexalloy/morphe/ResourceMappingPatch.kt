@@ -52,15 +52,24 @@ interface ResourceFinder {
  * to avoid repeated linear `Resources.getIdentifier` scans during fingerprint matching and hooks.
  */
 class CachingResourceFinder(
+    private val initialLoader: ((String) -> Int?)? = null,
+    private val onResolved: ((String, Int) -> Unit)? = null,
     private val lookup: (type: String, name: String) -> Int,
 ) : ResourceFinder {
+    constructor(lookup: (type: String, name: String) -> Int) : this(null, null, lookup)
+
     private val cache = ConcurrentHashMap<String, Int>()
 
     private fun resolve(type: String, name: String): Int {
         val key = "$type/$name"
         cache[key]?.let { return it }
+        initialLoader?.invoke(key)?.let { persisted ->
+            cache[key] = persisted
+            return persisted
+        }
         val resolved = lookup(type, name)
         cache[key] = resolved
+        onResolved?.invoke(key, resolved)
         return resolved
     }
 

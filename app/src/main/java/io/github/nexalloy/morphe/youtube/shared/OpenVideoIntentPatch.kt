@@ -9,6 +9,7 @@ private val shortsIntentHooks = mutableListOf<(Map<Any, Any>, String) -> Unit>()
 private val videoIntentHooks = mutableListOf<(Map<Any, Any>, String) -> Unit>()
 
 val openVideoIntentPatch = patch(
+    name = "<OpenVideoIntent>",
     description = "Provides hooks into intent components before videos open."
 ) {
     dependsOn(VersionCheck)

@@ -23,6 +23,7 @@ internal class KatanaDexGate(private val executor: PatchExecutor) {
     private val handler = Handler(Looper.getMainLooper())
     private val running = AtomicBoolean(false)
     private val finished = AtomicBoolean(false)
+    private val postPending = AtomicBoolean(false)
     private val loaderHooks = mutableListOf<XC_MethodHook.Unhook>()
 
     fun start() {
@@ -40,12 +41,20 @@ internal class KatanaDexGate(private val executor: PatchExecutor) {
             .filter { it.name == "configure" && it.parameterCount == 1 }
             .forEach { method ->
                 method.isAccessible = true
-                loaderHooks += XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                val unhook = XposedBridge.hookMethod(method, object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        if (finished.get()) return
-                        handler.post { attempt(finalAttempt = false) }
+                        if (finished.get() || !postPending.compareAndSet(false, true)) return
+                        handler.post {
+                            postPending.set(false)
+                            attempt(finalAttempt = false)
+                        }
                     }
                 })
+                if (finished.get()) {
+                    runCatching { unhook.unhook() }
+                } else {
+                    synchronized(loaderHooks) { loaderHooks += unhook }
+                }
             }
     }.onFailure { XposedBridge.log(it) }
 
@@ -53,12 +62,17 @@ internal class KatanaDexGate(private val executor: PatchExecutor) {
         if (finished.get()) return
         if (!running.compareAndSet(false, true)) return
         try {
+            if (finished.get()) return
             val done = executor.runDeferredAttempt(finalAttempt) { isDexReady() }
-            if (done || finalAttempt) {
-                finished.set(true)
+            if ((done || finalAttempt) && finished.compareAndSet(false, true)) {
+                postPending.set(false)
                 handler.removeCallbacksAndMessages(null)
-                loaderHooks.forEach { runCatching { it.unhook() } }
-                loaderHooks.clear()
+                val toUnhook = synchronized(loaderHooks) {
+                    val snapshot = loaderHooks.toList()
+                    loaderHooks.clear()
+                    snapshot
+                }
+                toUnhook.forEach { runCatching { it.unhook() } }
                 Logger.printDebug {
                     "KatanaDexGate: settled (complete=$done, outstanding=${executor.outstandingPatchCount})"
                 }

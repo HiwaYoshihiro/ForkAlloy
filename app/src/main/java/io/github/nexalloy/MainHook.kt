@@ -53,17 +53,15 @@ class MainHook : XposedModule() {
         inContext(param) { app ->
             this.app = app
             UserNotice.watch(app)
-            if (isReVancedPatched(param)) {
-                UserNotice.show("ForkAlloy module does not work with patched app")
-                return@inContext
-            }
 
             resourceMappings = CachingResourceFinder { type, name ->
                 app.resources.getIdentifier(name, type, param.packageName)
             }
 
             val patches = patchesForPackage(param.packageName) ?: return@inContext
-            PatchExecutor(app, param, this).applyPatches(patches)
+            PatchExecutor(app, param, this).applyPatches(patches) {
+                isReVancedPatched(param)
+            }
         }
     }
 

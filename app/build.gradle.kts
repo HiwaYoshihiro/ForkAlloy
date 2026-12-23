@@ -5,7 +5,10 @@ import groovy.xml.slurpersupport.NodeChild
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.kotlin.dsl.support.uppercaseFirstChar
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.util.Properties
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 
 plugins {
     alias(libs.plugins.android.application)
@@ -457,6 +460,24 @@ abstract class CopyResourcesTask @Inject constructor() : DefaultTask() {
     }
 }
 
+val keptGlasmioSymbols: List<String> = listOf(
+    // ForkAlloy manager UI symbols
+    "arrow.clockwise", "arrow.counterclockwise", "arrow.down.circle",
+    "arrow.triangle.2.circlepath", "arrow.up.arrow.down", "checkmark",
+    "chevron.backward", "chevron.left", "chevron.right", "drop",
+    "ellipsis", "eye.slash", "gearshape", "hand.draw", "house.fill",
+    "info.circle", "iphone", "link", "list.bullet", "lock",
+    "magnifyingglass", "moon", "paintpalette", "photo", "sidebar.left",
+    "slider.horizontal.3", "square.3.layers.3d", "square.grid.2x2",
+    "sun.max", "textformat", "waveform.path.ecg", "xmark",
+    // Additional symbols referenced internally by glasmio-* libraries
+    "chevron.down", "chevron.forward", "chevron.up.chevron.down",
+    "circle.dotted", "document.on.clipboard", "document.on.document",
+    "face.smiling", "line.3.horizontal", "progress.indicator",
+    "speaker.slash.fill", "speaker.wave.1.fill", "speaker.wave.2.fill",
+    "speaker.wave.3.fill", "square.dashed", "xmark.circle",
+)
+
 androidComponents {
     // `testReleaseUnitTest` only exists when the release variant opts in, and without it
     // `assembleRelease` compiles no test source at all: CI could publish an APK whose tests never
@@ -490,5 +511,105 @@ androidComponents {
         variant.sources.res?.addGeneratedSourceDirectory(
             resTask, CopyResourcesTask::outputDirectory
         )
+
+        val symbolsKey = keptGlasmioSymbols.sorted().joinToString(",")
+        project.tasks.matching { it.name == "merge${variantName}Assets" }.configureEach {
+            inputs.property("keptGlasmioSymbols", symbolsKey)
+            doLast {
+                val keepSymbols = (inputs.properties["keptGlasmioSymbols"] as String)
+                    .split(',').filter { it.isNotEmpty() }.toSet()
+                outputs.files.files.forEach { mergedAssetsDir ->
+                    if (!mergedAssetsDir.isDirectory) return@forEach
+                    val sfDir = File(mergedAssetsDir, "glasmio/sfcompose")
+                    val indexFile = File(sfDir, "index.sfc")
+                    if (!indexFile.isFile) return@forEach
+
+                    val allEntries = LinkedHashMap<String, Triple<Int, Long, Int>>()
+                    GZIPInputStream(indexFile.inputStream().buffered()).bufferedReader(Charsets.UTF_8).use { reader ->
+                        if (reader.readLine() != "GSFC1") return@forEach
+                        reader.forEachLine { line ->
+                            if (line.isBlank()) return@forEachLine
+                            val parts = line.split('\t')
+                            if (parts.size == 4) {
+                                allEntries[parts[0]] = Triple(parts[1].toInt(), parts[2].toLong(), parts[3].toInt())
+                            }
+                        }
+                    }
+
+                    val keepPaths = LinkedHashSet<String>()
+                    keepSymbols.forEach { name ->
+                        val p = "symbols/$name.json"
+                        if (p in allEntries) keepPaths.add(p)
+                    }
+                    if (keepPaths.isEmpty()) return@forEach
+
+                    val existingShards = sfDir.listFiles { f ->
+                        f.isFile && f.name.endsWith(".sfc") && f.name != "index.sfc" && f.name != "names.sfc"
+                    }.orEmpty()
+                    if (allEntries.size == keepPaths.size && existingShards.size <= 1) return@forEach
+
+                    val shardCache = HashMap<Int, ByteArray>()
+                    val variantRegex = Regex("symbols/(?:variants|fill-images)/[A-Za-z0-9._-]+")
+                    val queue = ArrayDeque(keepPaths)
+                    val payloads = LinkedHashMap<String, ByteArray>()
+                    while (queue.isNotEmpty()) {
+                        val path = queue.removeFirst()
+                        if (path in payloads) continue
+                        val (shard, offset, length) = allEntries[path] ?: continue
+                        val shardBytes = shardCache.getOrPut(shard) { File(sfDir, "$shard.sfc").readBytes() }
+                        val bytes = shardBytes.copyOfRange(offset.toInt(), offset.toInt() + length)
+                        payloads[path] = bytes
+                        if (path.endsWith(".json") || path.endsWith(".json.gz")) {
+                            val text = runCatching {
+                                GZIPInputStream(bytes.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                            }.getOrElse { bytes.toString(Charsets.UTF_8) }
+                            variantRegex.findAll(text).forEach { m ->
+                                val ref = m.value
+                                if (ref in allEntries && ref !in payloads) {
+                                    keepPaths.add(ref)
+                                    queue.addLast(ref)
+                                }
+                            }
+                        }
+                    }
+
+                    val tempShard = File(sfDir, "0.sfc.tmp")
+                    val newIndexLines = ArrayList<String>(payloads.size + 1)
+                    newIndexLines.add("GSFC1")
+                    var cursor = 0L
+                    tempShard.outputStream().buffered().use { out ->
+                        for ((path, bytes) in payloads) {
+                            out.write(bytes)
+                            newIndexLines.add("$path\t0\t$cursor\t${bytes.size}")
+                            cursor += bytes.size
+                        }
+                    }
+                    existingShards.forEach { it.delete() }
+                    val targetShard = File(sfDir, "0.sfc")
+                    check(tempShard.renameTo(targetShard)) { "Failed to write pruned $targetShard" }
+
+                    val tempIndex = File(sfDir, "index.sfc.tmp")
+                    GZIPOutputStream(tempIndex.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use { w ->
+                        newIndexLines.forEach { w.append(it).append('\n') }
+                    }
+                    indexFile.delete()
+                    check(tempIndex.renameTo(indexFile)) { "Failed to write pruned $indexFile" }
+
+                    val namesFile = File(sfDir, "names.sfc")
+                    if (namesFile.isFile) {
+                        val keptNames = ArrayList<String>()
+                        GZIPInputStream(namesFile.inputStream().buffered()).bufferedReader(Charsets.UTF_8).use { r ->
+                            r.forEachLine { name -> if (name in keepSymbols) keptNames.add(name) }
+                        }
+                        val tempNames = File(sfDir, "names.sfc.tmp")
+                        GZIPOutputStream(tempNames.outputStream().buffered()).bufferedWriter(Charsets.UTF_8).use { w ->
+                            keptNames.forEach { w.append(it).append('\n') }
+                        }
+                        namesFile.delete()
+                        check(tempNames.renameTo(namesFile)) { "Failed to write pruned $namesFile" }
+                    }
+                }
+            }
+        }
     }
 }

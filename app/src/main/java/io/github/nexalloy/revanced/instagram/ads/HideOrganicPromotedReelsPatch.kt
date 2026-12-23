@@ -1,7 +1,7 @@
 package io.github.nexalloy.revanced.instagram.ads
 
 import io.github.nexalloy.patch
-import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 
 val HidePaidPartnershipReels = patch(
     name = "Hide paid partnership Reels",
@@ -9,10 +9,10 @@ val HidePaidPartnershipReels = patch(
         "reels, not ads. Reels you open yourself still show.",
     use = false,
 ) {
-    val paid = MetaFieldAccessor(
+    val paid = metaFieldAccessor(
         ::reelsMediaPojoFieldFingerprint.fieldOrNull,
-        ::mediaPaidPartnershipFieldFingerprint.fieldOrNull,
-        ::mediaPaidPartnershipGetterFingerprint.methodOrNull,
+        ::mediaPaidPartnershipFieldFingerprint,
+        ::mediaPaidPartnershipGetterFingerprint,
     )
     check(paid.isAvailable) { "no paid partnership accessor found" }
     dependsOn(ReelsPageFilterHook)
@@ -27,10 +27,10 @@ val HideBoostedReels = patch(
         "reels, not ads. Reels you open yourself still show.",
     use = false,
 ) {
-    val boosted = MetaFieldAccessor(
+    val boosted = metaFieldAccessor(
         ::reelsMediaPojoFieldFingerprint.fieldOrNull,
-        ::mediaBoostedStatusFieldFingerprint.fieldOrNull,
-        ::mediaBoostedStatusGetterFingerprint.methodOrNull,
+        ::mediaBoostedStatusFieldFingerprint,
+        ::mediaBoostedStatusGetterFingerprint,
     )
     check(boosted.isAvailable) { "no boosted status accessor found" }
     dependsOn(ReelsPageFilterHook)

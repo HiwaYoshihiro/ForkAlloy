@@ -12,7 +12,7 @@ internal fun addPlayerOverlayPreferences(vararg preference: BasePreference) {
     playerOverlayPreferences!!.addAll(preference)
 }
 
-val PlayerOverlayButtonsSettings = patch {
+val PlayerOverlayButtonsSettings = patch(name = "<PlayerOverlayButtonsSettings>") {
     if (playerOverlayPreferences!!.isNotEmpty()) {
         PreferenceScreen.PLAYER.addPreferences(
             PreferenceScreenPreference(

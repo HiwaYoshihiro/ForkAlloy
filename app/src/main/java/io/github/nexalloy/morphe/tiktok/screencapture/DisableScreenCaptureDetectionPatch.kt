@@ -1,12 +1,12 @@
 package io.github.nexalloy.morphe.tiktok.screencapture
 
-import android.app.Activity
 import android.content.Context
 import de.robv.android.xposed.XC_MethodReplacement
 import io.github.nexalloy.findClassOrNull
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.tiktok.shared.realMatches
 import io.github.nexalloy.patch
+import io.github.nexalloy.revanced.shared.screencapture.WindowFlagSecureHook
 
 private const val TAG = "[TikTok screen capture]"
 
@@ -29,15 +29,8 @@ val DisableScreenCaptureDetection = patch(
     description = "Prevents TikTok from reacting to screenshots and screen recordings.",
 ) {
     run {
-        val methods = Activity::class.java.declaredMethods.filter {
-            it.name == "registerScreenCaptureCallback" || it.name == "unregisterScreenCaptureCallback"
-        }
-        check(methods.isNotEmpty()) { "Activity has no screen capture callback API" }
-        methods.forEach { method ->
-            method.hookMethod {
-                before { param -> param.result = null }
-            }
-        }
+        val hooked = WindowFlagSecureHook.blockCaptureDetectionCallbacks()
+        check(hooked > 0) { "Activity has no screen capture callback API" }
     }
 
     run {

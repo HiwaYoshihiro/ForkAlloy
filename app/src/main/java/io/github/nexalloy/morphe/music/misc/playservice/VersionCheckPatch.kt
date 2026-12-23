@@ -25,7 +25,7 @@ var is_9_33_or_greater: Boolean by Delegates.notNull()
 var is_9_37_or_greater: Boolean by Delegates.notNull()
     private set
 
-val versionCheckPatch = patch {
+val versionCheckPatch = patch(name = "<MusicVersionCheck>") {
     val versionName = appContext.packageManager
         .getPackageInfo(appContext.packageName, 0).versionName!!
 

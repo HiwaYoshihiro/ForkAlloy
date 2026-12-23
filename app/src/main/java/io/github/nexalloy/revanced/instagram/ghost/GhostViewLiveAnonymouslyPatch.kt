@@ -10,7 +10,7 @@ val GhostViewLiveAnonymously = patch(
             "by blocking the heartbeat/viewer-count endpoint.",
 ) {
     addTigonRequestRule("GhostViewLiveAnonymously") { _, path ->
-        path.contains("/heartbeat_and_get_viewer_count/")
+        path.contains("/heartbeat_and_get_viewer_count")
     }
     dependsOn(TigonRequestHook)
 }

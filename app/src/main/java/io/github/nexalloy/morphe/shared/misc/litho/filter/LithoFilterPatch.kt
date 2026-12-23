@@ -14,6 +14,40 @@ import io.github.nexalloy.morphe.youtube.insertLiteralOverride
 import io.github.nexalloy.new
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
+import java.util.concurrent.atomic.AtomicInteger
+
+internal class ScopedButtonViewModelTracker {
+    private class VmSlot(val owner: Any, var viewModel: Any, val parent: VmSlot?)
+
+    private val threadSlot = ThreadLocal<VmSlot?>()
+    private val pendingCount = AtomicInteger(0)
+
+    internal val pending: Int
+        get() = pendingCount.get()
+
+    fun record(owner: Any, viewModel: Any) {
+        val current = threadSlot.get()
+        if (current != null && current.owner === owner) {
+            current.viewModel = viewModel
+            return
+        }
+        pendingCount.incrementAndGet()
+        threadSlot.set(VmSlot(owner, viewModel, current))
+    }
+
+    fun consume(owner: Any): Any? {
+        if (pendingCount.get() <= 0) return null
+        val current = threadSlot.get() ?: return null
+        if (current.owner !== owner) return null
+        pendingCount.decrementAndGet()
+        if (current.parent != null) {
+            threadSlot.set(current.parent)
+        } else {
+            threadSlot.remove()
+        }
+        return current.viewModel
+    }
+}
 
 fun addLithoFilter(filter: Filter){
     LithoFilterPatch.addFilter(filter)
@@ -61,6 +95,7 @@ internal fun sharedLithoFilterPatch(
     hasReorderedListSections: () -> Boolean = { false },
     block: PatchExecutor.() -> Unit,
 ): Patch = patch(
+    name = "<LithoFilter>",
     description = "Hooks the method which parses the bytes into a ComponentContext to filter components."
 ) {
     block()
@@ -69,12 +104,13 @@ internal fun sharedLithoFilterPatch(
 
     // Return an EmptyComponent instead of the original component if the filterState method returns true.
 
-    val buttonViewModelThreadLocal = ThreadLocal<Any?>()
-    ComponentCreateFingerprint.hookMethod(scopedHook(::buttonViewModelReceiver.method) {
+    val vmTracker = ScopedButtonViewModelTracker()
+    val scopedVmHook = scopedHook(::buttonViewModelReceiver.method) {
         before {
-            buttonViewModelThreadLocal.set(it.args[0])
+            val vm = it.args[0] ?: return@before
+            vmTracker.record(outerParam, vm)
         }
-    })
+    }
 
     ComponentCreateFingerprint.hookMethod {
         val emptyComponentClazz = ::emptyComponentClass.clazz
@@ -85,26 +121,33 @@ internal fun sharedLithoFilterPatch(
         val protoBufferEncodeClass = ProtobufBufferEncodeFingerprint.declaredClass
         val accessibilityIdMethod = ::AccessibilityIdMethod.method
         val accessibilityTextMethod = ::accessibilityTextMethod.method
+        before { param ->
+            scopedVmHook.enterScope(param)
+        }
         after { param ->
-            val conversion = param.args[1]
-            val element = param.args[2]
-            // Encode the host message only if a matching filter needs its bytes.
-            val elementBytes = if (protoBufferEncodeClass.isInstance(element)) {
-                ElementBytesInterface { protoBufferEncodeMethod.invoke(element) as ByteArray? }
-            } else null
-            val buttonViewModel = buttonViewModelThreadLocal.get()
-            buttonViewModelThreadLocal.remove()
-            val accessibilityId = buttonViewModel?.let { accessibilityIdMethod(it) as String? }
-            val accessibilityText = buttonViewModel?.let { accessibilityTextMethod(it) as String? }
+            try {
+                val buttonViewModel = vmTracker.consume(param)
+                if (param.hasThrowable()) return@after
+                val conversion = param.args[1]
+                val element = param.args[2]
+                // Encode the host message only if a matching filter needs its bytes.
+                val elementBytes = if (protoBufferEncodeClass.isInstance(element)) {
+                    ElementBytesInterface { protoBufferEncodeMethod.invoke(element) as ByteArray? }
+                } else null
+                val accessibilityId = buttonViewModel?.let { accessibilityIdMethod(it) as String? }
+                val accessibilityText = buttonViewModel?.let { accessibilityTextMethod(it) as String? }
 
-            if (LithoFilterPatch.isFiltered(
-                    ConversionContext(conversion),
-                    elementBytes,
-                    accessibilityId,
-                    accessibilityText
-                )
-            ) {
-                param.result = emptyComponentCtor?.newInstance() ?: emptyComponentClazz.new()
+                if (LithoFilterPatch.isFiltered(
+                        ConversionContext(conversion),
+                        elementBytes,
+                        accessibilityId,
+                        accessibilityText
+                    )
+                ) {
+                    param.result = emptyComponentCtor?.newInstance() ?: emptyComponentClazz.new()
+                }
+            } finally {
+                scopedVmHook.exitScope()
             }
         }
     }

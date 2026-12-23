@@ -50,6 +50,7 @@ fun onNavigationTabCreated(button: NavigationBar.NavigationButton, tabView: View
 }
 
 val NavigationBarHook = patch(
+    name = "<NavigationBarHook>",
     description = "Hooks the active navigation or search bar.",
 ) {
     dependsOn(backGesturePatch, VersionCheck)

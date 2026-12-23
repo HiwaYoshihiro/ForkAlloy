@@ -4,7 +4,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_20_40_or_greater
 import io.github.nexalloy.patch
 
-val backGesturePatch = patch {
+val backGesturePatch = patch(name = "<BackGesture>") {
     dependsOn(VersionCheck)
 
     YouTubeMainActivityOnBackPressedFingerprint.hookMethod {

@@ -28,7 +28,7 @@ var is_2026_49_0_or_greater: Boolean by Delegates.notNull()
 var is_2026_50_0_or_greater: Boolean by Delegates.notNull()
     private set
 
-val VersionCheck = patch {
+val VersionCheck = patch(name = "<RedditVersionCheck>") {
     val versionName = appContext.packageManager
         .getPackageInfo(appContext.packageName, 0).versionName!!
 

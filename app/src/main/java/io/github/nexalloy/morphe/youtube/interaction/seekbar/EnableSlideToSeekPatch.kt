@@ -9,6 +9,7 @@ import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
 val enableSlideToSeekPatch = patch(
+    name = "<EnableSlideToSeek>",
     description = "Adds an option to enable slide to seek " +
         "instead of playing at 2x speed when pressing and holding in the video player."
 ) {

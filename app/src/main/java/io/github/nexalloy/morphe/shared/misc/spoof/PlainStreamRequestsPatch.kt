@@ -8,7 +8,7 @@ import io.github.nexalloy.scopedHook
 import java.nio.ByteBuffer
 
 // The Cronet hooks are shared with stream spoofing upstream; downloads use them independently.
-val plainStreamRequestsPatch = patch {
+val plainStreamRequestsPatch = patch(name = "<PlainStreamRequests>") {
     PriorityDataSourceOpenFingerprint.hookMethod(scopedHook(PriorityTaskProceedFingerprint.method) {
         after { if (!it.hasThrowable()) SpoofVideoStreamsPatch.onPriorityDataSourceOpen() }
     })

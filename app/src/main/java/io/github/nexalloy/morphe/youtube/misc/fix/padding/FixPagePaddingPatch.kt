@@ -11,7 +11,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_46_or_greater
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
-internal val fixPagePaddingPatch = patch {
+internal val fixPagePaddingPatch = patch(name = "<FixPagePadding>") {
     dependsOn(VersionCheck)
     // A flag gives the pages the height of the navigation bar and the miniplayer in another way,
     // which leaves wrong padding in some pages, such as the incognito search. It is turned off.

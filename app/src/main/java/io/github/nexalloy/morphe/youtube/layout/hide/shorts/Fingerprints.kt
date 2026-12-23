@@ -54,12 +54,13 @@ internal object DoubleTapToLikeLogicFingerprint : Fingerprint(
         literal(255),
         methodCall("Landroid/view/MotionEvent;->getEventTime()J"),
         methodCall("Ljava/lang/Math;->hypot(DD)D"),
-        fieldAccess(
-            opcode = Opcode.IGET_BOOLEAN,
-            definingClass = "this",
-            location = MatchAfterWithin(25)
-        ),
-        opcode(Opcode.IF_EQZ, location = MatchAfterWithin(5))
+        // NexAlloy: YouTube 21.49+ puts the delayed-tap branch >25 instructions after hypot.
+        // Anchor on the double-tap gate (if (!enabled) ... else { waiting = true; ... }).
+        fieldAccess(opcode = Opcode.IGET_BOOLEAN, definingClass = "this"),
+        opcode(Opcode.IF_EQZ, location = MatchAfterImmediately()),
+        fieldAccess(opcode = Opcode.IPUT_BOOLEAN, definingClass = "this", location = MatchAfterImmediately()),
+        fieldAccess(opcode = Opcode.IGET, definingClass = "this", type = "I", location = MatchAfterImmediately()),
+        fieldAccess(opcode = Opcode.IGET_BOOLEAN, definingClass = "this", location = MatchAfterImmediately())
     )
 )
 

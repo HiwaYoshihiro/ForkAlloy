@@ -26,6 +26,7 @@ import app.morphe.extension.shared.Utils
 import io.github.libxposed.service.XposedService
 import io.github.nexalloy.BuildConfig
 import io.github.nexalloy.R
+import io.github.nexalloy.common.EXTRA_CHECK_UPDATE
 import io.github.nexalloy.common.UpdateChecker
 import io.github.nexalloy.common.UpdateUiStrings
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,18 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
                 checkFailed = getString(R.string.fa_update_check_failed),
                 upToDate = getString(R.string.fa_update_up_to_date),
                 updateTitleFormat = getString(R.string.fa_update_found_title),
+                updateNow = getString(R.string.fa_update_now),
+                openReleasePage = getString(R.string.fa_update_open_page),
+                downloadingTitleFormat = getString(R.string.fa_update_downloading_title),
+                downloadingProgressFormat = getString(R.string.fa_update_downloading_progress),
+                downloadingIndeterminateFormat = getString(R.string.fa_update_downloading_indeterminate),
+                verifyingUpdate = getString(R.string.fa_update_verifying),
+                installingUpdate = getString(R.string.fa_update_installing),
+                updateFailedFormat = getString(R.string.fa_update_failed),
+                allowUnknownSources = getString(R.string.fa_update_allow_unknown),
+                rootInstallFallback = getString(R.string.fa_update_root_fallback),
+                verifyMismatchFormat = getString(R.string.fa_update_verify_failed),
+                retry = getString(R.string.fa_update_retry),
             ),
             darkThemeOverride = { appDarkAppearance == true },
             fromManagerApp = true,
@@ -182,8 +195,7 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
             val buildStamp = stringResource(R.string.fa_updated_stamp, relativeCommitTime)
             val onHideIcon = remember {
                 { hidden: Boolean ->
-                    applyIconHidden(hidden)
-                    iconHidden = hidden
+                    iconHidden = applyIconHidden(hidden)
                 }
             }
             val onCheckUpdate = remember {
@@ -226,7 +238,22 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
         }
 
         updateChecker.setActivity(this)
-        updateChecker.autoCheckUpdate(disableAutoCheck = initialPrefs.disableAutoCheckUpdate)
+        if (intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true) {
+            intent.removeExtra(EXTRA_CHECK_UPDATE)
+            updateChecker.checkUpdate(silent = false)
+        } else {
+            updateChecker.autoCheckUpdate(disableAutoCheck = initialPrefs.disableAutoCheckUpdate)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_CHECK_UPDATE, false)) {
+            intent.removeExtra(EXTRA_CHECK_UPDATE)
+            updateChecker.setActivity(this)
+            updateChecker.checkUpdate(silent = false)
+        }
     }
 
     override fun onDestroy() {
@@ -268,16 +295,33 @@ class SettingsActivity : ComponentActivity(), SettingApplication.ServiceStateLis
 
     private fun aliasName() = ComponentName(this, SettingsActivity::class.java.name + "Alias")
 
-    private fun isIconHidden(): Boolean =
-        packageManager.getComponentEnabledSetting(aliasName()) ==
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    private fun isIconHidden(): Boolean = runCatching {
+        val state = packageManager.getComponentEnabledSetting(aliasName())
+        state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+            state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+    }.getOrDefault(false)
 
-    private fun applyIconHidden(hidden: Boolean) {
-        packageManager.setComponentEnabledSetting(
-            aliasName(),
-            if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP,
-        )
+    private fun applyIconHidden(hidden: Boolean): Boolean {
+        val alias = aliasName()
+        val current = runCatching { packageManager.getComponentEnabledSetting(alias) }.getOrNull()
+        val alreadyMatches = if (hidden) {
+            current == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        } else {
+            current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ||
+                current == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        }
+        if (alreadyMatches) return hidden
+
+        // Keep SettingsActivity itself untouched so LSPosed MODULE_SETTINGS always remains reachable.
+        // Restore to DEFAULT rather than ENABLED so the alias matches its manifest state with no override entry.
+        runCatching {
+            packageManager.setComponentEnabledSetting(
+                alias,
+                if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+        return isIconHidden()
     }
 }

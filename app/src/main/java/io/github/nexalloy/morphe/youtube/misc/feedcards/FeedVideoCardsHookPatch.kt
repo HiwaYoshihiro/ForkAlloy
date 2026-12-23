@@ -16,6 +16,7 @@ import io.github.nexalloy.patch
  * for the patches that draw on the thumbnails of feed videos.
  */
 internal val feedVideoCardsHookPatch = patch(
+    name = "<FeedVideoCardsHook>",
     description = "Hooks the video cards of the feeds and finds their video ids.",
 ) {
     dependsOn(elementProtoParserHookPatch, PlayerTypeHook, VideoInformationPatch, VideoId)

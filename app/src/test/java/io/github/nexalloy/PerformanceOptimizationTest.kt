@@ -21,7 +21,12 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Path
 
 class PerformanceOptimizationTest {
 
@@ -353,6 +358,193 @@ class PerformanceOptimizationTest {
         assertEquals(0, dispatcher.activeScopes.get())
         assertEquals(listOf("before-1", "before-2", "after-2", "after-1"), log)
         assertEquals(listOf("boom", "boom-after"), errors)
+    }
+
+    @Test
+    fun `BinaryCacheStore round-trips entries, resource IDs, patched flag, and rejects stale IDs`(
+        @TempDir tempDir: Path,
+    ) {
+        val file = File(tempDir.toFile(), "forkalloy-cache.bin")
+        var misses = 0
+        val writer = BinaryCacheStore(file) { misses++ }
+        assertFalse(writer.load("v1"))
+        writer.setPatched(false)
+        writer.putString("dkcb::m:s:user:pkg#fn", "Lcom/example/A;->b()V")
+        writer.putStringList("dkcb::m:l:user:pkg#empty", emptyList())
+        writer.putString("miss:f:pkg#gone", "FingerprintNotApplicableException: POJO build")
+        writer.putResourceId("id/foo", 0x7f0a1234)
+        writer.putResourceId("id/missing", 0)
+        assertTrue(writer.isDirty)
+        assertTrue(writer.saveSync())
+        assertFalse(writer.isDirty)
+        assertFalse(writer.saveSync())
+
+        val reader = BinaryCacheStore(file) { misses++ }
+        assertTrue(reader.load("v1"))
+        assertTrue(reader.isPatchedChecked)
+        assertFalse(reader.isPatched)
+        assertEquals("Lcom/example/A;->b()V", reader.getString("dkcb::m:s:user:pkg#fn", null))
+        assertEquals(emptyList<String>(), reader.getStringList("dkcb::m:l:user:pkg#empty", null))
+        assertEquals("FingerprintNotApplicableException: POJO build", reader.peekString("miss:f:pkg#gone"))
+        assertEquals(0x7f0a1234, reader.getResourceId("id/foo"))
+        assertEquals(0, reader.getResourceId("id/missing"))
+        assertEquals(0, misses)
+        assertFalse(reader.isDirty)
+
+        // Changing cacheId invalidates everything cleanly.
+        val stale = BinaryCacheStore(file) { misses++ }
+        assertFalse(stale.load("v2"))
+        assertFalse(stale.isPatchedChecked)
+        assertNull(stale.peekString("dkcb::m:s:user:pkg#fn"))
+        assertNull(stale.getResourceId("id/foo"))
+
+        // Corrupt file resets cleanly instead of crashing.
+        file.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9))
+        val corrupt = BinaryCacheStore(file) { misses++ }
+        assertFalse(corrupt.load("v1"))
+    }
+
+    @Test
+    fun `CachingResourceFinder serves persisted hits and misses without host lookup`() {
+        val persisted = mutableMapOf("id/saved" to 0x7f0a0099, "id/absent" to 0)
+        var hostLookups = 0
+        val finder = CachingResourceFinder(
+            initialLoader = { persisted[it] },
+            onResolved = { k, v -> persisted[k] = v },
+        ) { type, name ->
+            hostLookups++
+            if ("$type/$name" == "string/fresh") 0x7f120001 else 0
+        }
+        assertEquals(0x7f0a0099, finder["id", "saved"])
+        assertNull(finder.findOrNull("id", "absent"))
+        assertEquals(0, hostLookups)
+        assertEquals(0x7f120001, finder["string", "fresh"])
+        assertEquals(1, hostLookups)
+        assertEquals(0x7f120001, persisted["string/fresh"])
+    }
+
+    @Test
+    fun `dexKitUserCacheKey matches CacheBridgeKeys encoding for colons and percents`() {
+        assertEquals(
+            "dkcb::m:s:user:io.github.Foo#bar",
+            dexKitUserCacheKey("", 'm', 's', "io.github.Foo#bar"),
+        )
+        assertEquals(
+            "dkcb:com.example%3Aapp:f:l:user:a%25b%3Ac",
+            dexKitUserCacheKey(encodeCacheKeySegment("com.example:app"), 'f', 'l', "a%b:c"),
+        )
+    }
+
+    @Test
+    fun `BinaryCacheStore tracks dirty state, removes entries, and clears patched metadata`(
+        @TempDir tempDir: Path,
+    ) {
+        val file = File(tempDir.toFile(), "dirty-check.bin")
+        val cache = BinaryCacheStore(file)
+        assertFalse(cache.load("v1"))
+        assertTrue(cache.isDirty)
+        assertTrue(cache.saveSync())
+        assertFalse(cache.isDirty)
+
+        // Writing identical values or removing absent keys keeps dirty false.
+        cache.putString("k", "v")
+        cache.putStringList("l", listOf("a", "b"))
+        cache.putResourceId("id/x", 42)
+        cache.setPatched(true)
+        assertTrue(cache.saveSync())
+        assertFalse(cache.isDirty)
+
+        cache.putString("k", "v")
+        cache.putStringList("l", listOf("a", "b"))
+        cache.putResourceId("id/x", 42)
+        cache.setPatched(true)
+        cache.remove("absent")
+        assertFalse(cache.isDirty)
+        assertEquals(setOf("k", "l"), cache.getAllKeys().toSet())
+        assertEquals(listOf("a", "b"), cache.getStringList("l", null))
+
+        // Removing an existing key marks dirty and persists removal.
+        cache.remove("k")
+        assertTrue(cache.isDirty)
+        assertTrue(cache.saveSync())
+        assertEquals(setOf("l"), cache.getAllKeys().toSet())
+
+        // Clearing resets entries, resources, and patched flag; repeating clear is a no-op.
+        cache.clearAll()
+        assertTrue(cache.isDirty)
+        assertFalse(cache.isPatchedChecked)
+        assertFalse(cache.isPatched)
+        assertNull(cache.getResourceId("id/x"))
+        assertTrue(cache.saveSync())
+        cache.clearAll()
+        assertFalse(cache.isDirty)
+    }
+
+    @Test
+    fun `BinaryCacheStore handles saveAsync, write failure rollback, and truncated payloads`(
+        @TempDir tempDir: Path,
+    ) {
+        val file = File(tempDir.toFile(), "async-cache.bin")
+        val queued = mutableListOf<() -> Unit>()
+        val cache = BinaryCacheStore(file)
+        assertFalse(cache.load("v1"))
+        cache.putString("dkcb::m:s:user:pkg#m", "Lcom/example/C;->m()V")
+        assertTrue(cache.saveAsync { queued.add(it) })
+        assertFalse(cache.isDirty)
+        assertFalse(cache.saveAsync { queued.add(it) })
+        assertEquals(1, queued.size)
+
+        queued.removeAt(0).invoke()
+        val reloaded = BinaryCacheStore(file)
+        assertTrue(reloaded.load("v1"))
+        assertEquals("Lcom/example/C;->m()V", reloaded.peekString("dkcb::m:s:user:pkg#m"))
+
+        // Truncated payload with valid header/id resets cleanly instead of throwing.
+        DataOutputStream(FileOutputStream(file)).use { out ->
+            out.writeInt(0x46414643)
+            out.writeInt(1)
+            out.writeUTF("v1")
+            out.writeBoolean(true)
+            out.writeBoolean(false)
+            out.writeInt(2)
+            out.writeUTF("only-key")
+        }
+        assertFalse(reloaded.load("v1"))
+        assertFalse(reloaded.isPatchedChecked)
+        assertNull(reloaded.peekString("dkcb::m:s:user:pkg#m"))
+        assertTrue(reloaded.isDirty)
+
+        // Out-of-range entry count resets cleanly.
+        DataOutputStream(FileOutputStream(file)).use { out ->
+            out.writeInt(0x46414643)
+            out.writeInt(1)
+            out.writeUTF("v1")
+            out.writeBoolean(false)
+            out.writeBoolean(false)
+            out.writeInt(100_001)
+        }
+        assertFalse(reloaded.load("v1"))
+
+        // Short file (< 8 bytes) resets existing state.
+        file.writeBytes(byteArrayOf(1, 2, 3))
+        reloaded.putString("temp", "val")
+        assertFalse(reloaded.load("v1"))
+        assertNull(reloaded.peekString("temp"))
+
+        // Failed async write (target is a non-empty directory) restores dirty and cleans temp files.
+        val dirTarget = File(tempDir.toFile(), "blocked-dir").apply {
+            mkdirs()
+            File(this, "keep").writeText("x")
+        }
+        val failing = BinaryCacheStore(dirTarget)
+        assertFalse(failing.load("v1"))
+        failing.putString("k", "v")
+        val failQueue = mutableListOf<() -> Unit>()
+        assertTrue(failing.saveAsync { failQueue.add(it) })
+        assertFalse(failing.isDirty)
+        failQueue.single().invoke()
+        assertTrue(failing.isDirty)
+        assertTrue(tempDir.toFile().listFiles { f -> f.name.endsWith(".tmp") }.orEmpty().isEmpty())
     }
 }
 

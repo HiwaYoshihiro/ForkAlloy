@@ -7,6 +7,7 @@ import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
 internal val fixGuideCachePatch = patch(
+    name = "<FixGuideCache>",
     description = "Fixes startup guide responses not being cached."
 ) {
     dependsOn(VersionCheck)

@@ -22,7 +22,7 @@ val HoldAnalyticsUploads = patch(
             (it.name == "resumeUploading" && it.parameterTypes.contentEquals(arrayOf(String::class.java)))
     }.orEmpty()
     val papaya = PAPAYA_SERVICE.findClassOrNull(classLoader)
-    val onStartJob = papaya?.getMethod("onStartJob", JobParameters::class.java)
+    val onStartJob = runCatching { papaya?.getMethod("onStartJob", JobParameters::class.java) }.getOrNull()
     check(upload.isNotEmpty() || onStartJob != null) { "no analytics upload entry point found" }
 
     var nativeHooked = 0
@@ -33,6 +33,6 @@ val HoldAnalyticsUploads = patch(
     }
 
     onStartJob?.hookMethod {
-        before { param -> if (papaya.isInstance(param.thisObject)) param.result = false }
+        before { param -> if (papaya?.isInstance(param.thisObject) == true) param.result = false }
     }
 }

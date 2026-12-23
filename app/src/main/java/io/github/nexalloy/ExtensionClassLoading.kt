@@ -16,6 +16,39 @@ import java.lang.reflect.Constructor
 import java.util.concurrent.ConcurrentHashMap
 
 private const val EXTENSION_PREFIX = "app.morphe.extension."
+private const val EXTENSION_PREFIX_LEN = EXTENSION_PREFIX.length
+private const val MAX_NEGATIVE_CACHE = 64
+
+private fun isExtensionClassName(name: String): Boolean =
+    name.length > EXTENSION_PREFIX_LEN &&
+        name[0] == 'a' &&
+        name[4] == 'm' &&
+        name.startsWith(EXTENSION_PREFIX)
+
+private fun resolveExtensionName(rawName: String, prefix: String?): String? {
+    if (prefix.isNullOrEmpty()) return rawName.takeIf(::isExtensionClassName)
+    if (prefix.length >= EXTENSION_PREFIX_LEN) {
+        if (rawName.isEmpty() || prefix[0] != 'a' || prefix[4] != 'm' || !prefix.startsWith(EXTENSION_PREFIX)) {
+            return null
+        }
+        return prefix + rawName
+    }
+    if (prefix[0] != 'a' || !EXTENSION_PREFIX.startsWith(prefix)) return null
+    val remaining = EXTENSION_PREFIX_LEN - prefix.length
+    if (rawName.length <= remaining || !rawName.regionMatches(0, EXTENSION_PREFIX, prefix.length, remaining)) {
+        return null
+    }
+    return prefix + rawName
+}
+
+private fun isCacheableLoadFailure(e: Exception): Boolean =
+    e is ClassNotFoundException || e is NoSuchMethodException || e is ClassCastException
+
+private fun recordMissing(missing: ConcurrentHashMap<String, Boolean>, name: String, error: Exception) {
+    if (isCacheableLoadFailure(error) && missing.size < MAX_NEGATIVE_CACHE) {
+        missing[name] = true
+    }
+}
 
 /**
  * Resolve module classes at framework inflation entry points. Changing the host's parent
@@ -23,6 +56,11 @@ private const val EXTENSION_PREFIX = "app.morphe.extension."
  */
 fun hookExtensionClassLoading(moduleLoader: ClassLoader) {
     val viewConstructors = ConcurrentHashMap<String, Constructor<out View>>()
+    val missingViews = ConcurrentHashMap<String, Boolean>()
+    val drawableConstructors = ConcurrentHashMap<String, Constructor<out Drawable>>()
+    val missingDrawables = ConcurrentHashMap<String, Boolean>()
+    val fragmentConstructors = ConcurrentHashMap<String, Constructor<out Fragment>>()
+    val missingFragments = ConcurrentHashMap<String, Boolean>()
     runCatching {
         val createView = LayoutInflater::class.java.getDeclaredMethod(
             "createView", Context::class.java, String::class.java, String::class.java,
@@ -30,23 +68,17 @@ fun hookExtensionClassLoading(moduleLoader: ClassLoader) {
         )
         createView.hookMethod {
             before { param ->
-                val rawName = param.args[1] as String
-                val prefix = param.args[2] as String?
-                val name = if (prefix == null) {
-                    if (!rawName.startsWith(EXTENSION_PREFIX)) return@before
-                    rawName
-                } else {
-                    if (!prefix.startsWith(EXTENSION_PREFIX) && !EXTENSION_PREFIX.startsWith(prefix)) {
-                        return@before
-                    }
-                    val combined = prefix + rawName
-                    if (!combined.startsWith(EXTENSION_PREFIX)) return@before
-                    combined
+                val rawName = param.args.getOrNull(1) as? String ?: return@before
+                val prefix = param.args.getOrNull(2) as? String
+                val name = resolveExtensionName(rawName, prefix) ?: return@before
+                val inflater = param.thisObject as? LayoutInflater ?: return@before
+                val context = param.args.getOrNull(0) as? Context ?: return@before
+                val attrs = param.args.getOrNull(3) as? AttributeSet
+                if (missingViews.containsKey(name)) {
+                    param.throwable = InflateException("Error inflating module class $name")
+                    return@before
                 }
-                val inflater = param.thisObject as LayoutInflater
-                val context = param.args[0] as Context
-                val attrs = param.args[3] as AttributeSet?
-                param.inflateExtension(name) {
+                param.inflateExtension(name, missingViews) {
                     val constructor = viewConstructors.getOrPut(name) {
                         moduleLoader.loadClass(name).asSubclass(View::class.java)
                             .getConstructor(Context::class.java, AttributeSet::class.java)
@@ -66,11 +98,17 @@ fun hookExtensionClassLoading(moduleLoader: ClassLoader) {
             "inflateFromClass", String::class.java
         ).hookMethod {
             before { param ->
-                val name = param.args[0] as String
-                if (!name.startsWith(EXTENSION_PREFIX)) return@before
-                param.inflateExtension(name) {
-                    moduleLoader.loadClass(name).asSubclass(Drawable::class.java)
-                        .getConstructor().newInstance()
+                val name = param.args.getOrNull(0) as? String ?: return@before
+                if (!isExtensionClassName(name)) return@before
+                if (missingDrawables.containsKey(name)) {
+                    param.throwable = InflateException("Error inflating module class $name")
+                    return@before
+                }
+                param.inflateExtension(name, missingDrawables) {
+                    val ctor = drawableConstructors.getOrPut(name) {
+                        moduleLoader.loadClass(name).asSubclass(Drawable::class.java).getConstructor()
+                    }
+                    ctor.newInstance()
                 }
             }
         }
@@ -82,17 +120,24 @@ fun hookExtensionClassLoading(moduleLoader: ClassLoader) {
             "instantiate", Context::class.java, String::class.java, Bundle::class.java
         ).hookMethod {
             before { param ->
-                val name = param.args[1] as String
-                if (!name.startsWith(EXTENSION_PREFIX)) return@before
+                val name = param.args.getOrNull(1) as? String ?: return@before
+                if (!isExtensionClassName(name)) return@before
+                if (missingFragments.containsKey(name)) {
+                    param.throwable = Fragment.InstantiationException("Unable to instantiate fragment $name", null)
+                    return@before
+                }
                 try {
-                    val fragment = moduleLoader.loadClass(name).asSubclass(Fragment::class.java)
-                        .getConstructor().newInstance()
-                    (param.args[2] as Bundle?)?.let { args ->
+                    val ctor = fragmentConstructors.getOrPut(name) {
+                        moduleLoader.loadClass(name).asSubclass(Fragment::class.java).getConstructor()
+                    }
+                    val fragment = ctor.newInstance()
+                    (param.args.getOrNull(2) as? Bundle)?.let { args ->
                         args.classLoader = fragment.javaClass.classLoader
                         fragment.arguments = args
                     }
                     param.result = fragment
                 } catch (e: Exception) {
+                    recordMissing(missingFragments, name, e)
                     param.throwable = Fragment.InstantiationException("Unable to instantiate fragment $name", e)
                 }
             }
@@ -100,10 +145,15 @@ fun hookExtensionClassLoading(moduleLoader: ClassLoader) {
     }.onFailure { XposedBridge.log(it) }
 }
 
-private inline fun MethodHookParam.inflateExtension(name: String, create: () -> Any) {
+private inline fun MethodHookParam.inflateExtension(
+    name: String,
+    missing: ConcurrentHashMap<String, Boolean>,
+    create: () -> Any,
+) {
     try {
         result = create()
     } catch (e: Exception) {
+        recordMissing(missing, name, e)
         throwable = InflateException("Error inflating module class $name", e)
     }
 }

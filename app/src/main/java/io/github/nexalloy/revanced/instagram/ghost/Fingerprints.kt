@@ -128,12 +128,16 @@ val threadSeenMarkerGetterFingerprint = findMethodDirect {
 }
 
 val dmBadgeRecomputeFingerprint = findMethodDirect {
+    // NexAlloy: Instagram 460+ staticized this method into (declaringClass, String, boolean).
     findMethod {
         matcher {
             usingEqStrings("user_session_init", "event_chat_invite_acknowledged")
-            paramTypes("java.lang.String", "boolean")
         }
-    }.filterNot { it.isStringPool() }.single()
+    }.filterNot { it.isStringPool() }.single { m ->
+        m.paramTypeNames == listOf("java.lang.String", "boolean") ||
+            (Modifier.isStatic(m.modifiers) &&
+                m.paramTypeNames == listOf(m.declaredClassName, "java.lang.String", "boolean"))
+    }
 }
 
 val badgeDotFinalizerFingerprint = findMethodDirect {

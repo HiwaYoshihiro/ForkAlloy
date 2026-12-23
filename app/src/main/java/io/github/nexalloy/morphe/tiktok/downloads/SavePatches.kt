@@ -16,7 +16,6 @@ import io.github.nexalloy.morphe.tiktok.shared.TikTokUi
 import io.github.nexalloy.patch
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
-import java.lang.reflect.Member
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.WeakHashMap
@@ -37,7 +36,7 @@ val DownloadBestQuality = patch(
         }
     }
     ::downloadAddressReadersFingerprint.dexMethodList.filterNot { it.isStaticInitializer }.forEach {
-        runCatching { XposedBridge::class.java.callStaticMethod("deoptimizeMethod", it.toMember() as Member) }
+        runCatching { XposedBridge::class.java.callStaticMethod("deoptimizeMethod", it.toMember()) }
     }
 }
 
@@ -46,7 +45,7 @@ val ShareSheetSaves = patch(
     description = "Adds Save sound and Save cover to a video's share sheet, and Save to a story's share sheet.",
 ) {
     val resumed = AtomicReference<WeakReference<Activity?>>(WeakReference(null))
-    (appContext as Application).registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+    appContext.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) { resumed.set(WeakReference(activity)) }
         override fun onActivityCreated(activity: Activity, state: Bundle?) {}
         override fun onActivityStarted(activity: Activity) {}
@@ -178,13 +177,21 @@ val SaveProfilePictures = patch(
         it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) && it.returnType == userClass
     }.apply { isAccessible = true }
 
+    val kotlinUnit: Any? = runCatching {
+        val unitClass = classLoader.loadClass("kotlin.Unit")
+        unitClass.declaredFields.firstOrNull {
+            Modifier.isStatic(it.modifiers) && it.type == unitClass
+        }?.apply { isAccessible = true }?.get(null)
+    }.getOrNull()
+
     ::otherProfileAvatarLongPressFingerprint.hookMethod {
         before { param ->
-            val holder = if (Modifier.isStatic((param.method as java.lang.reflect.Method).modifiers)) param.args[0] else param.thisObject
+            val method = param.method as java.lang.reflect.Method
+            val holder = if (Modifier.isStatic(method.modifiers)) param.args.getOrNull(0) else param.thisObject
             val assem = (holder?.takeIf { assemClass.isInstance(it) } ?: Model.ofType(holder, assemClass)) ?: return@before
             val user = runCatching { userGetter.invoke(assem) }.getOrNull() ?: return@before
             if (TikTokSaver.avatarUrls(user).isEmpty()) return@before
-            param.result = null
+            param.result = if (method.returnType == Void.TYPE) null else kotlinUnit
             TikTokSaver.saveAvatar(user)
         }
     }

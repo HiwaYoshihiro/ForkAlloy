@@ -21,8 +21,10 @@ import de.robv.android.xposed.XposedHelpers
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 import io.github.nexalloy.BuildConfig.DEBUG
+import io.github.nexalloy.morphe.CachingResourceFinder
 import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.FingerprintQueryCache
+import io.github.nexalloy.morphe.resourceMappings
 import org.json.JSONArray
 import org.json.JSONObject
 import org.luckypray.dexkit.DexKitBridge
@@ -50,6 +52,9 @@ import kotlin.jvm.internal.CallableReference
 import kotlin.jvm.internal.ClassBasedDeclarationContainer
 import kotlin.reflect.KProperty0
 import kotlin.system.measureTimeMillis
+
+private const val CACHE_NO_RESULT = "CACHE_NO_RESULT"
+private const val CACHE_NON_UNIQUE = "CACHE_NON_UNIQUE"
 
 private val EMPTY_PARAM_CLASSES = emptyArray<Class<*>>()
 private const val EXTENDED_IDLE_TIMEOUT_MS = 30_000L
@@ -108,9 +113,11 @@ private object DiagnosticsWriter {
     }
 
     fun submit(task: () -> Unit) {
-        executor.execute {
-            runCatching(task).onFailure { XposedBridge.log(it) }
-        }
+        runCatching {
+            executor.execute {
+                runCatching(task).onFailure { XposedBridge.log(it) }
+            }
+        }.onFailure { XposedBridge.log(it) }
     }
 }
 
@@ -166,6 +173,7 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
     protected open fun recordHookMiss(label: String) {}
 
     internal fun logHookMiss(scope: Any, method: DexMethod, err: Throwable) {
+        if (err is FingerprintNotApplicableException || err.cause is FingerprintNotApplicableException) return
         recordHookMiss("${method.className}->${method.name} (${err.javaClass.simpleName})")
         runCatching {
             app.morphe.extension.shared.Logger.printInfo {
@@ -175,41 +183,92 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         }
     }
 
-    private fun DexMethod.resolveParamClasses(): Array<Class<*>> {
-        if (paramTypeNames.isEmpty()) return EMPTY_PARAM_CLASSES
-        return Array(paramTypeNames.size) { index ->
-            XposedHelpers.findClass(paramTypeNames[index], classLoader)
+    private val resolvedClasses = ConcurrentHashMap<String, Class<*>>()
+    private val resolvedMembers = ConcurrentHashMap<String, Member>()
+    private val resolvedFields = ConcurrentHashMap<String, Field>()
+
+    private fun resolveClassFast(name: String): Class<*> {
+        when (name) {
+            "boolean" -> return Boolean::class.javaPrimitiveType!!
+            "byte" -> return Byte::class.javaPrimitiveType!!
+            "short" -> return Short::class.javaPrimitiveType!!
+            "char" -> return Char::class.javaPrimitiveType!!
+            "int" -> return Int::class.javaPrimitiveType!!
+            "long" -> return Long::class.javaPrimitiveType!!
+            "float" -> return Float::class.javaPrimitiveType!!
+            "double" -> return Double::class.javaPrimitiveType!!
+            "void" -> return Void.TYPE
+            "java.lang.String" -> return String::class.java
+            "java.lang.Object" -> return Any::class.java
+            "java.lang.Integer" -> return Int::class.javaObjectType
+            "java.lang.Long" -> return Long::class.javaObjectType
+            "java.lang.Boolean" -> return Boolean::class.javaObjectType
+            "java.util.List" -> return List::class.java
+            "java.util.Map" -> return Map::class.java
+            "android.content.Context" -> return android.content.Context::class.java
+            "android.view.View" -> return View::class.java
+            "android.os.Bundle" -> return Bundle::class.java
         }
+        resolvedClasses[name]?.let { return it }
+        val loaded = if (name.endsWith("[]")) {
+            XposedHelpers.findClass(name, classLoader)
+        } else {
+            runCatching { classLoader.loadClass(name) }.getOrElse {
+                XposedHelpers.findClass(name, classLoader)
+            }
+        }
+        resolvedClasses[name] = loaded
+        return loaded
     }
 
-    fun DexClass.toClass() = getInstance(classLoader)
+    private fun DexMethod.resolveParamClasses(): Array<Class<*>> {
+        val params = paramTypeNames
+        if (params.isEmpty()) return EMPTY_PARAM_CLASSES
+        return Array(params.size) { index -> resolveClassFast(params[index]) }
+    }
+
+    fun DexClass.toClass(): Class<*> = resolveClassFast(typeName)
     fun DexMethod.toMethod(): Method {
-        var clz: Class<*>? = classLoader.loadClass(className)
+        val key = toString()
+        (resolvedMembers[key] as? Method)?.let { return it }
+        val startClass = resolveClassFast(className)
+        var clz: Class<*>? = startClass
         val paramClasses = resolveParamClasses()
         while (clz != null) {
             try {
-                return clz.getDeclaredMethod(name, *paramClasses).apply { isAccessible = true }
+                val method = clz.getDeclaredMethod(name, *paramClasses).apply { isAccessible = true }
+                resolvedMembers[key] = method
+                return method
             } catch (_: NoSuchMethodException) {
                 clz = clz.superclass
             }
         }
-        throw NoSuchMethodException("Method $this not found")
+        try {
+            // Fall back to public interface default/static methods inherited by startClass.
+            val method = startClass.getMethod(name, *paramClasses).apply { isAccessible = true }
+            resolvedMembers[key] = method
+            return method
+        } catch (_: NoSuchMethodException) {
+            throw NoSuchMethodException("Method $this not found")
+        }
     }
 
     fun DexMethod.toConstructor(): Constructor<*> {
-        var clz: Class<*>? = classLoader.loadClass(className)
+        val key = toString()
+        (resolvedMembers[key] as? Constructor<*>)?.let { return it }
+        val clz = resolveClassFast(className)
         val paramClasses = resolveParamClasses()
-        while (clz != null) {
-            try {
-                return clz.getDeclaredConstructor(*paramClasses).apply { isAccessible = true }
-            } catch (_: NoSuchMethodException) {
-                clz = clz.superclass
-            }
+        return try {
+            clz.getDeclaredConstructor(*paramClasses).apply { isAccessible = true }
+                .also { resolvedMembers[key] = it }
+        } catch (_: NoSuchMethodException) {
+            throw NoSuchMethodException("Constructor $this not found")
         }
-        throw NoSuchMethodException("Method $this not found")
     }
 
     fun DexMethod.toMember(): Member {
+        val key = toString()
+        resolvedMembers[key]?.let { return it }
         return when {
             isMethod -> toMethod()
             isConstructor -> toConstructor()
@@ -217,7 +276,13 @@ abstract class IHook(val xposed: XposedInterface) : XposedInterface by xposed {
         }
     }
 
-    fun DexField.toField() = getFieldInstance(classLoader)
+    fun DexField.toField(): Field {
+        val key = toString()
+        resolvedFields[key]?.let { return it }
+        val resolved = getFieldInstance(classLoader).apply { isAccessible = true }
+        resolvedFields[key] = resolved
+        return resolved
+    }
 
     override fun getApiVersion(): Int = xposed.apiVersion
 }
@@ -331,6 +396,13 @@ class FingerprintNotFoundException(
     cause,
 )
 
+internal fun buildCachedMissException(key: String, reason: String): FingerprintNotFoundException =
+    if (reason.startsWith("FingerprintNotApplicableException")) {
+        FingerprintNotFoundException(key, cause = FingerprintNotApplicableException(reason))
+    } else {
+        FingerprintNotFoundException(key, detail = reason)
+    }
+
 class DependedHookFailedException(
     subHookName: String, exception: Throwable
 ) : Exception("Depended hook $subHookName failed.", exception)
@@ -401,32 +473,73 @@ class PatchExecutor(
         }.getOrDefault("0")
         "${packageInfo.longVersionCode}-${packageInfo.lastUpdateTime}-${BuildConfig.VERSION_CODE}-${BuildConfig.PATCH_VERSION}-$moduleRel-$apkStamp"
     }
-    private var cache = SharedPrefCache(appContext) { DexKitNative.ensureLoaded() }
+    private var cache = BinaryCacheStore(
+        context = appContext,
+        onCacheMiss = { DexKitNative.ensureLoaded() },
+        onWriteError = { err ->
+            XposedBridge.log("[ForkAlloy] BinaryCache save failed: ${err.javaClass.simpleName}: ${err.message}")
+        },
+    )
+    private val resolvedDexCache = ConcurrentHashMap<String, Any>()
     private val dexSource: DexSource = dexSourceByPackage[lpparam.packageName] ?: DexSource.APK_PATH
+    private val bridgeAppTag: String by lazy(LazyThreadSafetyMode.NONE) {
+        when (dexSource) {
+            DexSource.CLASS_LOADER -> lpparam.packageName
+            DexSource.APK_PATH -> ""
+            DexSource.APK_WITH_SPLITS ->
+                if (lpparam.applicationInfo.splitSourceDirs.isNullOrEmpty()) "" else lpparam.packageName
+        }
+    }
+    private val encodedBridgeAppTag: String by lazy(LazyThreadSafetyMode.NONE) {
+        encodeCacheKeySegment(bridgeAppTag)
+    }
 
     init {
         DelegatingDexKitCache.bind(cache)
     }
 
+    private fun bindPersistedResourceFinder() {
+        resourceMappings = CachingResourceFinder(
+            initialLoader = { key ->
+                val persisted = cache.getResourceId(key)
+                if (persisted == 0 && !allowNegativeCache) null else persisted
+            },
+            onResolved = { key, id ->
+                if (id != 0 || allowNegativeCache) cache.putResourceId(key, id)
+            },
+        ) { type, name ->
+            appContext.resources.getIdentifier(name, type, lpparam.packageName)
+        }
+    }
+
     private fun openDexKit() = when (dexSource) {
-        DexSource.CLASS_LOADER -> DexKitCacheBridge.create(lpparam.packageName, classLoader)
-        DexSource.APK_PATH -> DexKitCacheBridge.create("", lpparam.applicationInfo.sourceDir)
+        DexSource.CLASS_LOADER -> DexKitCacheBridge.create(bridgeAppTag, classLoader)
+        DexSource.APK_PATH -> DexKitCacheBridge.create(bridgeAppTag, lpparam.applicationInfo.sourceDir)
         DexSource.APK_WITH_SPLITS ->
-            if (lpparam.applicationInfo.splitSourceDirs.isNullOrEmpty()) {
-                DexKitCacheBridge.create("", lpparam.applicationInfo.sourceDir)
+            if (bridgeAppTag.isEmpty()) {
+                DexKitCacheBridge.create(bridgeAppTag, lpparam.applicationInfo.sourceDir)
             } else {
                 // The default class loader already holds base.apk + installed (non-isolated) splits.
-                DexKitCacheBridge.create(lpparam.packageName, classLoader)
+                DexKitCacheBridge.create(bridgeAppTag, classLoader)
             }
     }
 
     private var dexkitBridge: DexKitCacheBridge.RecyclableBridge? = null
     private val dexkit: DexKitCacheBridge.RecyclableBridge
-        get() = dexkitBridge ?: openDexKit().also { dexkitBridge = it }
+        get() {
+            DexKitNative.ensureLoaded()
+            return dexkitBridge ?: openDexKit().also { dexkitBridge = it }
+        }
 
-    fun applyPatches(patches: Array<Patch>) {
+    fun applyPatches(patches: Array<Patch>, isPatchedProbe: (() -> Boolean)? = null) {
         this.patches = patches
         if (dexSource == DexSource.CLASS_LOADER) {
+            loadCacheIfValid()
+            cacheChecked = true
+            bindPersistedResourceFinder()
+            if (isPatchedProbe != null && checkIsPatched(isPatchedProbe)) {
+                return
+            }
             dexGate = KatanaDexGate(this).also { it.start() }
             return
         }
@@ -435,6 +548,10 @@ class PatchExecutor(
         val t = measureTimeMillis {
             try {
                 loadCacheIfValid()
+                bindPersistedResourceFinder()
+                if (isPatchedProbe != null && checkIsPatched(isPatchedProbe)) {
+                    return
+                }
                 executePatches()
             } finally {
                 DexKitCacheBridge.removeListener(bridgeTelemetryListener)
@@ -455,6 +572,19 @@ class PatchExecutor(
         finalizePatching()
         logDebugInfo()
         Logger.printDebug { "${lpparam.packageName} handleLoadPackage: ${t}ms" }
+    }
+
+    private fun checkIsPatched(probe: () -> Boolean): Boolean {
+        val patched = if (usedCacheOnRun && cache.isPatchedChecked) {
+            cache.isPatched
+        } else {
+            probe().also { cache.setPatched(it) }
+        }
+        if (patched) {
+            if (!DEBUG) cache.saveAsync(DiagnosticsWriter::submit)
+            UserNotice.show("ForkAlloy module does not work with patched app")
+        }
+        return patched
     }
 
     fun isPatchEnabled(patch: Patch): Boolean =
@@ -484,6 +614,7 @@ class PatchExecutor(
         try {
             failedPatches.clear()
             skippedPatches.clear()
+            hookFailures.clear()
             val t = measureTimeMillis { executePatches() }
             scanDurationMs += t
             Logger.printDebug {
@@ -499,28 +630,23 @@ class PatchExecutor(
             DexKitCacheBridge.removeListener(bridgeTelemetryListener)
             DexKitCacheBridge.idleTimeoutMillis = DEFAULT_IDLE_TIMEOUT_MS
             dexkitBridge?.let { bridge ->
-                runCatching { bridge.close() }
                 dexkitBridge = null
-            }
-            FingerprintQueryCache.shared.clearClosedBridges()
+                DiagnosticsWriter.submit {
+                    runCatching { bridge.close() }
+                    FingerprintQueryCache.shared.clearClosedBridges()
+                }
+            } ?: FingerprintQueryCache.shared.clearClosedBridges()
         }
     }
 
     @Suppress("UNCHECKED_CAST")
     private fun loadCacheIfValid() {
         val id = currentCacheId
-        val cachedId = cache.peekString("id")
-        val isCached = cachedId.equals(id) && !DEBUG
+        val isCached = !DEBUG && cache.load(id)
         usedCacheOnRun = isCached
-
-        Logger.printInfo { "cache ID : $id" }
-        Logger.printInfo { "cached ID: ${cachedId ?: ""}" }
-        Logger.printInfo { "Using cached keys: $isCached" }
-
         if (!isCached) {
-            DexKitNative.ensureLoaded()
-            cache.clearAll()
-            cache.putString("id", id)
+            resolvedDexCache.clear()
+            DiagnosticsWriter.submit { BinaryCacheStore.deleteLegacyXml(appContext) }
             val processName = runCatching { Application.getProcessName() }.getOrNull()
             if (lpparam.packageName == "com.google.android.youtube" && processName == lpparam.packageName) {
                 initializationProgress = runCatching {
@@ -531,6 +657,8 @@ class PatchExecutor(
                 UserNotice.show("ForkAlloy is initializing, please wait...")
             }
         }
+        Logger.printInfo { "cache ID : $id" }
+        Logger.printInfo { "Using cached keys: $isCached" }
     }
 
     private fun executePatches() {
@@ -550,7 +678,7 @@ class PatchExecutor(
                 XposedBridge.log(err)
                 // Same reason as in dependsOn: the report is the only place this survives on a
                 // device without a readable logcat.
-                hookFailures[hook.name] = "${err.javaClass.simpleName}: ${err.message}"
+                hookFailures[patchLabel(hook)] = "${err.javaClass.simpleName}: ${err.message}"
                 failedPatches.add(hook)
             }.onSuccess {
                 appliedPatches.add(hook)
@@ -576,13 +704,13 @@ class PatchExecutor(
 
     private fun finalizePatching() {
         if (!DEBUG) {
-            cache.saveCache()
+            cache.saveAsync(DiagnosticsWriter::submit)
         }
         writeDiagnostics()
         val success = failedPatches.isEmpty()
         if (!success) {
             XposedBridge.log("${lpparam.applicationInfo.packageName} version: ${getAppVersion()}")
-            UserNotice.show("Error while apply following patches:\n${failedPatches.joinToString { it.name }}")
+            UserNotice.show("Error while apply following patches:\n${failedPatches.joinToString { patchLabel(it) }}")
         }
     }
 
@@ -597,6 +725,7 @@ class PatchExecutor(
         val targetVersion = getAppVersion()
         val processName = runCatching { Application.getProcessName() }.getOrNull() ?: targetPackage
         val patchList = patches
+        val appliedSnapshot = HashSet(appliedPatches)
         val failedSnapshot = HashSet(failedPatches)
         val skippedSnapshot = HashSet(skippedPatches)
         val failuresSnapshot = HashMap(hookFailures)
@@ -609,7 +738,7 @@ class PatchExecutor(
         val bridgesSnapshot = bridgeCreateCount.get()
         val ctx = appContext
         DiagnosticsWriter.submit {
-            val applied = patchList.filter { it !in failedSnapshot && it !in skippedSnapshot }
+            val applied = patchList.filter { it in appliedSnapshot }
             val enabledCount = patchList.size - skippedSnapshot.size
             val sortedFailures = if (failuresSnapshot.isEmpty()) null else failuresSnapshot.toSortedMap()
             if (missesSnapshot.size > 1) missesSnapshot.sort()
@@ -628,13 +757,13 @@ class PatchExecutor(
                 append("applied: ").append(applied.size)
                     .append(" / ").append(enabledCount).append(" enabled")
                     .append(" / ").append(patchList.size).append(" total\n")
-                applied.forEach { append("  ok       ").append(it.name).append('\n') }
-                patchList.filter { it in failedSnapshot }.forEach { append("  FAILED   ").append(it.name).append('\n') }
+                applied.forEach { append("  ok       ").append(patchLabel(it)).append('\n') }
+                patchList.filter { it in failedSnapshot }.forEach { append("  FAILED   ").append(patchLabel(it)).append('\n') }
                 if (skippedSnapshot.isNotEmpty()) {
                     append('\n')
                     append("switched off in ForkAlloy, so not applied (").append(skippedSnapshot.size).append("):\n")
                     patchList.filter { it in skippedSnapshot }.forEach {
-                        append("  off      ").append(it.name).append('\n')
+                        append("  off      ").append(patchLabel(it)).append('\n')
                     }
                 }
                 if (sortedFailures != null) {
@@ -744,14 +873,18 @@ class PatchExecutor(
         }
     }
 
+    private fun patchLabel(hook: Patch): String =
+        hook.name.ifBlank { hook.javaClass.enclosingClass?.simpleName ?: "<unnamed>" }
+
     fun dependsOn(vararg patches: Patch) {
         patches.forEach { hook ->
             if (appliedPatches.contains(hook)) return@forEach
+            val label = patchLabel(hook)
             runCatching { runPatch(hook) }.onFailure { err ->
                 // Keep the message: it is the only trace of why a patch body aborted on a
                 // device where logcat is unusable.
-                hookFailures[hook.name] = "${err.javaClass.simpleName}: ${err.message}"
-                throw DependedHookFailedException(hook.name, err)
+                hookFailures[label] = "${err.javaClass.simpleName}: ${err.message}"
+                throw DependedHookFailedException(label, err)
             }.onSuccess {
                 appliedPatches.add(hook)
             }
@@ -843,8 +976,7 @@ class PatchExecutor(
         get() = runCatching { field }.onFailure { logResolveMiss(this, it) }.getOrNull()
 
     val KProperty0<FindFieldListFunc>.fieldList: List<Field>
-        get() = dexkit.getFieldsDirect(cacheKey(), wrapFindList(cacheKey(), this.get()) { it.descriptor })
-            .map { it.toField() }
+        get() = getDexFields(cacheKey(), this.get()).map { it.toField() }
 
     val KProperty0<FindFieldFunc>.declaredClass
         get() = classLoader.loadClass(dexField.declaredClassName)
@@ -936,23 +1068,43 @@ class PatchExecutor(
         get() = dexSource != DexSource.CLASS_LOADER
 
     private fun isDeterministicMiss(failure: Throwable?): Boolean =
-        failure == null || failure is NoResultException || failure is NonUniqueResultException || failure is NoSuchElementException
+        failure == null ||
+            failure is NoResultException ||
+            failure is NonUniqueResultException ||
+            failure is NoSuchElementException ||
+            failure is FingerprintNotApplicableException ||
+            failure.cause is FingerprintNotApplicableException
 
     private fun cachedMissReason(kind: String, key: String): String? =
         if (allowNegativeCache) cache.peekString("miss:$kind:$key") else null
 
     private fun recordMiss(kind: String, key: String, failure: Throwable?) {
         if (!allowNegativeCache || !isDeterministicMiss(failure)) return
-        val reason = failure?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "No result"
+        val effective = if (failure?.cause is FingerprintNotApplicableException) failure.cause else failure
+        val reason = effective?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "No result"
         cache.putString("miss:$kind:$key", reason)
     }
+
+    private fun isSentinelValue(raw: String): Boolean =
+        raw == CACHE_NO_RESULT || raw == CACHE_NON_UNIQUE
 
     private inline fun getDexClass(
         key: String, crossinline findFunc: DexKitBridge.() -> ClassData
     ): DexClass {
-        cachedMissReason("c", key)?.let { throw FingerprintNotFoundException(key, detail = it) }
+        val memKey = "c:$key"
+        (resolvedDexCache[memKey] as? DexClass)?.let { return it }
+        cachedMissReason("c", key)?.let { throw buildCachedMissException(key, it) }
+        val raw = cache.peekString(dexKitUserCacheKey(encodedBridgeAppTag, 'c', 's', key))
+        if (raw != null && !isSentinelValue(raw)) {
+            runCatching { DexClass.deserialize(raw) }.getOrNull()?.let { cls ->
+                cacheHitCount.incrementAndGet()
+                resolvedDexCache[memKey] = cls
+                return cls
+            }
+        }
         var failure: Throwable? = null
         return dexkit.getClassDirectOrNull(key, wrapFind(key, findFunc, { failure = it }) { it.descriptor })
+            ?.also { resolvedDexCache[memKey] = it }
             ?: run {
                 recordMiss("c", key, failure)
                 throw FingerprintNotFoundException(key, failure)
@@ -962,9 +1114,20 @@ class PatchExecutor(
     private inline fun getDexMethod(
         key: String, crossinline findFunc: DexKitBridge.() -> MethodData
     ): DexMethod {
-        cachedMissReason("m", key)?.let { throw FingerprintNotFoundException(key, detail = it) }
+        val memKey = "m:$key"
+        (resolvedDexCache[memKey] as? DexMethod)?.let { return it }
+        cachedMissReason("m", key)?.let { throw buildCachedMissException(key, it) }
+        val raw = cache.peekString(dexKitUserCacheKey(encodedBridgeAppTag, 'm', 's', key))
+        if (raw != null && !isSentinelValue(raw)) {
+            runCatching { DexMethod.deserialize(raw) }.getOrNull()?.let { method ->
+                cacheHitCount.incrementAndGet()
+                resolvedDexCache[memKey] = method
+                return method
+            }
+        }
         var failure: Throwable? = null
         return dexkit.getMethodDirectOrNull(key, wrapFind(key, findFunc, { failure = it }) { it.descriptor })
+            ?.also { resolvedDexCache[memKey] = it }
             ?: run {
                 recordMiss("m", key, failure)
                 throw FingerprintNotFoundException(key, failure)
@@ -974,28 +1137,91 @@ class PatchExecutor(
     private inline fun getDexField(
         key: String, crossinline findFunc: DexKitBridge.() -> FieldData
     ): DexField {
-        cachedMissReason("f", key)?.let { throw FingerprintNotFoundException(key, detail = it) }
+        val memKey = "f:$key"
+        (resolvedDexCache[memKey] as? DexField)?.let { return it }
+        cachedMissReason("f", key)?.let { throw buildCachedMissException(key, it) }
+        val raw = cache.peekString(dexKitUserCacheKey(encodedBridgeAppTag, 'f', 's', key))
+        if (raw != null && !isSentinelValue(raw)) {
+            runCatching { DexField.deserialize(raw) }.getOrNull()?.let { field ->
+                cacheHitCount.incrementAndGet()
+                resolvedDexCache[memKey] = field
+                return field
+            }
+        }
         var failure: Throwable? = null
         return dexkit.getFieldDirectOrNull(key, wrapFind(key, findFunc, { failure = it }) { it.descriptor })
+            ?.also { resolvedDexCache[memKey] = it }
             ?: run {
                 recordMiss("f", key, failure)
                 throw FingerprintNotFoundException(key, failure)
             }
     }
 
+    @Suppress("UNCHECKED_CAST")
     private inline fun getDexMethods(
         key: String, crossinline findFunc: DexKitBridge.() -> List<MethodData>
     ): List<DexMethod> {
+        val memKey = "ml:$key"
+        (resolvedDexCache[memKey] as? List<DexMethod>)?.let { return it }
+        val cacheKey = dexKitUserCacheKey(encodedBridgeAppTag, 'm', 'l', key)
+        val raw = cache.peekString(cacheKey)
+        if (raw != null && (allowNegativeCache || raw.isNotBlank())) {
+            runCatching {
+                if (raw.isBlank()) emptyList() else raw.split('|').map(DexMethod::deserialize)
+            }.getOrNull()?.let { list ->
+                cacheHitCount.incrementAndGet()
+                resolvedDexCache[memKey] = list
+                return list
+            }
+        }
         var error: Throwable? = null
         val list = dexkit.getMethodsDirectOrEmpty(
             key, wrapFindList(key, findFunc, { error = it }) { it.descriptor }
         )
         error?.let { logResolveMissKey(key.substringAfter('#'), it) }
+        if (allowNegativeCache && (error == null || isDeterministicMiss(error))) {
+            resolvedDexCache[memKey] = list
+        } else if (list.isNotEmpty()) {
+            resolvedDexCache[memKey] = list
+        } else if (!allowNegativeCache || (error != null && !isDeterministicMiss(error))) {
+            // Avoid leaving DexKit's cached empty list behind on deferred ClassLoader retries
+            // or transient non-deterministic errors.
+            cache.remove(cacheKey)
+        }
+        return list
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private inline fun getDexFields(
+        key: String, crossinline findFunc: DexKitBridge.() -> List<FieldData>
+    ): List<DexField> {
+        val memKey = "fl:$key"
+        (resolvedDexCache[memKey] as? List<DexField>)?.let { return it }
+        val raw = cache.peekString(dexKitUserCacheKey(encodedBridgeAppTag, 'f', 'l', key))
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                raw.split('|').map(DexField::deserialize)
+            }.getOrNull()?.let { list ->
+                cacheHitCount.incrementAndGet()
+                resolvedDexCache[memKey] = list
+                return list
+            }
+        }
+        var error: Throwable? = null
+        val list = dexkit.getFieldsDirect(
+            key, wrapFindList(key, findFunc, { error = it }) { it.descriptor }
+        )
+        error?.let { logResolveMissKey(key.substringAfter('#'), it) }
+        if (allowNegativeCache && (error == null || isDeterministicMiss(error))) {
+            resolvedDexCache[memKey] = list
+        } else if (list.isNotEmpty()) {
+            resolvedDexCache[memKey] = list
+        }
         return list
     }
 }
 
-val ExtensionResourceHook = patch {
+val ExtensionResourceHook = patch(name = "<ExtensionResourceHook>") {
     // Injected resources keep the module package even when accessed via the host context.
     ResourceUtils.fallbackPackageName = BuildConfig.APPLICATION_ID
     appContext.addModuleAssets()
@@ -1012,9 +1238,9 @@ val ExtensionResourceHook = patch {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (!webViewResynced.compareAndSet(false, true)) return
                     runCatching {
-                        appContext.addModuleAssets()
-                        Utils.getContext()?.takeIf { it !== appContext }?.addModuleAssets()
-                        (param.thisObject as? View)?.context?.addModuleAssets()
+                        appContext.addModuleAssets(force = true)
+                        Utils.getContext()?.takeIf { it !== appContext }?.addModuleAssets(force = true)
+                        (param.thisObject as? View)?.context?.addModuleAssets(force = true)
                     }
                     synchronized(webViewHooks) {
                         webViewHooks.forEach { runCatching { it.unhook() } }

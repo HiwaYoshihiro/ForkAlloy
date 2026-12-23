@@ -31,6 +31,7 @@ import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
 val seekbarThumbnailPreviewPatch = patch(
+    name = "<SeekbarThumbnailPreview>",
     description = "Adds an option to restore the seekbar thumbnail preview."
 ) {
     dependsOn(VersionCheck, chaptersHookPatch, PlayerTypeHook, VideoInformationPatch)

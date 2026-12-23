@@ -79,16 +79,16 @@ val BackgroundPlayback = patch(
         }
         val accessors = mutableListOf(::experimentalBooleanFeatureFlagFingerprint.method)
         if (is_21_42_or_greater) accessors += ::experimentalIndexedBooleanFeatureFlagFingerprint.method
-        ::playingWhenBackgroundedMethods.dexMethodList.forEach { method ->
-            accessors.forEach { accessor ->
-                method.hookMethod(scopedHook(accessor) {
-                    after {
-                        if (it.args.atLast(2) == 45770945L) {
-                            it.result = BackgroundPlaybackPatch.isAutomaticForegroundPlaybackAllowed(it.result as Boolean)
-                        }
-                    }
-                })
+        val flagGuard: io.github.nexalloy.HookDsl<io.github.nexalloy.IScopedHookCallback>.() -> Unit = {
+            after {
+                if (it.args.atLast(2) == 45770945L) {
+                    it.result = BackgroundPlaybackPatch.isAutomaticForegroundPlaybackAllowed(it.result as Boolean)
+                }
             }
+        }
+        val scopedPairs = Array(accessors.size) { i -> accessors[i] to flagGuard }
+        ::playingWhenBackgroundedMethods.dexMethodList.forEach { method ->
+            method.hookMethod(scopedHook(*scopedPairs))
         }
     }
 

@@ -40,12 +40,15 @@ val GhostSeenState = patch(
     }
 
     val recompute = ::dmBadgeRecomputeFingerprint.method
+    val recomputeStatic = Modifier.isStatic(recompute.modifiers)
     val badgeClass = recompute.declaringClass
     DmBadge.init(badgeClass)
     recompute.hookMethod {
         before { param ->
-            DmBadge.capture(param.thisObject)
-            DmBadge.beforeRecompute(param.thisObject, param.args.getOrNull(0) as? String)
+            val self = if (recomputeStatic) param.args.getOrNull(0) else param.thisObject
+            val reason = (if (recomputeStatic) param.args.getOrNull(1) else param.args.getOrNull(0)) as? String
+            DmBadge.capture(self)
+            DmBadge.beforeRecompute(self, reason)
         }
     }
     badgeClass.declaredConstructors.forEach { ctor ->
@@ -115,7 +118,9 @@ object GhostSeenBypass {
 
     @JvmStatic
     fun allow(threadId: String) {
-        allowed[threadId] = System.currentTimeMillis() + TTL_MS
+        val now = System.currentTimeMillis()
+        allowed.entries.removeIf { it.value < now }
+        allowed[threadId] = now + TTL_MS
     }
 
     @JvmStatic
@@ -250,10 +255,13 @@ private object SeenModel {
     fun viewerIdOf(owner: Any?): String? = sessionOf(owner)?.let(::userIdOf)
 
     fun reportSuccessLater(sender: Method, callback: Any) {
-        val method = successMethod ?: sender.parameterTypes[1].methods.single { m ->
-            !Modifier.isStatic(m.modifiers) && m.returnType == Void.TYPE && m.parameterTypes.size == 2 &&
-                m.parameterTypes[1] == String::class.java && !m.parameterTypes[0].isPrimitive
-        }.also { successMethod = it }
+        val method = successMethod ?: runCatching {
+            sender.parameterTypes[1].methods.single { m ->
+                !Modifier.isStatic(m.modifiers) && m.returnType == Void.TYPE && m.parameterTypes.size == 2 &&
+                    m.parameterTypes[1] == String::class.java && !m.parameterTypes[0].isPrimitive
+            }.apply { isAccessible = true }
+        }.onFailure { Logger.printException({ "Ghost: seen callback not found" }, it) }
+            .getOrNull()?.also { successMethod = it } ?: return
 
         Background.executor.schedule({
             runCatching { method.invoke(callback, null, null) }

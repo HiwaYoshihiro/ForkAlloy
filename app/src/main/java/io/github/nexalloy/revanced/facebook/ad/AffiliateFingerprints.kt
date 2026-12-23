@@ -1,5 +1,6 @@
 package io.github.nexalloy.revanced.facebook.ad
 
+import io.github.nexalloy.RequireAppVersion
 import io.github.nexalloy.morphe.findMethodDirect
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.ClassData
@@ -56,12 +57,14 @@ val affiliateFooterIdFingerprint = findMethodDirect {
  * boolean gate that switches on the same index. The patch reads the name switch to learn which
  * index belongs to the affiliate plugin, then turns that index off in the gate.
  */
+@get:RequireAppVersion(minVersion = "588.0.0.0.0")
 internal val affiliatePluginNameFingerprint = findMethodDirect {
     findMethod {
         matcher { usingEqStrings(FLOATING_CARD_PLUGIN); paramTypes("int"); returnType = "java.lang.String" }
     }.single()
 }
 
+@get:RequireAppVersion(minVersion = "588.0.0.0.0")
 val affiliateCommentCardFingerprint = findMethodDirect {
     val registry = affiliatePluginNameFingerprint().declaredClassName
         ?: error("Floating CTA registry has no declaring class")
@@ -87,6 +90,7 @@ private fun DexKitBridge.ctaKindEnum(): ClassData = findClass {
  * declaration on the interface and exactly one implementation. Asking it about a shop CTA is the
  * same thing the old filter did, and it applies everywhere the CTA would be drawn.
  */
+@get:RequireAppVersion(minVersion = "588.0.0.0.0")
 val affiliateCtaFilterFingerprint = findMethodDirect {
     val kind = ctaKindEnum().name
     findMethod {

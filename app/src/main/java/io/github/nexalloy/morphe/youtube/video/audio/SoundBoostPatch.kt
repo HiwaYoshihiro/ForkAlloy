@@ -7,6 +7,7 @@ import org.luckypray.dexkit.wrap.DexMethod
 
 @Suppress("unused")
 val soundBoostPatch = patch(
+    name = "<SoundBoost>",
     description = "Adds an option to swipe the volume above the maximum level."
 ) {
     DexMethod("Landroid/media/AudioTrack;->getAudioSessionId()I").hookMethod {

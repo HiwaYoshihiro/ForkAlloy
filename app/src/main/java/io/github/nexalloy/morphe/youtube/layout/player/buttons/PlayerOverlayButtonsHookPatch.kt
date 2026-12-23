@@ -13,7 +13,7 @@ fun addPlayerBottomButton(initializeButton: (view: View) -> Unit) {
     initializeButtonList.add(initializeButton)
 }
 
-val playerOverlayButtonsHook = patch {
+val playerOverlayButtonsHook = patch(name = "<PlayerOverlayButtonsHook>") {
 
     ExploderUIFullscreenButtonFingerprint.hookMethod(scopedHook(DexMethod("Landroid/view/View;->findViewById(I)Landroid/view/View;").toMember()) {
         val fullscreenButtonId = fullscreen_button_id

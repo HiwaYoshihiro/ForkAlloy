@@ -53,6 +53,7 @@ internal fun createTreeNodeElementHookPatch(
     addLithoContainerInterface: Boolean,
     useLegacyContextRegister: PatchExecutor.() -> Boolean
 ) = patch(
+    name = "<TreeNodeElementHook>",
     description = "Hooks the tree node element lists to the extension."
 ) {
     dependsOn(

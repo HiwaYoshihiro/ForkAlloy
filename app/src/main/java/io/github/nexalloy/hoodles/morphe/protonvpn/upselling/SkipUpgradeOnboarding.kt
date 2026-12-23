@@ -6,7 +6,7 @@ import io.github.nexalloy.patch
 
 private const val ONBOARDING = "ONBOARDING"
 
-internal val SkipUpgradeOnboarding = patch {
+internal val SkipUpgradeOnboarding = patch(name = "<SkipUpgradeOnboarding>") {
     val launcher = runCatching {
         ::upgradeDialogLauncherFingerprint.hookMethod {
             before { param ->

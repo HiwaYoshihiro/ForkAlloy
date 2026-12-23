@@ -64,7 +64,10 @@ val StopAnalyticsUploads = patch(
         ?.also { hooked++ }
 
     "$base.legacy.uploader.Analytics2UploadService".findClassOrNull(classLoader)?.let { service ->
-        val parent = service.superclass
+        val parent = service.superclass ?: run {
+            missing.add("Analytics2UploadService.superclass")
+            return@let
+        }
         parent.declaredMethods.filter {
             (it.name == "onStartJob" && it.parameterTypes.contentEquals(arrayOf(JobParameters::class.java))) ||
                 (it.name == "onStartCommand" && it.parameterTypes.contentEquals(startCommand))

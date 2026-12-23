@@ -21,6 +21,7 @@ import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
 internal val videoTitlesHookPatch = patch(
+    name = "<VideoTitlesHook>",
     description = "Hooks the video titles, video descriptions and channel descriptions."
 ) {
     dependsOn(

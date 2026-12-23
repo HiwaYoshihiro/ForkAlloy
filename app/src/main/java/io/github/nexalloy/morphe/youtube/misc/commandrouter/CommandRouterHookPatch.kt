@@ -8,6 +8,7 @@ import io.github.nexalloy.morphe.youtube.interaction.downloads.ProtobufClassPars
 import io.github.nexalloy.patch
 
 internal val commandRouterHookPatch = patch(
+    name = "<CommandRouterHook>",
     description = "Hooks the command router of each activity so the extension can run commands."
 ) {
     val executeCommand = CommandRouterExecuteCommandFingerprint.method

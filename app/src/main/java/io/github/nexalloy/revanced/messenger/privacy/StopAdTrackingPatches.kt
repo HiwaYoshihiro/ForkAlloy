@@ -27,9 +27,15 @@ val StopInboxAndAdLinkLogging = patch(
 
     val events = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     ::inboxVisibilityEventInitFingerprint.hookMethod {
-        after { param -> if (param.args[0] == "inbox2_vr") events.add(param.thisObject) }
+        after { param ->
+            if (param.args.getOrNull(0) == "inbox2_vr") {
+                param.thisObject?.let(events::add)
+            }
+        }
     }
     ::inboxVisibilityLogFingerprint.hookMethod {
-        before { param -> if (events.remove(param.args[0])) param.result = null }
+        before { param ->
+            if (param.args.getOrNull(0)?.let(events::remove) == true) param.result = null
+        }
     }
 }

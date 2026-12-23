@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "[TikTok ghost mode]"
-private const val BLOCKED_MESSAGE = "Blocked by ForkAlloy ghost mode"
+private const val BLOCKED_MESSAGE = "Canceled"
 
 private val RELATIVE_PATH = Regex("^[A-Za-z0-9_.\\-]+(/[A-Za-z0-9_.\\-]+)+/?$")
 
@@ -62,7 +62,7 @@ val GhostMode = patch(
             check(methods.isNotEmpty()) { "no wrapper declares ${names.joinToString()}" }
             methods.forEach { method ->
                 method.hookMethod {
-                    before { param -> param.throwable = CancellationException("ForkAlloy ghost mode") }
+                    before { param -> param.throwable = CancellationException(BLOCKED_MESSAGE) }
                 }
             }
         }) installed += "story views"
@@ -126,7 +126,8 @@ val GhostMode = patch(
             ?: error("${model.name} has no ()HashMap stats params getter")
         dispatch.hookMethod {
             before { param ->
-                val fields = runCatching { params.invoke(param.args[0]) as? Map<*, *> }.getOrNull() ?: return@before
+                val arg = param.args.getOrNull(0) ?: return@before
+                val fields = runCatching { params.invoke(arg) as? Map<*, *> }.getOrNull() ?: return@before
                 if (FollowedViews.isFollowedPlay { key -> fields[key] as? String }) param.result = null
             }
         }
@@ -207,69 +208,69 @@ internal object ReportRequestBlocker {
 
     private fun ensureHooked(classLoader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
-        val call = SS_HTTP_CALL_CLASS.findClassOrNull(classLoader) ?: run {
-            installed.set(false)
-            error("$SS_HTTP_CALL_CLASS not found")
-        }
-        val request = call.getDeclaredMethod("request")
-        val execute = call.getDeclaredMethod("execute")
-        val enqueue = call.declaredMethods.filter { it.name == "enqueue" && it.parameterCount == 1 }
-        if (enqueue.isEmpty()) {
-            installed.set(false)
-            error("SsHttpCall.enqueue not found")
-        }
+        try {
+            val call = SS_HTTP_CALL_CLASS.findClassOrNull(classLoader)
+                ?: error("$SS_HTTP_CALL_CLASS not found")
+            val request = call.getDeclaredMethod("request")
+            val execute = call.getDeclaredMethod("execute")
+            val enqueue = call.declaredMethods.filter { it.name == "enqueue" && it.parameterCount == 1 }
+            check(enqueue.isNotEmpty()) { "SsHttpCall.enqueue not found" }
 
-        fun requestMethodsOf(req: Any): RequestMethods = requestMethodCache.getOrPut(req.javaClass) {
-            RequestMethods(
-                getPath = runCatching { req.javaClass.getMethod("getPath") }.getOrNull(),
-                getUrl = runCatching { req.javaClass.getMethod("getUrl") }.getOrNull(),
-                getBody = runCatching { req.javaClass.getMethod("getBody") }.getOrNull(),
-            )
-        }
-
-        fun isBlocked(callObj: Any?): Boolean {
-            val req = callObj?.let { runCatching { request.invoke(it) }.getOrNull() } ?: return false
-            val methods = requestMethodsOf(req)
-            val rawPath = methods.getPath?.let { runCatching { it.invoke(req) as? String }.getOrNull() }
-                ?: methods.getUrl?.let { runCatching { it.invoke(req) as? String }.getOrNull() }?.let(::pathOf)
-                ?: return false
-            val path = normalize(rawPath)
-            if (path in blocked) return true
-            val fast = fastStatsPath
-            if (fast != null && path == fast) return true
-            val stats = statsPath
-            if (stats != null && path == stats) {
-                val body = methods.getBody?.let { runCatching { it.invoke(req) }.getOrNull() }
-                val fields = formFields(body) ?: return false
-                return FollowedViews.isFollowedPlay { fields[it] }
+            fun requestMethodsOf(req: Any): RequestMethods = requestMethodCache.getOrPut(req.javaClass) {
+                RequestMethods(
+                    getPath = runCatching { req.javaClass.getMethod("getPath") }.getOrNull(),
+                    getUrl = runCatching { req.javaClass.getMethod("getUrl") }.getOrNull(),
+                    getBody = runCatching { req.javaClass.getMethod("getBody") }.getOrNull(),
+                )
             }
-            return false
-        }
 
-        fun notifyFailure(callback: Any?, callObj: Any?) {
-            callback ?: return
-            val onFailure = onFailureCache.getOrPut(callback.javaClass) {
-                callback.javaClass.methods.firstOrNull { m ->
-                    m.name == "onFailure" && m.parameterCount == 2 &&
-                        Throwable::class.java.isAssignableFrom(m.parameterTypes[1])
-                }?.apply { isAccessible = true } ?: NO_METHOD
-            } as? Method ?: return
-            runCatching { onFailure.invoke(callback, callObj, IOException(BLOCKED_MESSAGE)) }
-        }
-
-        execute.hookMethod {
-            before { param ->
-                if (isBlocked(param.thisObject)) param.throwable = IOException(BLOCKED_MESSAGE)
+            fun isBlocked(callObj: Any?): Boolean {
+                val req = callObj?.let { runCatching { request.invoke(it) }.getOrNull() } ?: return false
+                val methods = requestMethodsOf(req)
+                val rawPath = methods.getPath?.let { runCatching { it.invoke(req) as? String }.getOrNull() }
+                    ?: methods.getUrl?.let { runCatching { it.invoke(req) as? String }.getOrNull() }?.let(::pathOf)
+                    ?: return false
+                val path = normalize(rawPath)
+                if (path in blocked) return true
+                val fast = fastStatsPath
+                if (fast != null && path == fast) return true
+                val stats = statsPath
+                if (stats != null && path == stats) {
+                    val body = methods.getBody?.let { runCatching { it.invoke(req) }.getOrNull() }
+                    val fields = formFields(body) ?: return false
+                    return FollowedViews.isFollowedPlay { fields[it] }
+                }
+                return false
             }
-        }
-        enqueue.forEach { method ->
-            method.hookMethod {
+
+            fun notifyFailure(callback: Any?, callObj: Any?) {
+                callback ?: return
+                val onFailure = onFailureCache.getOrPut(callback.javaClass) {
+                    callback.javaClass.methods.firstOrNull { m ->
+                        m.name == "onFailure" && m.parameterCount == 2 &&
+                            Throwable::class.java.isAssignableFrom(m.parameterTypes[1])
+                    }?.apply { isAccessible = true } ?: NO_METHOD
+                } as? Method ?: return
+                runCatching { onFailure.invoke(callback, callObj, IOException(BLOCKED_MESSAGE)) }
+            }
+
+            execute.hookMethod {
                 before { param ->
-                    if (!isBlocked(param.thisObject)) return@before
-                    notifyFailure(param.args[0], param.thisObject)
-                    param.result = null
+                    if (isBlocked(param.thisObject)) param.throwable = IOException(BLOCKED_MESSAGE)
                 }
             }
+            enqueue.forEach { method ->
+                method.hookMethod {
+                    before { param ->
+                        if (!isBlocked(param.thisObject)) return@before
+                        notifyFailure(param.args.getOrNull(0), param.thisObject)
+                        param.result = null
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            installed.set(false)
+            throw t
         }
     }
 

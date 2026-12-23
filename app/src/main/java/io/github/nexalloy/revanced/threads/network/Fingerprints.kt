@@ -28,7 +28,8 @@ val mqttSettingsFingerprint = findMethodDirect {
         matcher {
             name = "<init>"
             paramTypes("org.json.JSONObject")
-            usingEqStrings("analytics_endpoint", LOGGING_URL)
+            // NexAlloy: Threads 460+ moved LOGGING_URL behind a string pool helper; match stable MQTT config keys.
+            usingEqStrings("analytics_endpoint", "host_name_v6", "mqtt-mini.facebook.com")
         }
     }.single()
 }

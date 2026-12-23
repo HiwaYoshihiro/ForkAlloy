@@ -74,7 +74,7 @@ val ShowFreeServerLocations = patch(
     }
 }
 
-internal val FreeServersOnlyServerList = patch {
+internal val FreeServersOnlyServerList = patch(name = "<FreeServersOnlyServerList>") {
     val isFreeServer: Method = classLoader.loadClass(SERVER).getMethod("isFreeServer")
     val filter = ::serverListFilterLambdaFingerprint.method
     val includeFree = ::serverListFilterIncludeFreeField.field.apply { isAccessible = true }

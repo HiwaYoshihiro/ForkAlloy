@@ -1,6 +1,9 @@
 package io.github.nexalloy.revanced.shared
 
+import io.github.nexalloy.FindFieldFunc
+import io.github.nexalloy.FindMethodFunc
 import io.github.nexalloy.FingerprintNotApplicableException
+import io.github.nexalloy.PatchExecutor
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.result.ClassData
 import org.luckypray.dexkit.result.FieldData
@@ -9,6 +12,7 @@ import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import kotlin.reflect.KProperty0
 
 private const val LEGACY_MEDIA = "com.instagram.feed.media.Media"
 private const val LEGACY_USER = "com.instagram.user.model.User"
@@ -147,7 +151,7 @@ internal class MetaFieldAccessor(
 ) {
     private val pojoField = pojoField?.apply { isAccessible = true }
     private val memberField = memberField?.apply { isAccessible = true }
-    private val legacyGetter = legacyGetter?.apply { isAccessible = true }
+    val legacyGetter: Method? = legacyGetter?.apply { isAccessible = true }
 
     val isAvailable: Boolean
         get() = legacyGetter != null || memberField != null
@@ -169,4 +173,18 @@ internal class MetaFieldAccessor(
         } ?: return null
         return runCatching { f.get(holder) }.getOrNull()
     }
+}
+
+/**
+ * Resolves the serialized POJO field first and skips the legacy getter lookup when present,
+ * avoiding unnecessary fallback DexKit scans on modern Meta builds.
+ */
+internal fun PatchExecutor.metaFieldAccessor(
+    pojoField: Field?,
+    memberField: KProperty0<FindFieldFunc>,
+    legacyGetter: KProperty0<FindMethodFunc>,
+): MetaFieldAccessor {
+    val field = memberField.fieldOrNull
+    val getter = if (field == null) legacyGetter.methodOrNull else null
+    return MetaFieldAccessor(pojoField, field, getter)
 }

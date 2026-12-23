@@ -92,7 +92,8 @@ val AlwaysUploadInHd = patch(
     name = "Always upload in HD",
     description = "Posts every video you upload in HD, as if you'd turned on TikTok's own HD upload setting each time.",
 ) {
-    val keva = "com.bytedance.keva.Keva".findClassOrNull(classLoader) ?: error("Keva not found")
+    // NexAlloy: Hook concrete KevaImpl instead of abstract Keva (LSPosed rejects abstract methods); KevaFuture/wrappers delegate to it.
+    val keva = "com.bytedance.keva.KevaImpl".findClassOrNull(classLoader) ?: error("KevaImpl not found")
     val getInt = keva.getMethod("getInt", String::class.java, Int::class.javaPrimitiveType)
     val choice = ScopedFrameworkHook(getInt, after = { param ->
         if (param.args[0] == HD_CHOICE_KEY) param.result = USER_CHOSE_HD

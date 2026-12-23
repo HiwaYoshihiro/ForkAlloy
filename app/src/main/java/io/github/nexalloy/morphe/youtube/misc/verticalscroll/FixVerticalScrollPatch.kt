@@ -8,6 +8,7 @@ import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
 val fixVerticalScrollPatch = patch(
+    name = "<FixVerticalScroll>",
     description = "Fixes issues with refreshing the feed when the first component is of type EmptyComponent."
 ) {
     dependsOn(VersionCheck)

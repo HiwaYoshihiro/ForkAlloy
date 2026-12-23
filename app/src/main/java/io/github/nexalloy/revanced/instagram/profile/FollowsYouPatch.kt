@@ -7,6 +7,7 @@ import io.github.nexalloy.R
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.download.I18n
 import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
@@ -34,18 +35,18 @@ val FollowsYou = patch(
     description = "Shows Follows you, Following each other or Doesn't follow you on someone's profile.",
 ) {
     val userPojo = ::profileUserPojoFieldFingerprint.fieldOrNull
-    val friendship = MetaFieldAccessor(
+    val friendship = metaFieldAccessor(
         userPojo,
-        ::userFriendshipStatusFieldFingerprint.fieldOrNull,
-        ::userFriendshipStatusGetterFingerprint.methodOrNull,
+        ::userFriendshipStatusFieldFingerprint,
+        ::userFriendshipStatusGetterFingerprint,
     )
     check(friendship.isAvailable) { "no friendship_status accessor found" }
     val relationFollowedBy = runCatching { ::relationshipFollowedByGetterFingerprint.method }.getOrNull()
     val relationFollowing = runCatching { ::relationshipFollowingGetterFingerprint.method }.getOrNull()
-    val userFollowedBy = MetaFieldAccessor(
+    val userFollowedBy = metaFieldAccessor(
         userPojo,
-        ::userFollowedByFieldFingerprint.fieldOrNull,
-        ::userFollowedByGetterFingerprint.methodOrNull,
+        ::userFollowedByFieldFingerprint,
+        ::userFollowedByGetterFingerprint,
     )
     check(relationFollowedBy != null || userFollowedBy.isAvailable) { "no followed_by getter found" }
     dependsOn(ProfileHeaderHook)

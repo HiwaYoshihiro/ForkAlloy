@@ -6,6 +6,7 @@ import io.github.nexalloy.scopedHook
 
 
 internal fun initializationPatch() = patch (
+    name = "<Initialization>",
     description = "Prompts to restart the app on first load of a clean install",
 ) {
     GlobalConfigGroupFingerprint.hookMethod(scopedHook(::handleColdFingerprint.member) {

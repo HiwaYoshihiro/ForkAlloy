@@ -23,6 +23,7 @@ import io.github.nexalloy.scopedHook
 import java.util.function.Supplier
 
 internal val restoreOldVideoActionBarPatch = patch(
+    name = "<RestoreOldVideoActionBar>",
     description = "Overrides 'X-Youtube-Cold-Config-Data', fixes 'Hide video action buttons' and 'Return YouTube Dislike', "
 ) {
     dependsOn(VersionCheck, elementProtoParserHookPatch)

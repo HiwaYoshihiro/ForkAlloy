@@ -8,6 +8,7 @@ import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.instagram.profile.ProfileHeaderHook
 import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import java.lang.reflect.Member
 import java.lang.reflect.Method
 import kotlin.reflect.KProperty0
@@ -34,7 +35,7 @@ val MediaDownloadCore = patch(name = "<MediaDownloadCore>") {
     val carouselAcc = MetaFieldAccessor(mediaPojo, ::mediaCarouselFieldFingerprint.fieldOrNull, null)
     val imageInfoAcc = MetaFieldAccessor(mediaPojo, ::mediaImageInfoFieldFingerprint.fieldOrNull, null)
     val authorAcc = MetaFieldAccessor(mediaPojo, ::mediaAuthorFieldFingerprint.fieldOrNull, null)
-    val dashAcc = MetaFieldAccessor(mediaPojo, ::mediaDashManifestFieldFingerprint.fieldOrNull, ::mediaDashManifestGetterFingerprint.methodOrNull)
+    val dashAcc = metaFieldAccessor(mediaPojo, ::mediaDashManifestFieldFingerprint, ::mediaDashManifestGetterFingerprint)
     MediaResolver.bindPojoAccessors(videoVersionsAcc, carouselAcc, imageInfoAcc, authorAcc, dashAcc)
     MediaResolver.bindVideoVersionsGetters(methodsOf(::videoVersionsGetterMethods))
     MediaResolver.bindCarouselGetter(methodsOf(::carouselMediaGetterMethods))
@@ -52,11 +53,11 @@ val MediaDownloadCore = patch(name = "<MediaDownloadCore>") {
     val urlArg = VideoUrlProbe.urlArgIndex(ctor)
     MediaResolver.bindVideoUrlModel(ctor.declaringClass, VideoUrlProbe.urlField(ctor, urlArg))
 
-    runCatching { MediaResolver.bindDashManifestGetter(::mediaDashManifestGetterFingerprint.methodOrNull) }
+    runCatching { MediaResolver.bindDashManifestGetter(dashAcc.legacyGetter) }
         .onFailure { Logger.printInfo { "MediaDownloadCore: no DASH manifest getter: ${it.message}" } }
     runCatching {
-        val musicAcc = MetaFieldAccessor(mediaPojo, ::mediaMusicMetadataFieldFingerprint.fieldOrNull, ::mediaMusicMetadataGetterFingerprint.methodOrNull)
-        val clipsAcc = MetaFieldAccessor(mediaPojo, ::mediaClipsMetadataFieldFingerprint.fieldOrNull, ::mediaClipsMetadataGetterFingerprint.methodOrNull)
+        val musicAcc = metaFieldAccessor(mediaPojo, ::mediaMusicMetadataFieldFingerprint, ::mediaMusicMetadataGetterFingerprint)
+        val clipsAcc = metaFieldAccessor(mediaPojo, ::mediaClipsMetadataFieldFingerprint, ::mediaClipsMetadataGetterFingerprint)
         AudioSource.bind(
             classLoader,
             listOf(musicAcc, clipsAcc),

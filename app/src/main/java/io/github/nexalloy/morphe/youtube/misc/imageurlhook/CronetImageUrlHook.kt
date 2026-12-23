@@ -8,6 +8,7 @@ import java.io.IOException
 import java.lang.reflect.Field
 
 val cronetImageUrlHookPatch = patch(
+    name = "<CronetImageUrlHook>",
     description = "Hooks Cronet image urls.",
 ) {
     // loadImageUrlMethod

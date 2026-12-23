@@ -5,7 +5,7 @@ import io.github.nexalloy.morphe.shared.misc.litho.node.createTreeNodeElementHoo
 import io.github.nexalloy.patch
 
 val TreeNodeElementHook = createTreeNodeElementHookPatch(
-    patch {},
+    patch(name = "<SharedExtensionPlaceholder>") {},
     conversionContextPatch,
     false,
     useLegacyContextRegister = { false }

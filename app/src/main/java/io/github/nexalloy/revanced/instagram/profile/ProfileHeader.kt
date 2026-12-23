@@ -4,6 +4,7 @@ import android.view.View
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
 import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -132,8 +133,8 @@ internal val ProfileHeaderHook = patch(name = "<ProfileHeaderHook>") {
     val userPojo = ::profileUserPojoFieldFingerprint.fieldOrNull
     ProfileHeader.userClass = resolvedUserClass
     ProfileHeader.userIdAccessor = MetaFieldAccessor(userPojo, ::userIdFieldFingerprint.fieldOrNull, null)
-    ProfileHeader.biographyAccessor = MetaFieldAccessor(userPojo, ::userBiographyFieldFingerprint.fieldOrNull, ::userBiographyGetterFingerprint.methodOrNull)
-    ProfileHeader.hdPictureAccessor = MetaFieldAccessor(userPojo, ::userHdProfilePicFieldFingerprint.fieldOrNull, ::userHdProfilePicGetterFingerprint.methodOrNull)
+    ProfileHeader.biographyAccessor = metaFieldAccessor(userPojo, ::userBiographyFieldFingerprint, ::userBiographyGetterFingerprint)
+    ProfileHeader.hdPictureAccessor = metaFieldAccessor(userPojo, ::userHdProfilePicFieldFingerprint, ::userHdProfilePicGetterFingerprint)
     ProfileHeader.treeIdMethod = ::userTreeIdMethodFingerprint.methodOrNull?.apply { isAccessible = true }
     ::userCacheClassFingerprint.clazzOrNull?.let { cacheCls ->
         ProfileHeader.userCacheInstanceGetter = cacheCls.declaredMethods.firstOrNull {

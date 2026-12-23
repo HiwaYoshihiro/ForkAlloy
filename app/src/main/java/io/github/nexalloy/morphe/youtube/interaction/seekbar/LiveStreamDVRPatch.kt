@@ -17,6 +17,7 @@ import io.github.nexalloy.patch
 
 @Suppress("unused")
 val liveStreamDVRPatch = patch(
+    name = "<LiveStreamDVR>",
     description = "Enables video seeking on live streams that have disabled DVR (Digital Video Recorder).",
 ) {
     PreferenceScreen.SEEKBAR.addPreferences(

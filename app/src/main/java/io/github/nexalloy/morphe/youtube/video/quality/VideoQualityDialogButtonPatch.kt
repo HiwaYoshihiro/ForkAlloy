@@ -14,6 +14,7 @@ import io.github.nexalloy.morphe.youtube.misc.playercontrols.initializeLegacyBot
 import io.github.nexalloy.patch
 
 val VideoQualityDialogButtonPatch = patch(
+    name = "<VideoQualityDialogButton>",
     description = "Adds the option to display video quality dialog button in the video player.",
 ) {
     dependsOn(

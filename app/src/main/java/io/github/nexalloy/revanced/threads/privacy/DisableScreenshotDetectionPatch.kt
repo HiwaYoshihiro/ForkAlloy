@@ -1,8 +1,7 @@
 package io.github.nexalloy.revanced.threads.privacy
 
-import android.app.Activity
-import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
+import io.github.nexalloy.revanced.shared.screencapture.WindowFlagSecureHook
 
 val DisableScreenshotDetection = patch(
     name = "Disable screenshot detection",
@@ -10,7 +9,5 @@ val DisableScreenshotDetection = patch(
 ) {
     ::screenshotLibraryObserverFingerprint.hookMethod { before { it.result = null } }
     ::screenshotFolderReportFingerprint.hookMethod { before { it.result = null } }
-    Activity::class.java.declaredMethods
-        .filter { it.name == "registerScreenCaptureCallback" || it.name == "unregisterScreenCaptureCallback" }
-        .forEach { m -> m.hookMethod { before { it.result = null } } }
+    WindowFlagSecureHook.blockCaptureDetectionCallbacks()
 }

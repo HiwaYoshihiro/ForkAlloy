@@ -59,8 +59,11 @@ private fun DexKitBridge.relativeTimeFormatter(): ClassData = findMethod {
         usingEqStrings("MMMM d")
     }
 }.single { m ->
-    Modifier.isStatic(m.modifiers) && m.paramTypeNames.first() == "android.content.res.Resources" &&
-        m.paramTypeNames[2] == m.declaredClassName && m.paramTypeNames.drop(4) == listOf("double", "double", "boolean", "boolean", "boolean", "boolean")
+    // NexAlloy: Instagram 460+ shifted the receiver parameter from index 2 to index 3.
+    Modifier.isStatic(m.modifiers) &&
+        m.paramTypeNames.first() == "android.content.res.Resources" &&
+        m.declaredClassName in m.paramTypeNames &&
+        m.paramTypeNames.takeLast(6) == listOf("double", "double", "boolean", "boolean", "boolean", "boolean")
 }.declaredClass!!
 
 val relativeTimeFormatterMethodsFingerprint = findMethodListDirect {
@@ -82,10 +85,26 @@ val feedFooterBuilderFingerprint = findMethodDirect { askingFormatter("Coalesced
 private fun DexKitBridge.composeCommentHeader() =
     findMethod {
         matcher { usingEqStrings("row_comment_textview_time_ago") }
-    }.single { m ->
+    }.singleOrNull { m ->
         Modifier.isStatic(m.modifiers) &&
             "java.lang.Long" in m.paramTypeNames &&
             m.paramTypeNames.count { it == "kotlin.jvm.functions.Function1" } >= 2
+    } ?: findMethod {
+        // NexAlloy: Instagram 460+ moved "row_comment_textview_time_ago" into the string pool.
+        // Match the Compose comment-author-header composable by its unique parameter signature.
+        matcher {
+            modifiers(Modifier.STATIC)
+            returnType = "void"
+            paramCount(20, 60)
+        }
+    }.single { m ->
+        val p = m.paramTypeNames
+        "com.instagram.common.typedurl.ImageUrl" in p &&
+            "java.lang.Long" in p &&
+            p.count { it == "java.lang.String" } >= 2 &&
+            p.count { it == "kotlin.jvm.functions.Function0" } >= 2 &&
+            p.count { it == "kotlin.jvm.functions.Function1" } >= 2 &&
+            p.count { it == "kotlin.jvm.functions.Function3" } >= 2
     }
 
 val commentHeaderFingerprint = findMethodDirect {

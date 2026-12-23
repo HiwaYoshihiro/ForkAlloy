@@ -13,7 +13,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_30_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_42_or_greater
 import io.github.nexalloy.patch
 
-internal val fixAccessibilityPatch = patch {
+internal val fixAccessibilityPatch = patch(name = "<FixAccessibility>") {
     dependsOn(VersionCheck)
     if (!is_21_23_or_greater) {
         CaptionTextViewConstructorFingerprint.hookMethod {

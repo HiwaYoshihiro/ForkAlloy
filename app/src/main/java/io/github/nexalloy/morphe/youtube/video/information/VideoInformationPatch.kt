@@ -161,6 +161,7 @@ internal class VideoQualityProxy(val quality: Any) : VideoInformation.VideoQuali
 }
 
 val VideoInformationPatch = patch(
+    name = "<VideoInformation>",
     description = "Hooks YouTube to get information about the current playing video.",
 ) {
     dependsOn(

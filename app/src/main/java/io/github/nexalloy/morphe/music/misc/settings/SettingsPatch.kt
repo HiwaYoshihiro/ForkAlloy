@@ -29,6 +29,7 @@ import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceFragmentCompat_
 import io.github.nexalloy.patch
 
 val SettingsHook = patch(
+    name = "<SettingsHook>",
     description = "Adds settings for Morphe to YouTube Music.",
 ) {
     val addPreferencesFromResource = ::PreferenceFragmentCompat_addPreferencesFromResource.method

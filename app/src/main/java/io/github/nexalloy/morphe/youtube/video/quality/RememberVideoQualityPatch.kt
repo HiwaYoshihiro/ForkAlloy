@@ -31,7 +31,7 @@ import io.github.nexalloy.morphe.youtube.video.videoid.ForegroundVideoIdFingerpr
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
-val RememberVideoQuality = patch {
+val RememberVideoQuality = patch(name = "<RememberVideoQuality>") {
     dependsOn(
         VideoInformationPatch,
         videoFormatPatch,
@@ -75,6 +75,7 @@ val RememberVideoQuality = patch {
         val initialResolutionField = ::InitialResolutionField.field
         after {
             val oldValue = initialResolutionField.get(it.thisObject)
+            @Suppress("UNCHECKED_CAST")
             val newValue = RememberVideoQualityPatch.getInitialVideoQuality(oldValue as Optional<Int>)
             initialResolutionField.set(it.thisObject, newValue)
         }
@@ -293,13 +294,16 @@ val RememberVideoQuality = patch {
 
         // The inner call is reached only after the media source's live-stream time checks.
         val sourceManager = (if (is_21_46_or_greater) ::obfuscatedSourceManagerField else ::mediaSourceBufferManagerField).field
-        (if (is_21_46_or_greater) ::obfuscatedSourceDiscardMethod.method else MediaPushMediaSourceDiscardBufferFingerprint.method).hookMethod(scopedHook((if (is_21_46_or_greater) ::obfuscatedSourcePrepareDiscardMethod else ::mediaSourcePrepareDiscardMethod).method) {
+        val sourceDiscard = if (is_21_46_or_greater) ::obfuscatedSourceDiscardMethod.method else MediaPushMediaSourceDiscardBufferFingerprint.method
+        val timeArgIndex = sourceDiscard.parameterTypes.indexOfFirst { it == Long::class.javaPrimitiveType }
+        check(timeArgIndex >= 0) { "No long playback time parameter in $sourceDiscard" }
+        sourceDiscard.hookMethod(scopedHook((if (is_21_46_or_greater) ::obfuscatedSourcePrepareDiscardMethod else ::mediaSourcePrepareDiscardMethod).method) {
             after {
                 if (innerDepth == 0 && !it.hasThrowable() && it.thisObject === outerParam.thisObject &&
                     RememberVideoQualityPatch.shouldClearPlayedVideoSegment()) {
                     val manager = sourceManager.get(outerParam.thisObject)
                     val media = getMedia.invoke(manager, videoTrack)!!
-                    if (discardBeforeSegment(media, outerParam.args[0] as Long)) {
+                    if (discardBeforeSegment(media, outerParam.args[timeArgIndex] as Long)) {
                         RememberVideoQualityPatch.onPlayedVideoSegmentCleared()
                     }
                 }

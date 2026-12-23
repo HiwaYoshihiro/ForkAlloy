@@ -21,6 +21,7 @@ import io.github.nexalloy.scopedHook
 import java.lang.reflect.Array as ReflectArray
 
 val CustomPlaybackSpeed = patch(
+    name = "<CustomPlaybackSpeed>",
     description = "Adds custom playback speed options.",
 ) {
     dependsOn(

@@ -20,6 +20,7 @@ import io.github.nexalloy.morphe.youtube.video.speed.custom.CustomPlaybackSpeed
 import io.github.nexalloy.patch
 
 val PlaybackSpeedButton = patch(
+    name = "<PlaybackSpeedButton>",
     description = "Adds the option to display playback speed dialog button in the video player.",
 ) {
     dependsOn(

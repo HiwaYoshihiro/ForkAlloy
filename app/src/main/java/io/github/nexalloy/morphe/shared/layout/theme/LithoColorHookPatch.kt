@@ -18,7 +18,7 @@ fun lithoDrawableColorHook(override: (Drawable, Int) -> Int) {
     drawableColorOverrides.add(override)
 }
 
-internal fun lithoColorHookPatch(useModernHook: () -> Boolean) = patch {
+internal fun lithoColorHookPatch(useModernHook: () -> Boolean) = patch(name = "<LithoColorHook>") {
     // Player controls and seekbar colors share this hook and must apply the overrides only once.
     if (colorHookInstalled) return@patch
     val modern = useModernHook()

@@ -22,6 +22,7 @@ import io.github.nexalloy.scopedHook
 import org.luckypray.dexkit.wrap.DexMethod
 
 val seekbarColorPatch = patch(
+    name = "<SeekbarColor>",
     description = "Hide the seekbar in video thumbnails",
 ) {
     dependsOn(VersionCheck, lithoColorHookPatch { is_21_30_or_greater })

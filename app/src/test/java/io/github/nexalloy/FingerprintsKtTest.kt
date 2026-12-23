@@ -145,7 +145,8 @@ class FingerprintsKtTest(val apkPath: Path) {
 
     /**
      * Test all fingerprints for a given package:
-     * - val properties returning [FindFunc] on the FingerprintsKt class (if it exists)
+     * - val properties returning [FindFunc] or [Fingerprint] on every *FingerprintsKt class
+     *   (or the community app's *PatchesKt class)
      * - object : Fingerprint(...) declarations in the same package
      */
     fun testFingerprints(app: String, group: FingerprintTestReport.Group) {
@@ -155,20 +156,26 @@ class FingerprintsKtTest(val apkPath: Path) {
             context.setupCurrentThread()
 
             val classLoader = Thread.currentThread().contextClassLoader!!
+            val packageClassNames = findClassNamesInPackage(group.package_name, classLoader).sorted()
 
-            // Test val properties on FingerprintsKt (may not exist if all fingerprints are objects).
-            val fingerprintsKtClass = try {
-                val file = FingerprintTestReport.communityFileByApp[app] ?: "FingerprintsKt"
-                classLoader.loadClass("${group.package_name}.$file")
-            } catch (_: ClassNotFoundException) {
-                null
+            // Test val properties on the community file or every *FingerprintsKt class in the package.
+            val communityFile = FingerprintTestReport.communityFileByApp[app]
+            val targetClassNames = if (communityFile != null) {
+                listOf("${group.package_name}.$communityFile")
+            } else {
+                packageClassNames.filter { it.substringAfterLast('.').endsWith("FingerprintsKt") }
             }
-            if (fingerprintsKtClass != null) {
+            for (className in targetClassNames) {
+                val fingerprintsKtClass = try {
+                    classLoader.loadClass(className)
+                } catch (_: ClassNotFoundException) {
+                    null
+                } ?: continue
                 testValProperties(app, fingerprintsKtClass)
             }
 
             // Test object : Fingerprint(...) declarations.
-            testFingerprintObjects(app, group.package_name, classLoader)
+            testFingerprintObjects(app, packageClassNames, classLoader)
         } catch (e: Throwable) {
             group.error = e.stackTraceToString()
             throw e
@@ -184,14 +191,20 @@ class FingerprintsKtTest(val apkPath: Path) {
      */
     private fun testValProperties(app: String, clazz: Class<*>) {
         clazz.methods.asSequence()
-            .filter { it.isStatic && it.parameterCount == 0 && it.name.startsWith("get") }
+            .filter {
+                it.isStatic && it.parameterCount == 0 && (
+                    it.name.startsWith("get") ||
+                        // Kotlin omits the "get" prefix for top-level val properties like isDoubleTapField / isVideoMethods.
+                        (it.name.length > 2 && it.name.startsWith("is") && !it.name[2].isLowerCase())
+                    )
+            }
             .filter {
                 Function1::class.java.isAssignableFrom(it.returnType) ||
                     Fingerprint::class.java.isAssignableFrom(it.returnType)
             }
             .sortedBy { it.name }
             .forEach { method ->
-                val name = method.name.drop(3) // drop "get" prefix
+                val name = if (method.name.startsWith("get")) method.name.drop(3) else method.name
                 if (shouldSkip(name, method.annotations, app)) return@forEach
 
                 runTest(name, method.annotations) {
@@ -208,10 +221,10 @@ class FingerprintsKtTest(val apkPath: Path) {
     }
 
     /**
-     * Test `object : Fingerprint(...)` declarations in [packageName].
+     * Test `object : Fingerprint(...)` declarations in [packageClassNames].
      */
-    private fun testFingerprintObjects(app: String, packageName: String, classLoader: ClassLoader) {
-        for (className in findClassNamesInPackage(packageName, classLoader).sorted()) {
+    private fun testFingerprintObjects(app: String, packageClassNames: List<String>, classLoader: ClassLoader) {
+        for (className in packageClassNames) {
             val cls = try {
                 classLoader.loadClass(className)
             } catch (_: ClassNotFoundException) {
@@ -294,14 +307,16 @@ class FingerprintsKtTest(val apkPath: Path) {
         val app = FingerprintTestReport.appFor(apkPath) ?: return emptyList<DynamicTest>().iterator()
         val report = FingerprintTestReport.forApk(apkPath, appVersion)
 
-        fun findFingerprintPackages(rootPackage:String): MutableList<String> =
-            Files.walk(Path(rootPackage))
-                .filter { Files.isRegularFile(it) && it.fileName.toString() == "Fingerprints.kt" }
-                .map {
-                    // drop src/main/java, drop filename → package name
-                    it.parent.invariantSeparatorsPathString.split("/").drop(3)
-                        .joinToString(".")
-                }.toList().toMutableList()
+        fun findFingerprintPackages(rootPackage: String): MutableList<String> =
+            Files.walk(Path(rootPackage)).use { stream ->
+                stream
+                    .filter { Files.isRegularFile(it) && it.fileName.toString().endsWith("Fingerprints.kt") }
+                    .map {
+                        // drop src/main/java, drop filename → package name
+                        it.parent.invariantSeparatorsPathString.split("/").drop(3)
+                            .joinToString(".")
+                    }.toList().toMutableList()
+            }
 
         val appRoot = when (app) {
             "appsflyer" -> "src/main/java/io/github/nexalloy/community/appsflyer"

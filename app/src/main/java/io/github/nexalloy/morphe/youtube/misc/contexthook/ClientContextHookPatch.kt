@@ -38,6 +38,7 @@ enum class Endpoint {
 }
 
 val clientContextHookPatch = patch(
+    name = "<ClientContextHook>",
     description = "Hooks the context body of the endpoint.",
 ) {
     dependsOn(VersionCheck)

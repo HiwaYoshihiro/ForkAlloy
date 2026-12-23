@@ -9,7 +9,7 @@ fun addRecyclerViewTreeHook(hook: (recyclerView: RecyclerView) -> Unit) {
     recyclerViewTreeHooks.add(hook)
 }
 
-val recyclerViewTreeHook = patch {
+val recyclerViewTreeHook = patch(name = "<RecyclerViewTreeHook>") {
     RecyclerViewTreeObserverFingerprint.hookMethod {
         after {
             if (it.hasThrowable()) return@after

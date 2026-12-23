@@ -6,6 +6,7 @@ import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.patch
 
 val disablePreciseSeekingGesturePatch = patch(
+    name = "<DisablePreciseSeekingGesture>",
     description = "Adds an option to disable precise seeking when swiping up on the seekbar.",
 ) {
     PreferenceScreen.GESTURES.addPreferences(

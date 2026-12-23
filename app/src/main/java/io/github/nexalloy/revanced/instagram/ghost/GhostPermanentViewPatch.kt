@@ -2,6 +2,9 @@ package io.github.nexalloy.revanced.instagram.ghost
 
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.patch
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
+import java.util.concurrent.ConcurrentHashMap
 
 val GhostPermanentView = patch(
     name = "Ghost permanent view",
@@ -25,17 +28,32 @@ val GhostPermanentView = patch(
 private val EPHEMERAL_VIEW_MODES = setOf("once", "replayable", "allow_replay")
 private const val PERMANENT = "permanent"
 
+private class EphemeralFieldLayout(val longFields: List<Field>, val stringFields: List<Field>)
+
+private val ephemeralLayouts = ConcurrentHashMap<Class<*>, EphemeralFieldLayout>()
+
 internal fun makeEphemeralPermanent(obj: Any) {
+    val cls = obj.javaClass
+    val name = cls.name
+    if (cls.isPrimitive || cls.isArray || cls.isEnum || name.startsWith("java.") || name.startsWith("android.")) return
     try {
-        val fields = obj.javaClass.declaredFields
+        val layout = ephemeralLayouts.getOrPut(cls) {
+            val instance = cls.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
+            val longs = instance
+                .filter { it.type == Long::class.javaPrimitiveType || it.type == Long::class.javaObjectType }
+                .onEach { it.isAccessible = true }
+            val strings = instance
+                .filter { it.type == String::class.java }
+                .onEach { it.isAccessible = true }
+            EphemeralFieldLayout(longs, strings)
+        }
+        if (layout.longFields.isEmpty() || layout.stringFields.isEmpty()) return
 
         val nowSec = System.currentTimeMillis() / 1000L
         val year2100Sec = 4_102_444_800L
         var expireAt: Long? = null
 
-        for (f in fields) {
-            if (f.type != Long::class.javaPrimitiveType && f.type != Long::class.javaObjectType) continue
-            f.isAccessible = true
+        for (f in layout.longFields) {
             val v = if (f.type == Long::class.javaPrimitiveType) f.getLong(obj)
                 else (f.get(obj) as? Long) ?: continue
             if (v in (nowSec + 1) until year2100Sec) {
@@ -46,11 +64,7 @@ internal fun makeEphemeralPermanent(obj: Any) {
 
         if (expireAt == null) return
 
-        if (nowSec > expireAt) return
-
-        for (f in fields) {
-            if (f.type != String::class.java) continue
-            f.isAccessible = true
+        for (f in layout.stringFields) {
             val v = f.get(obj) as? String ?: continue
             if (v in EPHEMERAL_VIEW_MODES) {
                 f.set(obj, PERMANENT)

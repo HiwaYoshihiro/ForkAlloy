@@ -358,8 +358,10 @@ val NavigationBar = patch(
             ))
         }
         if (is_21_23_or_greater) {
-            AutoHideNavigationBarOnDismissMiniplayerFingerprint.hookMethod {
-                before { if (NavigationBarPatch.disableAutoHidingNavigationBar()) it.result = null }
+            ::autoHideNavigationBarOnDismissMiniplayerMethods.dexMethodList.forEach { method ->
+                method.hookMethod {
+                    before { if (NavigationBarPatch.disableAutoHidingNavigationBar()) it.result = null }
+                }
             }
         }
     }

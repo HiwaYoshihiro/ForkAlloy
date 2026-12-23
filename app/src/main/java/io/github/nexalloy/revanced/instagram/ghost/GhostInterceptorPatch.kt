@@ -9,11 +9,12 @@ val GhostInterceptor = patch(
     description = "Blocks ghost mode network requests via TigonServiceLayer (screenshot, view once, story seen).",
 ) {
     addTigonRequestRule("GhostInterceptor") { _, path ->
-        path.endsWith("/screenshot/") ||
-            path.endsWith("/ephemeral_screenshot/") ||
-            path.endsWith("/item_replayed/") ||
-            (path.contains("/direct") && path.endsWith("/item_seen/")) ||
-            path.contains("/api/v2/media/seen/")
+        val normalized = if (path.endsWith('/')) path else "$path/"
+        normalized.endsWith("/screenshot/") ||
+            normalized.endsWith("/ephemeral_screenshot/") ||
+            normalized.endsWith("/item_replayed/") ||
+            (normalized.contains("/direct") && normalized.endsWith("/item_seen/")) ||
+            normalized.contains("/api/v2/media/seen/")
     }
     dependsOn(TigonRequestHook)
 }

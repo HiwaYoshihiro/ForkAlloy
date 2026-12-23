@@ -2,6 +2,7 @@ package io.github.nexalloy.revanced.instagram.ghost
 
 import app.morphe.extension.shared.Logger
 import io.github.nexalloy.patch
+import io.github.nexalloy.revanced.shared.screencapture.WindowFlagSecureHook
 
 val GhostScreenshot = patch(
     name = "Ghost screenshot",
@@ -13,4 +14,6 @@ val GhostScreenshot = patch(
             param.result = null
         }
     }
+
+    WindowFlagSecureHook.blockCaptureDetectionCallbacks()
 }

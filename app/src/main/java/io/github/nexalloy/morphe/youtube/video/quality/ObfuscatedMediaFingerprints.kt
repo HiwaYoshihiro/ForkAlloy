@@ -60,21 +60,28 @@ val obfuscatedFirstSegmentEndTimeField = findFieldDirect {
     ).instructionMatches.last().instruction.fieldRef!!
 }
 context(bridge: DexKitBridge)
-private fun sourceDiscardFingerprint() = Fingerprint(
-    returnType = "V", parameters = listOf("J"),
-    filters = listOf(
-        fieldAccess(opcode = Opcode.SGET_WIDE, type = "J"),
-        fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this", type = obfuscatedMediaGetMethod(bridge).declaredClass!!.descriptor),
-        methodCall(smali = "Ljava/lang/Math;->max(JJ)J")
-    )
-)
+private fun sourceDiscardMatch(): Match {
+    val bufferManagerType = obfuscatedMediaGetMethod(bridge).declaredClass!!.descriptor
+    // NexAlloy: YouTube 21.50+ adds a parameter before the playback time and allows up to 8 instructions before Math.max.
+    // matchAll() enforces MatchAfterWithin(8); filtering for primitive J excludes unrelated Sabr/helper methods.
+    return Fingerprint(
+        returnType = "V",
+        filters = listOf(
+            fieldAccess(opcode = Opcode.SGET_WIDE, type = "J"),
+            fieldAccess(opcode = Opcode.IGET_OBJECT, definingClass = "this", type = bufferManagerType),
+            methodCall(smali = "Ljava/lang/Math;->max(JJ)J", location = MatchAfterWithin(8))
+        )
+    ).matchAll().single { match ->
+        match.method.paramTypes.any { it.descriptor == "J" }
+    }
+}
 @get:RequireAppVersion(minVersion = "21.46.000")
-val obfuscatedSourceDiscardMethod = findMethodDirect { sourceDiscardFingerprint()() }
+val obfuscatedSourceDiscardMethod = findMethodDirect { sourceDiscardMatch().method }
 @get:RequireAppVersion(minVersion = "21.46.000")
-val obfuscatedSourceManagerField = findFieldDirect { sourceDiscardFingerprint().instructionMatches[1].instruction.fieldRef!! }
+val obfuscatedSourceManagerField = findFieldDirect { sourceDiscardMatch().instructionMatches[1].instruction.fieldRef!! }
 @get:RequireAppVersion(minVersion = "21.46.000")
 val obfuscatedSourcePrepareDiscardMethod = findMethodDirect {
-    val match = sourceDiscardFingerprint().match()
+    val match = sourceDiscardMatch()
     match.method.instructions.take(match.instructionMatches[1].index).last {
         it.methodRef?.declaredClass == match.method.declaredClass &&
             it.methodRef?.paramTypes?.map { p -> p.descriptor } == listOf("J") &&

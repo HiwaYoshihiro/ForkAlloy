@@ -21,7 +21,7 @@ internal class FormatStreamProxy(val stream: Any) : FormatStreamInterface {
     override fun patch_getXtags() = xtags.invoke(stream) as String?
 }
 
-internal val formatStreamInterfacePatch = patch {
+internal val formatStreamInterfacePatch = patch(name = "<FormatStreamInterface>") {
     videoId = ::formatStreamVideoIdField.field
     itag = ::formatStreamItagMethod.method
     width = ::formatStreamWidthMethod.method

@@ -35,6 +35,13 @@ val PreferenceFragmentCompat_addPreferencesFromResource = findMethodDirect {
                 paramTypes("int")
             }
         }.singleOrNull() ?: preferenceFragmentCompat.findMethod {
+            // NexAlloy: YouTube 21.51+ leaves two void(int) methods on PreferenceFragmentCompat (divider height + inflate).
+            matcher {
+                returnType = "void"
+                paramTypes("int")
+                usingStrings("This should be called after super.onCreate.")
+            }
+        }.singleOrNull() ?: preferenceFragmentCompat.findMethod {
             matcher {
                 name = "addPreferencesFromResource"
             }

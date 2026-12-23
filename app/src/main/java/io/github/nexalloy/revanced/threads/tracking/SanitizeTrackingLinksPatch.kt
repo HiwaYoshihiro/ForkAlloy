@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.os.SystemClock
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
-import io.github.nexalloy.revanced.shared.MetaFieldAccessor
+import io.github.nexalloy.revanced.shared.metaFieldAccessor
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
@@ -18,8 +18,8 @@ val SanitizeTrackingLinks = patch(
         "and turns short share links into the post's own link.",
 ) {
     val pojo = ::mediaPojoFieldFingerprint.fieldOrNull
-    val code = MetaFieldAccessor(pojo, ::mediaCodeFieldFingerprint.fieldOrNull, ::mediaCodeMethodFingerprint.methodOrNull)
-    val user = MetaFieldAccessor(pojo, ::mediaUserFieldFingerprint.fieldOrNull, ::mediaUserMethodFingerprint.methodOrNull)
+    val code = metaFieldAccessor(pojo, ::mediaCodeFieldFingerprint, ::mediaCodeMethodFingerprint)
+    val user = metaFieldAccessor(pojo, ::mediaUserFieldFingerprint, ::mediaUserMethodFingerprint)
     val username = ::userNameFingerprint.methodOrNull?.apply { isAccessible = true }
 
     val mediaClass = ::mediaClassFingerprint.clazz

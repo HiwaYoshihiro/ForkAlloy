@@ -74,7 +74,7 @@ fun insertLiteralOverride(id: Long, override: (Boolean) -> Boolean) {
     overrides[id] = override
 }
 
-val FeatureOverride = patch {
+val FeatureOverride = patch(name = "<FeatureOverride>") {
     dependsOn(VersionCheck)
 
     val methods = mutableListOf(::experimentalBooleanFeatureFlagFingerprint.method)

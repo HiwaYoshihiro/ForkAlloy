@@ -22,6 +22,7 @@ import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.patch
 
 val hideSeekbarPatch = patch(
+    name = "<HideSeekbar>",
     description = "Adds an option to hide the seekbar.",
 ) {
     dependsOn(seekbarColorPatch, VersionCheck)

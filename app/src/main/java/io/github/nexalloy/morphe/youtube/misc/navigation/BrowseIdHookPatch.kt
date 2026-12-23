@@ -8,7 +8,7 @@ private val searchResultsHooks = mutableListOf<() -> Unit>()
 fun addBrowseIdHook(hook: (String?) -> Unit) { browseIdHooks += hook }
 fun addSearchResultsHook(hook: () -> Unit) { searchResultsHooks += hook }
 
-internal val browseIdHookPatch = patch {
+internal val browseIdHookPatch = patch(name = "<BrowseIdHook>") {
     val getBrowseId = ::browserIdMethod.method
     BrowseFragmentTargetFingerprint.hookMethod {
         after {

@@ -15,7 +15,7 @@ private val observers = mutableListOf<(ByteArray) -> Unit>()
 private val filters = mutableListOf<(ByteArray) -> Boolean>()
 fun observePushNotification(callback: (ByteArray) -> Unit) { observers += callback }
 fun filterPushNotification(callback: (ByteArray) -> Boolean) { filters += callback }
-val pushNotificationHookPatch = patch {
+val pushNotificationHookPatch = patch(name = "<PushNotificationHook>") {
     PushNotificationReceivedFingerprint.hookMethod {
         before {
             val renderer = it.args[1] ?: return@before
