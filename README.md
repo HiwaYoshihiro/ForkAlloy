@@ -6,12 +6,6 @@
 
 Runtime LSPosed module that patches Android apps in memory—original APKs, signatures, and updates stay untouched.
 
-<p align="center">
-  <img src="docs/screenshots/home.png" alt="Home" width="30%">
-  <img src="docs/screenshots/apps.png" alt="Apps" width="30%">
-  <img src="docs/screenshots/search.png" alt="Search" width="30%">
-</p>
-
 ## Features
 
 - In-memory DexKit/Xposed patching with no APK repackaging
