@@ -191,7 +191,6 @@
     <string name="fa_about_licenses_title">开源许可协议</string>
     <string name="fa_about_licenses_summary">GPL-3.0 与第三方声明</string>
     <string name="fa_about_glasmio_summary">Glasmio · Compose 液态玻璃界面</string>
-    <string name="fa_about_aster_summary">全景主页与管理器交互灵感来源</string>
     <string name="fa_about_nexalloy_summary">原始 Xposed 模块与 Zalo 补丁</string>
     <string name="fa_about_lsposed_summary">现代 Android Xposed Hook 框架</string>
 

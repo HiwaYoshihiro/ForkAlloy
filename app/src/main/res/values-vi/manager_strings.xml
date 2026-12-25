@@ -191,7 +191,6 @@
     <string name="fa_about_licenses_title">Giấy phép mã nguồn mở</string>
     <string name="fa_about_licenses_summary">GPL-3.0 và thông báo thư viện bên thứ ba</string>
     <string name="fa_about_glasmio_summary">Glasmio · Giao diện Liquid Glass cho Compose</string>
-    <string name="fa_about_aster_summary">Cảm hứng bố cục Panorama Home &amp; trình quản lý</string>
     <string name="fa_about_nexalloy_summary">Mô-đun Xposed gốc &amp; bộ patch Zalo</string>
     <string name="fa_about_lsposed_summary">Framework Xposed hiện đại cho Android</string>
 

@@ -185,7 +185,6 @@
     <string name="fa_about_licenses_title">Open Source Licenses</string>
     <string name="fa_about_licenses_summary">GPL-3.0 and third-party notices</string>
     <string name="fa_about_glasmio_summary">Glasmio · Liquid Glass for Compose</string>
-    <string name="fa_about_aster_summary">Panorama Home &amp; manager UX inspiration</string>
     <string name="fa_about_nexalloy_summary">Original Xposed module &amp; Zalo patches</string>
     <string name="fa_about_lsposed_summary">Modern Android Xposed hooking framework</string>
 

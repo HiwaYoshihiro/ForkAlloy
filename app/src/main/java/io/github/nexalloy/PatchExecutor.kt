@@ -55,6 +55,7 @@ import kotlin.system.measureTimeMillis
 
 private const val CACHE_NO_RESULT = "CACHE_NO_RESULT"
 private const val CACHE_NON_UNIQUE = "CACHE_NON_UNIQUE"
+private const val NOT_APPLICABLE_PREFIX = "NOT_APPLICABLE: "
 
 private val EMPTY_PARAM_CLASSES = emptyArray<Class<*>>()
 private const val EXTENDED_IDLE_TIMEOUT_MS = 30_000L
@@ -397,7 +398,7 @@ class FingerprintNotFoundException(
 )
 
 internal fun buildCachedMissException(key: String, reason: String): FingerprintNotFoundException =
-    if (reason.startsWith("FingerprintNotApplicableException")) {
+    if (reason.startsWith(NOT_APPLICABLE_PREFIX) || reason.startsWith("FingerprintNotApplicableException")) {
         FingerprintNotFoundException(key, cause = FingerprintNotApplicableException(reason))
     } else {
         FingerprintNotFoundException(key, detail = reason)
@@ -1081,7 +1082,11 @@ class PatchExecutor(
     private fun recordMiss(kind: String, key: String, failure: Throwable?) {
         if (!allowNegativeCache || !isDeterministicMiss(failure)) return
         val effective = if (failure?.cause is FingerprintNotApplicableException) failure.cause else failure
-        val reason = effective?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "No result"
+        val reason = when (effective) {
+            null -> "No result"
+            is FingerprintNotApplicableException -> "$NOT_APPLICABLE_PREFIX${effective.message.orEmpty()}"
+            else -> "${effective.javaClass.simpleName}: ${effective.message}"
+        }
         cache.putString("miss:$kind:$key", reason)
     }
 

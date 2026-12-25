@@ -29,6 +29,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
     private var service by mutableStateOf<XposedService?>(null)
     private var serviceInfo by mutableStateOf(SettingApplication.mServiceInfo)
     private var uiPrefs by mutableStateOf(ForkAlloyUiPreferences())
+    private var powerSaveMode by mutableStateOf(false)
     private var appDarkAppearance: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,8 +37,8 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
         val loadedPrefs = GlassPrefs.load(this)
         uiPrefs = loadedPrefs
         val deviceLowEnd = ForkAlloyDeviceTier.isLowEndDevice(this)
-        val powerSaveInitial = ForkAlloyDeviceTier.isPowerSaveMode(this)
-        val initialLite = loadedPrefs.isLiteActive(deviceLowEnd, powerSaveInitial)
+        powerSaveMode = ForkAlloyDeviceTier.isPowerSaveMode(this)
+        val initialLite = loadedPrefs.isLiteActive(deviceLowEnd, powerSaveMode)
         val systemDarkInitial =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         appDarkAppearance = loadedPrefs.resolveDark(systemDarkInitial)
@@ -70,6 +71,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
 
         setContent {
             val isDark = uiPrefs.resolveDark(isSystemInDarkTheme())
+            val liteActive = uiPrefs.isLiteActive(deviceLowEnd, powerSaveMode)
             SideEffect {
                 if (appDarkAppearance != isDark) {
                     appDarkAppearance = isDark
@@ -81,7 +83,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
             }
 
             ManagerTheme(
-                reduced = initialLite,
+                reduced = liteActive,
                 dark = isDark,
                 customAccent = uiPrefs.resolveAccent(),
                 prefs = uiPrefs,
@@ -102,6 +104,7 @@ class AppPatchSettingsActivity : ComponentActivity(), SettingApplication.Service
     override fun onStart() {
         super.onStart()
         uiPrefs = GlassPrefs.load(this)
+        powerSaveMode = ForkAlloyDeviceTier.isPowerSaveMode(this)
         SettingApplication.addServiceStateListener(this, true)
         if (SettingApplication.mService != null) {
             SettingApplication.refreshServiceInfo()

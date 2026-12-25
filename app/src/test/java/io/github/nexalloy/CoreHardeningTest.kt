@@ -84,6 +84,16 @@ class CoreHardeningTest {
     }
 
     @Test
+    fun `buildCachedMissException preserves FingerprintNotApplicableException under R8`() {
+        val ex = buildCachedMissException("commentRowTimeFieldFingerprint", "NOT_APPLICABLE: Compose header")
+        assertTrue(ex.cause is FingerprintNotApplicableException)
+        val legacy = buildCachedMissException("legacyFp", "FingerprintNotApplicableException: old cache")
+        assertTrue(legacy.cause is FingerprintNotApplicableException)
+        val real = buildCachedMissException("brokenFp", "rp0: No result found")
+        assertNull(real.cause)
+    }
+
+    @Test
     fun `BinaryCacheStore rejects tiny corrupt file claiming huge entryCount`(
         @TempDir tempDir: Path,
     ) {

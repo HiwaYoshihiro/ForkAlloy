@@ -1839,7 +1839,7 @@ private fun ManagerAboutScreen(
                         title = stringResource(R.string.fa_about_licenses_title),
                         summary = stringResource(R.string.fa_about_licenses_summary),
                         startAction = { ManagerPrefIcon("info.circle") },
-                        onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy#credits") },
+                        onClick = { onOpenUrl("https://github.com/HiwaYoshihiro/ForkAlloy/blob/main/docs/ATTRIBUTION.md") },
                     )
                 }
             }
@@ -1851,12 +1851,6 @@ private fun ManagerAboutScreen(
                         summary = stringResource(R.string.fa_about_glasmio_summary),
                         startAction = { ManagerPrefIcon("square.3.layers.3d") },
                         onClick = { onOpenUrl("https://github.com/NEORUAA/Glasmio") },
-                    )
-                    DisclosureRow(
-                        title = "Aster & KernelSU",
-                        summary = stringResource(R.string.fa_about_aster_summary),
-                        startAction = { ManagerPrefIcon("sidebar.left") },
-                        onClick = { onOpenUrl("https://github.com/LyraVoid/Aster") },
                     )
                     DisclosureRow(
                         title = "NexAlloy / ChsBuffer & gnadgnaoh",
